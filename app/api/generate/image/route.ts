@@ -17,6 +17,7 @@ import {
 } from '@/lib/billing';
 import { getPlan } from '@/lib/plans';
 import Project from '@/models/Project';
+import { recordAuthorshipEvents } from '@/lib/authorship-record';
 
 export const maxDuration = 120;
 
@@ -127,6 +128,23 @@ export async function POST(req: NextRequest) {
       result.url,
       `frames/${projectId}/${shotId || Date.now()}.jpg`
     );
+
+    await recordAuthorshipEvents(projectId, { userId: auth.userId, username: auth.username }, [
+      {
+        type: forceEdit ? 'shot_reinsert' : 'image_generation',
+        summary: forceEdit
+          ? `Surgical continuity edit · shot ${shotId || 'unassigned'}`
+          : `Frame generation · shot ${shotId || 'unassigned'}`,
+        payload: {
+          shotId: shotId || null,
+          prompt,
+          mode: forceEdit ? modeHint || 'edit' : 'generate',
+          quality,
+          referenceSlots: referenceImageUrls.map((url, idx) => ({ slot: `IMAGE_${idx}`, url })),
+          imageUrl: stored.url,
+        },
+      },
+    ]);
 
     const refreshed = await User.findById(auth.userId).select(
       'creditBalance firstCutFreeImagesRemaining firstCutFreeVideosRemaining firstCutStatus'

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { readSession } from '@/lib/session';
 import type { Project } from '@/lib/types';
+import GuidedStarterFlow from '@/components/GuidedStarterFlow';
 
 export default function StudioPage() {
   const [token, setToken] = useState<string | null>(null);
@@ -11,6 +12,29 @@ export default function StudioPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [trialTokens, setTrialTokens] = useState<number | null>(null);
+  const [showStarter, setShowStarter] = useState(false);
+  const [startingTemplate, setStartingTemplate] = useState(false);
+
+  async function startFromTemplate() {
+    if (!token || startingTemplate) return;
+    setStartingTemplate(true);
+    setError('');
+    try {
+      const res = await fetch('/api/onboarding/starter', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not open the starter show');
+      const id = data.project?.id;
+      if (!id) throw new Error('Starter show saved without an id');
+      window.location.href = `/?view=workspace&project=${id}`;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Starter show failed');
+      setStartingTemplate(false);
+      setShowStarter(true);
+    }
+  }
 
   useEffect(() => {
     const session = readSession();
@@ -66,15 +90,33 @@ export default function StudioPage() {
             </div>
           )}
         </div>
-        <Link href="/?view=dashboard" className="btn-gold rounded-full px-6 py-2 text-sm">New production</Link>
+        <div className="flex flex-wrap gap-2">
+          {token && (
+            <button
+              type="button"
+              className="btn-outline rounded-full px-6 py-2 text-sm"
+              disabled={startingTemplate}
+              onClick={() => void startFromTemplate()}
+            >
+              {startingTemplate ? 'Opening the pilot…' : 'Start from Template'}
+            </button>
+          )}
+          <Link href="/?view=dashboard" className="btn-gold rounded-full px-6 py-2 text-sm">New production</Link>
+        </div>
       </div>
 
       {error && <div className="degraded-banner mt-6 rounded-2xl px-4 py-3 text-sm">{error}</div>}
       {loading && <div className="mt-10 text-white/50">Loading the slate…</div>}
 
-      {!loading && projects.length === 0 && !error && (
-        <div className="empty-stage mt-10 rounded-3xl p-10 text-center text-white/50">
-          The slate is blank. Start a movie or a series from the production desk.
+      {!loading && projects.length === 0 && !error && token && (
+        <div id="starter-flow">
+          <GuidedStarterFlow token={token} trialTokens={trialTokens} />
+        </div>
+      )}
+
+      {!loading && projects.length > 0 && token && showStarter && (
+        <div id="starter-flow">
+          <GuidedStarterFlow token={token} trialTokens={trialTokens} compact />
         </div>
       )}
 
@@ -96,6 +138,11 @@ function Section({ title, items }: { title: string; items: Project[] }) {
             <div className="mt-2 font-display text-2xl">{project.title}</div>
             <p className="mt-2 line-clamp-2 text-sm text-white/60">{project.logline}</p>
             <div className="mt-4 text-xs text-white/40">{project.shots?.length || 0} shots</div>
+            {project.authorshipFingerprint && (
+              <div className="mt-2 truncate font-mono text-[10px] text-[var(--gold)]/80">
+                Trail · {project.authorshipFingerprint.slice(0, 16)}
+              </div>
+            )}
           </Link>
         ))}
       </div>
