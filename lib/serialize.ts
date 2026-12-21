@@ -64,6 +64,8 @@ export function serializeFeedItem(item: object) {
     watchCount: asNumber(record.watchCount, impressionCount),
     lastWatchedAt: formatDate(record.lastWatchedAt),
     previewClip: record.previewClip,
+    format: record.format,
+    projectType: record.projectType,
     // Optional Repertoire ranking fields (set by /api/feed)
     feedScore: record.feedScore,
     feedLane: record.feedLane,

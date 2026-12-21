@@ -1,7 +1,7 @@
 # MovieDirector.ai — Product Vision & User Journey (2026)
 
 ## Core Concept (Billion-Dollar Level)
-The AI-native film studio for personal brand creators, studios, and agencies.
+The distribution-first indie AI film & series studio. Shows and movies are produced, watched, sponsored, and credited.
 
 **Tagline:** Your films are your feed.
 
@@ -104,6 +104,8 @@ Differentiation:
 - Better feed previews and thumbnails.
 - Real public API keys + docs.
 - End-to-end real-video stitch without external worker (zip export is live).
+- Runway and fal.ai adapters behind the existing provider layer.
+- Starter trial tokens grant new users lite 480p generations, with a daily spend guardrail.
 
 ## Success Metrics for v1 Onboarding
 - New user creates project → generates at least 3 clips → publishes → shares profile link in < 15 minutes.

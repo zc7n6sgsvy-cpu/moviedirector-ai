@@ -18,6 +18,8 @@ export interface IFeedItem extends Document {
   lastWatchedAt?: Date;
   publishedAt: Date;
   previewClip?: string;
+  format?: 'movie' | 'show';
+  projectType?: string;
 }
 
 const FeedItemSchema: Schema = new Schema({
@@ -35,6 +37,8 @@ const FeedItemSchema: Schema = new Schema({
   lastWatchedAt: { type: Date },
   publishedAt: { type: Date, default: Date.now },
   previewClip: String,
+  format: { type: String, enum: ['movie', 'show'] },
+  projectType: String,
 });
 
 FeedItemSchema.index({ publishedAt: -1 });

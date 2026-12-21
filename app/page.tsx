@@ -26,6 +26,12 @@ import CreativeDiscoveryPanel from '@/components/CreativeDiscoveryPanel';
 import CalibrationPanel from '@/components/CalibrationPanel';
 import DirectorsMarkPanel from '@/components/DirectorsMarkPanel';
 import NarrativeEnginePanel from '@/components/NarrativeEnginePanel';
+import ContinuityLockPanel from '@/components/ContinuityLockPanel';
+import CommercialBreakEditor from '@/components/CommercialBreakEditor';
+import ShowMovieBoard from '@/components/ShowMovieBoard';
+import EnginePicker from '@/components/EnginePicker';
+import { writeSession } from '@/lib/session';
+import { hasPaidGenerationAccess } from '@/lib/trial-tokens';
 import { PRODUCT_TOUR_STEPS } from '@/lib/product-tour';
 import { isValidObjectId } from '@/lib/ids';
 import type { ProjectType, Shot, Character, StyleTemplate, Channel, Project } from '@/lib/types';
@@ -167,6 +173,7 @@ async function loadFeed(cursor?: string) {
           (data.nextOffset != null ? `offset:${data.nextOffset}` : null),
         hasMore: data.hasMore,
         algorithm: data.algorithm,
+        degraded: !!data.degraded,
       };
     }
   } catch (e) {}
@@ -209,6 +216,8 @@ export default function MovieDirector() {
   const [currentView, setCurrentView] = useState<'landing' | 'dashboard' | 'workspace' | 'channels' | 'ideas' | 'social' | 'feed' | 'messages' | 'profile' | 'billing'>('landing');
   const [profileUsername, setProfileUsername] = useState<string | null>(null);
   const [creditBalance, setCreditBalance] = useState<number | null>(null);
+  const [trialTokensRemaining, setTrialTokensRemaining] = useState<number>(0);
+  const [videoEngine, setVideoEngine] = useState('grok-imagine-video-1.5-lite');
   const [userPlan, setUserPlan] = useState<string>('free');
   const [showFirstCut, setShowFirstCut] = useState(false);
   const [showTrialOffer, setShowTrialOffer] = useState(false);
@@ -224,7 +233,8 @@ export default function MovieDirector() {
   }>>([]);
   const [subscribedChannels, setSubscribedChannels] = useState<any[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'treatment' | 'storyboard' | 'clips' | 'cast' | 'chars' | 'sets' | 'voice' | 'ads' | 'timeline' | 'publish' | 'api'>('treatment');
+  const [activeTab, setActiveTab] = useState<'treatment' | 'storyboard' | 'clips' | 'cast' | 'chars' | 'sets' | 'lock' | 'voice' | 'ads' | 'timeline' | 'publish' | 'api'>('treatment');
+  const [feedDegraded, setFeedDegraded] = useState(false);
 
   // Channels modal / state
   const [showChannelModal, setShowChannelModal] = useState(false);
@@ -235,6 +245,7 @@ export default function MovieDirector() {
   const [newProject, setNewProject] = useState({
     title: '',
     type: 'film' as ProjectType,
+    format: 'movie' as 'movie' | 'show',
     concept: '',           // High-level project definition
     logline: '',
     styleHint: '',         // Quick style
@@ -385,6 +396,7 @@ export default function MovieDirector() {
       if (!res.ok) return;
       const data = await res.json();
       setCreditBalance(data.creditBalance ?? 0);
+      setTrialTokensRemaining(data.trialTokens?.remaining ?? data.trialTokensRemaining ?? 0);
       setUserPlan(data.plan || 'free');
       if (data.firstCut) {
         setFirstCutStatus(data.firstCut.status || 'not_started');
@@ -499,6 +511,33 @@ export default function MovieDirector() {
     } catch {}
   }
 
+  useEffect(() => {
+    let last = '';
+    const syncView = () => {
+      const search = window.location.search;
+      if (search === last) return;
+      last = search;
+      const params = new URLSearchParams(search);
+      const view = params.get('view');
+      const allowed = ['landing', 'dashboard', 'workspace', 'channels', 'ideas', 'social', 'feed', 'messages', 'profile', 'billing'] as const;
+      if (view && (allowed as readonly string[]).includes(view)) {
+        setCurrentView(view as typeof allowed[number]);
+      }
+      const projectId = params.get('project');
+      if (projectId) {
+        setSelectedProjectId(projectId);
+        setCurrentView('workspace');
+      }
+    };
+    queueMicrotask(syncView);
+    window.addEventListener('popstate', syncView);
+    const timer = window.setInterval(syncView, 400);
+    return () => {
+      window.removeEventListener('popstate', syncView);
+      window.clearInterval(timer);
+    };
+  }, []);
+
   // Load from localStorage + API if logged in
   useEffect(() => {
     const savedUser = localStorage.getItem('moviedirector_user');
@@ -556,10 +595,11 @@ export default function MovieDirector() {
           } catch {}
           try {
             const feedData = await loadFeed();
-            if (feedData?.items?.length) {
-              setFeed(feedData.items);
+            if (feedData) {
+              setFeed(feedData.items || []);
               setFeedCursor(feedData.nextCursor);
               setFeedHasMore(!!feedData.hasMore);
+              setFeedDegraded(!!feedData.degraded);
             }
           } catch {}
           try {
@@ -601,20 +641,26 @@ export default function MovieDirector() {
 
     // Always load public feed from API
     loadFeed().then((feedData) => {
-      if (feedData?.items?.length) {
-        setFeed(feedData.items);
+      if (feedData) {
+        setFeed(feedData.items || []);
         setFeedCursor(feedData.nextCursor);
         setFeedHasMore(!!feedData.hasMore);
+        setFeedDegraded(!!feedData.degraded);
       }
     }).catch(() => {});
 
-    // Handle password reset token from URL
+    // Handle password reset token + studio view from URL
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
       const token = params.get('reset');
       if (token) {
         setResetToken(token);
         window.history.replaceState({}, '', window.location.pathname);
+      }
+      const view = params.get('view');
+      const allowed = ['landing', 'dashboard', 'workspace', 'channels', 'ideas', 'social', 'feed', 'messages', 'profile', 'billing'] as const;
+      if (view && (allowed as readonly string[]).includes(view)) {
+        setCurrentView(view as typeof allowed[number]);
       }
     }
   }, []);
@@ -736,6 +782,11 @@ export default function MovieDirector() {
           defaultEnvironmentId: project.defaultEnvironmentId,
           directorsMarkInserted: project.directorsMarkInserted,
           calibrationReport: project.calibrationReport,
+          format: project.format,
+          episodes: project.episodes,
+          scenes: project.scenes,
+          assetRig: project.assetRig,
+          commercialBreaks: project.commercialBreaks,
         }),
       });
       if (!res.ok) {
@@ -908,6 +959,11 @@ export default function MovieDirector() {
       characters: [],
       // New projects start in Auto (minimal). Switch to Lab in the LAB tab for full control.
       generationSettings: { workflowMode: 'auto' as const, defaultQuality: 'draft' as const },
+      format: newProject.format,
+      episodes: newProject.format === 'show' ? [{ id: generateId(), number: 1, title: 'Pilot', sceneIds: [] }] : [],
+      scenes: [{ id: generateId(), number: 1, title: 'Scene 1', shotIds: [] }],
+      assetRig: { enabled: true, plates: [] },
+      commercialBreaks: [],
     };
 
     toast.loading('Saving project to the cloud…', { id: 'create-project' });
@@ -935,7 +991,7 @@ export default function MovieDirector() {
       setCurrentView('workspace');
       setActiveTab('treatment'); // LAB — Auto mode by default
       setShowNewModal(false);
-      setNewProject({ title: '', type: 'film', concept: '', logline: '', styleHint: '', berserker: false });
+      setNewProject({ title: '', type: 'film', format: 'movie', concept: '', logline: '', styleHint: '', berserker: false });
 
       toast.success(`${project.title} is in pre-production.`, {
         id: 'create-project',
@@ -1586,6 +1642,17 @@ export default function MovieDirector() {
       return;
     }
 
+    if (videoEngine.includes('seedance')) {
+      const hasPin = Boolean(seedImage || shot.imageUrl || scenePayload?.lastFrameUrl);
+      const hasRefs = Boolean((referenceImageUrls.length ? referenceImageUrls : scenePayload?.referenceImageUrls || []).length);
+      if (hasPin && hasRefs) {
+        toast.error('Seedance cannot combine first/last frame pins with reference images', {
+          description: 'Use Grok Imagine Video 1.5 for Continuity Lock, or clear one of the two Seedance modes.',
+        });
+        return;
+      }
+    }
+
     const cost = videoCreditCost(shot);
     const refNote =
       !isTransitionShot(shot) && (referenceImageUrls.length || referenceVoiceIds.length)
@@ -1621,32 +1688,26 @@ export default function MovieDirector() {
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           prompt,
-          imageUrl:
-            mode === 'image-to-video' || mode === 'extend-video'
-              ? seedImage || shot.imageUrl
-              : undefined,
+          imageUrl: seedImage || shot.imageUrl || scenePayload?.imageUrl,
+          lastFrameUrl: scenePayload?.lastFrameUrl,
+          keyframes: scenePayload?.keyframes,
           videoUrl:
             mode === 'extend-video' && !isTransitionShot(shot) ? prevShot?.videoUrl : undefined,
-          referenceImageUrls:
-            mode === 'reference-to-video' && referenceImageUrls.length
-              ? referenceImageUrls
-              : undefined,
-          referenceVoiceIds:
-            mode === 'reference-to-video' && referenceVoiceIds.length
-              ? referenceVoiceIds
-              : undefined,
+          referenceImageUrls: referenceImageUrls.length ? referenceImageUrls : scenePayload?.referenceImageUrls,
+          referenceVoiceIds: referenceVoiceIds.length ? referenceVoiceIds : scenePayload?.referenceVoiceIds,
           duration: isTransitionShot(shot) ? Math.min(shot.duration || 4, 5) : shot.duration,
           mode,
           projectId: selectedProject.id,
           shotId,
           quality: genQuality,
-          resolution: selectedProject.generationSettings?.videoResolution || '720p',
+          model: videoEngine,
+          resolution: videoEngine.includes('lite') ? '480p' : (selectedProject.generationSettings?.videoResolution || '720p'),
           aspectRatio: selectedProject.generationSettings?.aspectRatio || '16:9',
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED') {
+        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'PRO_ENGINE_REQUIRED' || data.code === 'TRIAL_CAP' || data.code === 'TRIAL_BUDGET') {
           toast.dismiss(`gen-vid-${shotId}`);
           handleGenPaywall(data);
           return;
@@ -1661,6 +1722,7 @@ export default function MovieDirector() {
       updateShot(shotId, { videoUrl: data.videoUrl, lastVideoQuality: genQuality });
       void forceSaveProject({ ...selectedProject, shots: nextShots });
       if (typeof data.creditBalance === 'number') setCreditBalance(data.creditBalance);
+      if (typeof data.trialTokensRemaining === 'number') setTrialTokensRemaining(data.trialTokensRemaining);
       if (data.firstCut) {
         setFirstCutFree({
           images: data.firstCut.freeImagesRemaining ?? 0,
@@ -1668,7 +1730,9 @@ export default function MovieDirector() {
         });
       }
       toast.success(
-        data.freeSample
+        data.trial
+          ? `Trial lite clip ready (−${data.trialTokensCharged || 0}s)`
+          : data.freeSample
           ? 'Free First Cut clip ready'
           : data.creditsCharged
             ? `Clip ready (−${data.creditsCharged} cr${data.isRetake ? ', retake' : ''})`
@@ -2807,81 +2871,21 @@ Alternative: Set up Render worker for one-click server-side render.
   // Render
   return (
     <div className="min-h-screen flex flex-col bg-[#050505] text-white film-grain">
-      {/* Cinematic Top Bar */}
-      <header className="border-b border-white/10 bg-[#050505]/95 backdrop-blur z-50 sticky top-0">
-        <div className="max-w-7xl mx-auto px-8 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div 
-              onClick={() => { 
-                setCurrentView('landing'); 
-                setSelectedProjectId(null); 
-              }}
-              className="flex items-center gap-3 cursor-pointer group"
-            >
-              <img 
-                src="/logo.png" 
-                alt="MovieDirector.ai" 
-                className="h-14 w-auto drop-shadow-[0_0_12px_rgba(197,164,110,0.5)] group-hover:scale-[1.01] transition-all"
-                style={{ maxWidth: '220px', objectFit: 'contain' }}
-                onError={(e) => {
-                  const target = e.currentTarget as HTMLImageElement;
-                  target.style.display = 'none';
-                  const parent = target.parentElement;
-                  if (parent) {
-                    const fallback = document.createElement('div');
-                    fallback.className = 'flex items-center gap-3';
-                    fallback.innerHTML = `
-                      <div class="w-9 h-9 rounded bg-[#111] flex items-center justify-center">
-                        <span class="text-[var(--gold)] text-xl">🎬</span>
-                      </div>
-                      <div>
-                        <div class="font-display text-2xl tracking-[-1.5px] leading-none">MOVIEDIRECTOR</div>
-                        <div class="text-[10px] text-[var(--gold)] tracking-[3px] -mt-0.5">POWERED BY GROK</div>
-                      </div>
-                    `;
-                    parent.appendChild(fallback);
-                  }
-                }}
-              />
-            </div>
-
-            <div className="ml-6 flex items-center gap-2 text-xs uppercase tracking-[2px] text-white/50">
-              <div>UNCHAINED CINEMA</div>
-              <div className="w-px h-3 bg-white/20" />
-              <div>AT SCALE</div>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 text-sm">
-            <button onClick={() => { setCurrentView('dashboard'); setSelectedProjectId(null); }} className="btn-ghost px-3 py-1 rounded-full text-sm">Projects</button>
-            <button onClick={() => setCurrentView('feed')} className="btn-ghost px-3 py-1 rounded-full text-sm">Feed</button>
-            <button onClick={() => { if (!currentUser) { setShowAuthModal(true); return; } setCurrentView('messages'); }} className="btn-ghost px-3 py-1 rounded-full text-sm">Messages</button>
-            <button onClick={() => setCurrentView('social')} className="btn-ghost px-3 py-1 rounded-full text-sm flex items-center gap-1"><Share2 className="w-3.5 h-3.5"/> Social</button>
-            <button onClick={() => { if (!currentUser) { setShowAuthModal(true); return; } setCurrentView('channels'); }} className="btn-ghost px-3 py-1 rounded-full text-sm">Channels</button>
-            <button onClick={() => setCurrentView('ideas')} className="btn-ghost px-3 py-1 rounded-full text-sm flex items-center gap-1"><Zap className="w-3.5 h-3.5"/> Idea Lab</button>
-            <button onClick={() => { if (!currentUser) { setShowAuthModal(true); return; } setCurrentView('billing'); }} className="btn-ghost px-3 py-1 rounded-full text-sm text-[var(--gold)]">
+      <div className="border-b border-white/10 bg-[#0e0c12]/80">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
+          <div className="text-xs uppercase tracking-[0.22em] text-white/45">Director console</div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <button onClick={() => { setCurrentView('dashboard'); setSelectedProjectId(null); }} className="btn-ghost rounded-full px-3 py-1">Projects</button>
+            <button onClick={() => setCurrentView('ideas')} className="btn-ghost rounded-full px-3 py-1">Idea Lab</button>
+            <button onClick={() => setCurrentView('social')} className="btn-ghost rounded-full px-3 py-1">Social</button>
+            <button onClick={() => { if (!currentUser) { setShowAuthModal(true); return; } setCurrentView('billing'); }} className="btn-ghost rounded-full px-3 py-1 text-[var(--gold)]">
               {currentUser && creditBalance !== null ? `${creditBalance} cr` : 'Pricing'}
             </button>
-            <button
-              onClick={startProductTour}
-              className="btn-outline px-3 py-1 rounded-full text-sm border-[var(--gold)]/40 text-[var(--gold)]"
-              title="Interactive product tour"
-            >
-              Take the tour
-            </button>
-            <button onClick={() => setShowNewModal(true)} className="flex items-center gap-1.5 px-4 py-1 rounded-full bg-white/10 hover:bg-white/20 text-sm"><Plus className="w-3.5 h-3.5"/> New</button>
-            <div className="pl-4 border-l border-white/10 text-xs text-white/50 font-mono">GROK</div>
-            {currentUser ? (
-              <>
-                <button onClick={() => openProfile(currentUser.username)} className="btn-ghost px-3 py-1 rounded-full text-sm">@{currentUser.username}</button>
-                <button onClick={signOut} className="btn-ghost px-3 py-1 rounded-full text-sm text-white/50">Sign out</button>
-              </>
-            ) : (
-              <button onClick={() => setShowAuthModal(true)} className="btn-gold text-black px-4 py-1 rounded-full text-sm">Sign up / In</button>
-            )}
+            <button onClick={startProductTour} className="btn-outline rounded-full px-3 py-1 text-[var(--gold)]">Tour</button>
+            <button onClick={() => setShowNewModal(true)} className="btn-gold flex items-center gap-1.5 rounded-full px-4 py-1 text-sm"><Plus className="h-3.5 w-3.5"/> New</button>
           </div>
         </div>
-      </header>
+      </div>
 
       {/* LANDING — Epic and ambitious */}
       {currentView === 'landing' && (
@@ -3514,9 +3518,15 @@ Alternative: Set up Render worker for one-click server-side render.
             </div>
           )}
 
+          {feedDegraded && (
+            <div className="degraded-banner mb-6 rounded-2xl px-4 py-3 text-sm">
+              The repertory archive is temporarily unreachable. The theater stays open — titles will return when the database reconnects.
+            </div>
+          )}
+
           {feed.length === 0 ? (
             <div className="text-center py-20 border border-white/10 rounded-3xl px-6">
-              <p className="text-white/60 mb-2">No films in the feed yet.</p>
+              <p className="text-white/60 mb-2">{feedDegraded ? 'No titles available while the archive reconnects.' : 'No films in the feed yet.'}</p>
               <p className="text-sm text-white/40 mb-6 max-w-md mx-auto">
                 Path: create a cloud project → generate at least one frame or clip → workspace{' '}
                 <strong className="text-white/60">LAUNCH</strong> tab →{' '}
@@ -3547,7 +3557,7 @@ Alternative: Set up Render worker for one-click server-side render.
                 return (
                   <div
                     key={item.id}
-                    onClick={() => openFilmDetail(item)}
+                    onClick={() => { window.location.href = `/watch/${item.id}`; }}
                     className="director-card rounded-3xl flex flex-col cursor-pointer hover:border-[var(--gold)]/40 transition-colors overflow-hidden"
                   >
                     <div className="aspect-video bg-black relative">
@@ -3817,7 +3827,7 @@ Alternative: Set up Render worker for one-click server-side render.
             {/* Workspace tabs */}
             <div className="border-t border-white/10">
               <div className="max-w-7xl mx-auto px-8 flex gap-8 text-sm uppercase tracking-[1.5px] overflow-x-auto">
-                {(['treatment', 'storyboard', 'clips', 'cast', 'chars', 'sets', 'voice', 'ads', 'timeline', 'publish', 'api'] as const).map((tab) => (
+                {(['treatment', 'storyboard', 'clips', 'cast', 'chars', 'sets', 'lock', 'voice', 'ads', 'timeline', 'publish', 'api'] as const).map((tab) => (
                   <button 
                     key={tab}
                     onClick={() => setActiveTab(tab)}
@@ -3831,6 +3841,7 @@ Alternative: Set up Render worker for one-click server-side render.
                     {tab === 'cast' && 'ENSEMBLE'}
                     {tab === 'chars' && 'CAST LOCK'}
                     {tab === 'sets' && 'SETS'}
+                    {tab === 'lock' && 'CONTINUITY'}
                     {tab === 'voice' && 'VOICE'}
                     {tab === 'ads' && 'ADS'}
                     {tab === 'timeline' && 'ASSEMBLE'}
@@ -3847,6 +3858,7 @@ Alternative: Set up Render worker for one-click server-side render.
             {/* CONCEPT LABORATORY — pre-production stations */}
             {activeTab === 'treatment' && (
               <div>
+                <ShowMovieBoard project={selectedProject} onChange={(next) => updateProject(() => next)} />
                 <ConceptLaboratory
                   project={selectedProject}
                   token={token}
@@ -4400,8 +4412,24 @@ Alternative: Set up Render worker for one-click server-side render.
                     <span className="text-xs text-white/50">
                       Remaining batch est: {estimateProjectCost(selectedProject.shots).credits} cr · mode {genQuality}
                     </span>
+                    {trialTokensRemaining > 0 && (
+                      <span className="rounded-full border border-[var(--gold)]/40 px-3 py-1 text-[10px] uppercase tracking-widest text-[var(--gold)]">
+                        Trial · {trialTokensRemaining}s lite 480p
+                      </span>
+                    )}
                   </div>
                 </div>
+                <EnginePicker
+                  value={videoEngine}
+                  onChange={setVideoEngine}
+                  paidAccess={hasPaidGenerationAccess({ plan: userPlan, creditBalance })}
+                  trialTokensRemaining={trialTokensRemaining}
+                  seedanceConflict={Boolean(
+                    videoEngine.includes('seedance') &&
+                    selectedProject.shots.some((s) => s.imageUrl) &&
+                    ((selectedProject.assetRig?.plates || []).length > 0)
+                  )}
+                />
                 {selectedProject.shots.filter(s => s.imageUrl).length === 0 && <div className="p-12 border border-white/10 rounded-3xl text-center text-white/50">Generate frames first.</div>}
                 <div className="space-y-4">
                   {selectedProject.shots.filter(s => s.imageUrl).map(shot => (
@@ -4586,6 +4614,14 @@ Alternative: Set up Render worker for one-click server-side render.
             )}
 
             {/* SETS — environment consistency only */}
+            {activeTab === 'lock' && (
+              <ContinuityLockPanel
+                project={selectedProject}
+                token={token}
+                onChange={(next) => updateProject(() => next)}
+              />
+            )}
+
             {activeTab === 'sets' && (
               <EnvironmentStudio
                 project={selectedProject}
@@ -4816,6 +4852,11 @@ Alternative: Set up Render worker for one-click server-side render.
                   >
                     Publish to Main Public Feed
                   </button>
+                  <CommercialBreakEditor
+                    project={selectedProject}
+                    token={token}
+                    onChange={(next) => updateProject(() => next)}
+                  />
                   <div className="text-[10px] mt-2 text-white/50 text-center">
                     Live on the Feed with preview media — rate, discuss, message, share.
                   </div>
@@ -4953,6 +4994,25 @@ curl -X POST /api/generate/batch \\
                     </div>
 
                     <div>
+                      <div className="mb-3 text-xs tracking-widest text-white/50">PRODUCTION</div>
+                      <div className="mb-4 grid grid-cols-2 gap-3">
+                        <button
+                          type="button"
+                          onClick={() => setNewProject({ ...newProject, format: 'movie', type: newProject.type === 'sitcom' ? 'film' : newProject.type })}
+                          className={`rounded-2xl border p-4 text-left ${newProject.format === 'movie' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
+                        >
+                          <div className="text-sm font-semibold tracking-wider">MOVIE</div>
+                          <div className="text-sm text-white/60">Single-feature, multi-scene production.</div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewProject({ ...newProject, format: 'show', type: 'sitcom' })}
+                          className={`rounded-2xl border p-4 text-left ${newProject.format === 'show' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
+                        >
+                          <div className="text-sm font-semibold tracking-wider">SHOW</div>
+                          <div className="text-sm text-white/60">Multi-episode series with a living bible.</div>
+                        </button>
+                      </div>
                       <div className="mb-3 text-xs tracking-widest text-white/50">FORMAT</div>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                         {PROJECT_TYPES.map((t) => (
@@ -5083,8 +5143,7 @@ curl -X POST /api/generate/batch \\
         onSuccess={async (data) => {
           setToken(data.token);
           setCurrentUser(data.user);
-          localStorage.setItem('moviedirector_token', data.token);
-          localStorage.setItem('moviedirector_user', JSON.stringify(data.user));
+          writeSession(data.token, data.user);
           const userProjects = await loadUserProjects(data.token);
           if (userProjects?.length) setProjects(userProjects);
           const feedData = await loadFeed();

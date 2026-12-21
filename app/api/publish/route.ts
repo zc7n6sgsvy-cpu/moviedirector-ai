@@ -76,6 +76,8 @@ export async function POST(request: NextRequest) {
       logline: project.logline,
       publishedAt: new Date(),
       previewClip: preview,
+      format: project.format || (project.type === 'sitcom' ? 'show' : 'movie'),
+      projectType: project.type,
       $setOnInsert: { likeCount: 0, commentCount: 0, ratingAvg: 0, ratingCount: 0 },
     },
     { upsert: true, new: true }

@@ -53,6 +53,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ token, user: { id: user._id.toString(), username: user.username } });
   } catch (err) {
     console.error('Login error:', err);
+    const message = err instanceof Error ? err.message : 'Login failed';
+    if (/MONGODB|mongo|ServerSelection|whitelist/i.test(message)) {
+      return NextResponse.json(
+        { error: 'Database unavailable. Check MONGODB_URI and Atlas Network Access.', code: 'DB_ERROR' },
+        { status: 503 }
+      );
+    }
     return NextResponse.json({ error: 'Login failed. Try again.' }, { status: 500 });
   }
 }

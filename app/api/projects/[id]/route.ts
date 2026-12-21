@@ -27,6 +27,11 @@ const ALLOWED_FIELDS = [
   'isPublic',
   'isFirstCut',
   'firstCutPath',
+  'format',
+  'episodes',
+  'scenes',
+  'assetRig',
+  'commercialBreaks',
 ] as const;
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

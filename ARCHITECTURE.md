@@ -18,6 +18,7 @@ This document exists so future you (or agents) can quickly internalize the entir
 
 3. **Service / Lib Layer** (`lib/`)
    - `xai.ts` — Thin client to Grok Imagine (image + video + extensions)
+   - `lib/video/` — Provider abstraction. xAI routes `grok-imagine-video-1.5` (Continuity Lock, 14 refs) and `grok-imagine-video-1.5-lite` (fast drafts & trial tokens). Replicate Seedance 2.5/2.6 enable when `REPLICATE_API_TOKEN` is set.
    - `generation-worker.ts` — The real brain. Processes jobs, chooses generation mode, pulls references, persists assets
    - `prompts.ts` — All the sophisticated prompt engineering (centralized)
    - `storage.ts` — Vercel Blob permanence layer
@@ -25,7 +26,7 @@ This document exists so future you (or agents) can quickly internalize the entir
    - `cost.ts`
 
 4. **Data Layer** (Mongoose)
-   - User, Project, FeedItem, Channel, ChannelSubscription
+   - User, Project, FeedItem, Channel, ChannelSubscription, Commercial
    - GenerationJob, RenderJob (for async work)
    - Message, Comment, Like, Rating
 

@@ -1,26 +1,30 @@
 export type VideoMode = 'text-to-video' | 'image-to-video' | 'reference-to-video' | 'extend-video';
 
-/** xAI Imagine Video 1.5 — multi-image reference cap (docs / product) */
-export const MAX_VIDEO_REFERENCE_IMAGES = 7;
+/** xAI Imagine Video 1.5 — Continuity Lock / Multi-Plate Asset Rig cap */
+export const MAX_VIDEO_REFERENCE_IMAGES = 14;
 /** Preset voices per request on grok-imagine-video-1.5 */
 export const MAX_VIDEO_REFERENCE_VOICES = 3;
+export const MAX_VIDEO_KEYFRAMES = 4;
 
 export type GenerateVideoInput = {
   prompt: string;
   mode?: VideoMode;
   imageUrl?: string;
+  lastFrameUrl?: string;
   videoUrl?: string;
-  /** Up to 7 public HTTPS image URLs for reference-to-video */
+  /** Up to 14 public HTTPS image URLs for reference-to-video on 1.5 */
   referenceImageUrls?: string[];
   /**
    * Preset TTS voice ids (ara, eve, leo, rex, sal…) for reference-to-video.
    * xAI maps these as <AUDIO_0>… in the prompt. Custom clip upload is partner-only.
    */
   referenceVoiceIds?: string[];
+  keyframes?: Array<{ imageUrl: string; timestampSec: number }>;
   duration?: number;
   aspectRatio?: string;
   resolution?: string;
   model?: string;
+  quality?: 'draft' | 'final';
 };
 
 type VideoJobResult = {
@@ -29,123 +33,30 @@ type VideoJobResult = {
   model?: string;
 };
 
-/** Default: Imagine Video 1.5 (1080p text/i2v, multi-ref, voice presets). */
-const DEFAULT_MODEL = process.env.XAI_VIDEO_MODEL || 'grok-imagine-video-1.5';
-
 function getApiKey() {
   const key = process.env.XAI_API_KEY;
   if (!key) throw new Error('XAI_API_KEY is not configured');
   return key;
 }
 
-async function startVideoJob(body: Record<string, unknown>) {
-  const response = await fetch('https://api.x.ai/v1/videos/generations', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${getApiKey()}`,
-    },
-    body: JSON.stringify(body),
-  });
-
-  const data = await response.json();
-  if (!response.ok) {
-    throw new Error(data?.error?.message || data?.error || 'Video generation failed to start');
-  }
-  return data.request_id as string;
-}
-
-async function pollVideoJob(requestId: string, timeoutMs = 10 * 60 * 1000): Promise<VideoJobResult> {
-  const started = Date.now();
-  while (Date.now() - started < timeoutMs) {
-    const response = await fetch(`https://api.x.ai/v1/videos/${requestId}`, {
-      headers: { Authorization: `Bearer ${getApiKey()}` },
-    });
-    const data = await response.json();
-
-    if (data.status === 'done') {
-      return {
-        url: data.video.url,
-        duration: data.video.duration,
-        model: data.model,
-      };
-    }
-    if (data.status === 'failed') {
-      throw new Error(data.error?.message || 'Video generation failed');
-    }
-    if (data.status === 'expired') {
-      throw new Error('Video generation request expired');
-    }
-
-    await new Promise((r) => setTimeout(r, 5000));
-  }
-  throw new Error('Video generation timed out');
-}
-
 export async function generateVideo(input: GenerateVideoInput): Promise<VideoJobResult> {
-  const mode = input.mode || (input.videoUrl ? 'extend-video' : input.imageUrl ? 'image-to-video' : 'text-to-video');
-  const duration = Math.min(15, Math.max(1, input.duration || 8));
-  const model = input.model || DEFAULT_MODEL;
-
-  if (mode === 'extend-video') {
-    if (!input.videoUrl) throw new Error('videoUrl required for extend-video');
-    const response = await fetch('https://api.x.ai/v1/videos/extensions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${getApiKey()}`,
-      },
-      body: JSON.stringify({
-        model,
-        prompt: input.prompt,
-        video: { url: input.videoUrl },
-      }),
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data?.error?.message || 'Video extension failed to start');
-    return pollVideoJob(data.request_id);
-  }
-
-  // 1080p supported on 1.5 for text/i2v; reference-to-video capped at 720p per xAI docs
-  const wants1080 = (input.resolution || '').toLowerCase() === '1080p';
-  const resolution =
-    mode === 'reference-to-video' && wants1080
-      ? '720p'
-      : input.resolution || (model.includes('1.5') ? '720p' : '720p');
-
-  const body: Record<string, unknown> = {
-    model,
+  const { generateVideoWithProvider } = await import('@/lib/video');
+  const result = await generateVideoWithProvider({
     prompt: input.prompt,
-    duration,
-    aspect_ratio: input.aspectRatio || '16:9',
-    resolution,
-  };
-
-  // xAI forbids combining image + reference_images — pick one mode
-  if (mode === 'image-to-video' && input.imageUrl) {
-    body.image = { url: input.imageUrl };
-  } else if (
-    (mode === 'reference-to-video' || (!input.imageUrl && input.referenceImageUrls?.length)) &&
-    input.referenceImageUrls?.length
-  ) {
-    body.reference_images = [
-      ...new Set(input.referenceImageUrls.filter((u) => typeof u === 'string' && /^https?:\/\//i.test(u))),
-    ]
-      .slice(0, MAX_VIDEO_REFERENCE_IMAGES)
-      .map((url) => ({ url }));
-  }
-
-  // Preset voice refs (1.5) — partner-gated in some regions; safe to send when present
-  const voices = (input.referenceVoiceIds || [])
-    .map((v) => String(v || '').trim().toLowerCase())
-    .filter(Boolean)
-    .slice(0, MAX_VIDEO_REFERENCE_VOICES);
-  if (voices.length && (mode === 'reference-to-video' || body.reference_images)) {
-    body.reference_audios = voices.map((voice_id) => ({ voice_id }));
-  }
-
-  const requestId = await startVideoJob(body);
-  return pollVideoJob(requestId);
+    mode: input.mode,
+    imageUrl: input.imageUrl,
+    lastFrameUrl: input.lastFrameUrl,
+    videoUrl: input.videoUrl,
+    referenceImageUrls: input.referenceImageUrls,
+    referenceVoiceIds: input.referenceVoiceIds,
+    keyframes: input.keyframes,
+    duration: input.duration,
+    aspectRatio: input.aspectRatio,
+    resolution: input.resolution,
+    model: input.model,
+    quality: input.quality,
+  });
+  return { url: result.url, duration: result.duration, model: result.model };
 }
 
 export async function generateImage(prompt: string, aspectRatio = '16:9'): Promise<{ url: string }> {

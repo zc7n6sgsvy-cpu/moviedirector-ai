@@ -4,6 +4,51 @@
 import type { CharacterMedium, VoiceAxes, VoiceVariant } from '@/lib/ensemble';
 
 export type ProjectType = 'sitcom' | 'film' | 'commercial' | 'anime' | 'brand-fusion';
+export type ProductionFormat = 'movie' | 'show';
+
+export type AssetPlateKind = 'cast' | 'wardrobe' | 'set' | 'detail' | 'hand-drawn' | 'style';
+
+export interface AssetPlate {
+  id: string;
+  kind: AssetPlateKind;
+  label: string;
+  imageUrl: string;
+  characterId?: string;
+  environmentId?: string;
+}
+
+export interface AssetRig {
+  enabled?: boolean;
+  plates?: AssetPlate[];
+  lastFrameUrl?: string;
+  keyframes?: Array<{ imageUrl: string; timestampSec: number }>;
+}
+
+export interface SceneBeat {
+  id: string;
+  number: number;
+  title: string;
+  logline?: string;
+  shotIds?: string[];
+}
+
+export interface EpisodeBeat {
+  id: string;
+  number: number;
+  title: string;
+  logline?: string;
+  sceneIds?: string[];
+}
+
+export interface CommercialBreakConfig {
+  id: string;
+  commercialId: string;
+  slot: 'preroll' | 'midroll' | 'postroll';
+  afterShotId?: string;
+  afterSceneId?: string;
+  enabled: boolean;
+  order: number;
+}
 
 export type GenQuality = 'draft' | 'final';
 
@@ -51,6 +96,10 @@ export interface Shot {
   rawPrompt?: boolean;
   lastFrameQuality?: GenQuality;
   lastVideoQuality?: GenQuality;
+  sceneId?: string;
+  episodeId?: string;
+  lastFrameUrl?: string;
+  keyframes?: Array<{ imageUrl: string; timestampSec: number }>;
   /** Locked environment for this shot (series set) */
   environmentId?: string;
   /** How multiple tagged characters interact in frame */
@@ -301,6 +350,11 @@ export interface Project {
   };
   isFirstCut?: boolean;
   firstCutPath?: string;
+  format?: ProductionFormat;
+  episodes?: EpisodeBeat[];
+  scenes?: SceneBeat[];
+  assetRig?: AssetRig;
+  commercialBreaks?: CommercialBreakConfig[];
   createdAt: string;
   updatedAt: string;
 }

@@ -105,14 +105,17 @@ export async function processGenerationJob(jobId: string) {
 
         const result = await generateVideo({
           prompt,
-          mode,
-          imageUrl: mode === 'image-to-video' ? (shot.imageUrl as string | undefined) : undefined,
+          mode: shot.imageUrl || referenceImageUrls.length ? 'reference-to-video' : mode,
+          imageUrl: (shot.imageUrl as string | undefined) || undefined,
           videoUrl: mode === 'extend-video' ? (prevShot?.videoUrl as string | undefined) : undefined,
-          referenceImageUrls:
-            mode === 'reference-to-video' ? referenceImageUrls.slice(0, 7) : undefined,
-          referenceVoiceIds:
-            mode === 'reference-to-video' && voiceIds.length ? voiceIds.slice(0, 3) : undefined,
+          lastFrameUrl: typeof shot.lastFrameUrl === 'string' ? shot.lastFrameUrl : undefined,
+          referenceImageUrls: referenceImageUrls.slice(0, 14),
+          referenceVoiceIds: voiceIds.length ? voiceIds.slice(0, 3) : undefined,
+          keyframes: Array.isArray(shot.keyframes)
+            ? (shot.keyframes as Array<{ imageUrl: string; timestampSec: number }>)
+            : undefined,
           duration: Number(shot.duration) || 8,
+          quality: 'final',
         });
 
         const stored = await persistRemoteAsset(result.url, `clips/${job.projectId}/${item.shotId}.mp4`);
