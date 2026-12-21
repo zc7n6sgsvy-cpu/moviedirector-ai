@@ -12,6 +12,7 @@ export default function StudioPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [trialTokens, setTrialTokens] = useState<number | null>(null);
+  const [trialStills, setTrialStills] = useState<number | null>(null);
   const [showStarter, setShowStarter] = useState(false);
   const [startingTemplate, setStartingTemplate] = useState(false);
 
@@ -47,6 +48,7 @@ export default function StudioPage() {
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
         if (data && typeof data.trialTokensRemaining === 'number') setTrialTokens(data.trialTokensRemaining);
+        if (data && typeof data.trialStillsRemaining === 'number') setTrialStills(data.trialStillsRemaining);
       })
       .catch(() => {});
     fetch('/api/projects', { headers: { Authorization: `Bearer ${session.token}` } })
@@ -82,13 +84,18 @@ export default function StudioPage() {
           <div className="marquee-kicker mb-2">Studio / Produce</div>
           <h1 className="font-display text-5xl tracking-tight">Production slate</h1>
           <p className="mt-2 max-w-2xl text-white/65">
-            Build shows and movies, lock continuity plates, generate with Video 1.5, then publish to the repertory.
+            Five steps, in order: Concept & Script, Cast Sets & Props, Episode Shots, Sponsor Breaks, then Render & Publish.
           </p>
-          {trialTokens != null && trialTokens > 0 && (
+          {((trialTokens != null && trialTokens > 0) || (trialStills != null && trialStills > 0)) && (
             <div className="mt-3 inline-flex rounded-full border border-[var(--gold)]/40 px-3 py-1 text-[10px] uppercase tracking-widest text-[var(--gold)]">
-              Trial tokens · {trialTokens}s of 1.5 Lite at 480p
+              First film trial · {trialStills ?? 0} stills + {trialTokens ?? 0}s of 1.5 Lite
             </div>
           )}
+          <ol className="mt-5 grid gap-2 text-sm text-white/70 sm:grid-cols-5">
+            {['1. Concept & Script', '2. Cast, Sets & Props', '3. Episode Shots', '4. Sponsor Breaks', '5. Render & Publish'].map((step) => (
+              <li key={step} className="rounded-2xl border border-white/10 px-3 py-2">{step}</li>
+            ))}
+          </ol>
         </div>
         <div className="flex flex-wrap gap-2">
           {token && (

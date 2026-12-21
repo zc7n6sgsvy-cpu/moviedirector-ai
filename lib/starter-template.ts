@@ -198,9 +198,9 @@ export function buildStarterShowTemplate(opts?: {
   ];
 
   const scenes: SceneBeat[] = [
-    { id: 'scene-1', number: 1, title: 'The warm radio', logline: 'A dead frequency arrives in the rain.', shotIds: ['shot-1'] },
-    { id: 'scene-2', number: 2, title: 'Tomorrow’s tape', logline: 'The archive plays a voice that has not spoken yet.', shotIds: ['shot-2'] },
-    { id: 'scene-3', number: 3, title: 'The city answers', logline: 'Windows blink a frequency only Mara can read.', shotIds: ['shot-3'] },
+    { id: 'scene-1', number: 1, title: 'The warm radio', logline: 'A dead frequency arrives in the rain.', shotIds: ['shot-1'], episodeId: 'ep-1' },
+    { id: 'scene-2', number: 2, title: 'Tomorrow’s tape', logline: 'The archive plays a voice that has not spoken yet.', shotIds: ['shot-2'], episodeId: 'ep-1' },
+    { id: 'scene-3', number: 3, title: 'The city answers', logline: 'Windows blink a frequency only Mara can read.', shotIds: ['shot-3'], episodeId: 'ep-1' },
   ];
 
   const plates: AssetPlate[] = [

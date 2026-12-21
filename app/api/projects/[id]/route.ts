@@ -36,6 +36,8 @@ const ALLOWED_FIELDS = [
   'scenes',
   'assetRig',
   'commercialBreaks',
+  'props',
+  'masterRenders',
 ] as const;
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

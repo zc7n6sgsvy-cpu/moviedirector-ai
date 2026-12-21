@@ -33,6 +33,12 @@ import { SeedanceConstraintError, validateSeedanceRequest } from '@/lib/video/se
 import { sanitizeHttpsUrl, sanitizeHttpsUrlList } from '@/lib/safe-url';
 import type { VideoMode } from '@/lib/xai';
 import { recordAuthorshipEvents } from '@/lib/authorship-record';
+import { projectAspectRatio } from '@/lib/aspect-ratio';
+import { planGrok15References } from '@/lib/reference-planner';
+import CharacterBank from '@/models/CharacterBank';
+import LocationBank from '@/models/LocationBank';
+import PropBank from '@/models/PropBank';
+import type { Project as ProjectShape, Shot } from '@/lib/types';
 
 export const maxDuration = 300;
 
@@ -149,7 +155,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'XAI_API_KEY not configured on server' }, { status: 503 });
   }
 
-  const projectDoc = await Project.findById(projectId).select('shots isFirstCut').lean();
+  const projectDoc = await Project.findById(projectId)
+    .select('shots isFirstCut generationSettings characters environments props defaultEnvironmentId assetRig style')
+    .lean();
   const isRetake = isShotRetake(projectDoc as { shots?: Array<{ id?: string; videoUrl?: string }> }, shotId, 'video');
   const seedance = isSeedanceModel(routedModel);
   const requestedPro = isProVideoModel(requestedModel) || seedance;
@@ -221,11 +229,65 @@ export async function POST(req: NextRequest) {
       wasFree = charge.free;
     }
 
+    const resolvedAspect =
+      aspectRatio === '9:16' || aspectRatio === '16:9'
+        ? aspectRatio
+        : projectAspectRatio((projectDoc || {}) as { generationSettings?: { aspectRatio?: string } });
+
+    let plannedPrompt = prompt;
+    let plannedRefs = Array.isArray(referenceImageUrls) ? referenceImageUrls : [];
+    let plannedMedia: Array<{ url?: string; fileId?: string }> = plannedRefs.map((url) => ({ url }));
+    if (!trialEligible && shotId && projectDoc) {
+      const shot = ((projectDoc as { shots?: Shot[] }).shots || []).find((row) => row.id === shotId);
+      if (shot) {
+        const [characterBanks, locationBanks, propBanks] = await Promise.all([
+          CharacterBank.find({ userId: auth.userId }).lean(),
+          LocationBank.find({ userId: auth.userId }).lean(),
+          PropBank.find({ userId: auth.userId }).lean(),
+        ]);
+        const plan = planGrok15References({
+          project: projectDoc as unknown as ProjectShape,
+          shot,
+          prompt,
+          characterBanks: characterBanks.map((row) => ({
+            id: String(row._id),
+            name: row.name,
+            plates: (row.plates || []) as never,
+            wardrobeStates: (row.wardrobeStates || []) as never,
+            doNotChange: row.doNotChange || [],
+            voicePreset: row.voicePreset,
+            fileId: row.fileId,
+          })),
+          locationBanks: locationBanks.map((row) => ({
+            id: String(row._id),
+            name: row.name,
+            establishingUrl: row.establishingUrl,
+            establishingFileId: row.establishingFileId,
+            anglePlates: (row.anglePlates || []) as never,
+            doNotChange: row.doNotChange || [],
+          })),
+          propBanks: propBanks.map((row) => ({
+            id: String(row._id),
+            name: row.name,
+            plateUrl: row.plateUrl,
+            fileId: row.fileId,
+            doNotChange: row.doNotChange || [],
+          })),
+        });
+        plannedPrompt = plan.prompt.slice(0, 8000);
+        if (!plannedRefs.length) {
+          plannedMedia = plan.refs.map((ref) => ({ url: ref.url, fileId: ref.fileId }));
+          plannedRefs = plan.refs.map((ref) => ref.url).filter((url): url is string => Boolean(url));
+        }
+      }
+    }
+
     const result = await generateVideo({
-      prompt,
+      prompt: plannedPrompt,
       imageUrl,
       videoUrl,
-      referenceImageUrls: Array.isArray(referenceImageUrls) ? referenceImageUrls : undefined,
+      referenceImageUrls: plannedRefs.length ? plannedRefs : undefined,
+      referenceImages: plannedMedia.length ? plannedMedia : undefined,
       referenceVoiceIds: Array.isArray(referenceVoiceIds) ? referenceVoiceIds : undefined,
       lastFrameUrl,
       keyframes,
@@ -234,7 +296,7 @@ export async function POST(req: NextRequest) {
       quality: trialEligible ? 'draft' : quality,
       model: routedModel,
       resolution: trialEligible ? '480p' : resolution || '720p',
-      aspectRatio: aspectRatio || '16:9',
+      aspectRatio: resolvedAspect,
     });
 
     const stored = await persistRemoteAsset(

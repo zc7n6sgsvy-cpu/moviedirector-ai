@@ -32,6 +32,8 @@ Differentiation:
 2b. **Guided starter on `/studio`**
    - Empty slate opens a cinema-studio starter flow, not a blank canvas.
    - **1-Click Starter Show**: *The Last Frequency* — 3-scene sci-fi/noir pilot, Continuity Lock slots, 15s of 1.5 Lite prompts, mid-roll sponsor ready to preview or swap.
+   - Workspace is a 5-step rail: Concept & Script → Cast, Sets & Props → Episode Shots → Sponsor Breaks → Render & Publish.
+   - First-film trial bundles stills (`TRIAL_STILLS_GRANT`) with the 15s 1.5 Lite video grant so a new director can finish a first film.
 
 3. **Free First Cut (genius sample)**
    - Choose path: Sitcom pilot · Short film · Commercial · Launch trailer.
@@ -75,8 +77,8 @@ Differentiation:
 
 6. **Assemble & Export**
    - Play full sequence.
-   - One-click "Render Full Movie" → JSZip professional export package (ready for editor or simple ffmpeg).
-   - Future: One-click MP4.
+   - One-click **Render Master Episode** bakes ordered shots, transitions, sponsor breaks, optional opener/credits, and loudness-normalized audio into a Blob MP4.
+   - `/watch/[id]` plays the master when it exists, otherwise the clip playlist.
 
 7. **Launch (Distribution)**
    - Publish to main feed (discovery for others).

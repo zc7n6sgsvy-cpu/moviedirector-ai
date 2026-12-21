@@ -83,6 +83,9 @@ export async function POST(request: NextRequest) {
       trialTokensRemaining: 0,
       trialTokensGranted: 0,
       trialTokensUsed: 0,
+      trialStillsRemaining: 0,
+      trialStillsGranted: 0,
+      trialStillsUsed: 0,
       firstCutStatus: 'not_started',
       firstCutFreeImagesRemaining: 5,
       firstCutFreeVideosRemaining: 3,
@@ -116,7 +119,7 @@ export async function POST(request: NextRequest) {
       { expiresIn: '7d' }
     );
 
-    const refreshed = await User.findById(user._id).select('creditBalance plan trialTokensRemaining');
+    const refreshed = await User.findById(user._id).select('creditBalance plan trialTokensRemaining trialStillsRemaining');
 
     return NextResponse.json({
       token,
@@ -126,6 +129,7 @@ export async function POST(request: NextRequest) {
         plan: refreshed?.plan || 'free',
         creditBalance: refreshed?.creditBalance ?? 0,
         trialTokensRemaining: refreshed?.trialTokensRemaining ?? trialTokens ?? trialTokenGrant(),
+        trialStillsRemaining: refreshed?.trialStillsRemaining ?? 0,
         firstCutStatus: 'not_started',
         onboarding: 'first_cut',
       },

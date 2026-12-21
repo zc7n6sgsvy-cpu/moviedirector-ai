@@ -8,6 +8,7 @@ import { MAX_VIDEO_REFERENCE_IMAGES, MAX_VIDEO_REFERENCE_VOICES } from '@/lib/xa
 import { environmentRefUrls, resolveShotEnvironment } from '@/lib/continuity-refs';
 import { isTransitionShot } from '@/lib/transitions';
 import { imageTagOffset } from '@/lib/video/xai-payload';
+import { planGrok15References } from '@/lib/reference-planner';
 
 const HTTPS = /^https?:\/\//i;
 
@@ -27,6 +28,45 @@ export type SceneRefBundle = {
 };
 
 export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRefBundle {
+  const planned = planGrok15References({
+    project,
+    shot,
+    prompt: shot.videoPromptOverride || shot.lockedVideoPrompt || shot.description || '',
+  });
+  if (planned.refs.length || planned.firstFrameUrl) {
+    const imageUrls = planned.refs.map((ref) => ref.url).filter((url): url is string => Boolean(url));
+    const imageLabels = planned.refs.map((ref) => ref.label);
+    const voiceIds: string[] = [];
+    const cast = (project.characters || []).filter((c) => (shot.characterIds || []).includes(c.id));
+    for (const c of cast) {
+      const vid = (c.ttsVoiceId || c.voiceProfile?.presetVoiceId || '').trim().toLowerCase();
+      if (vid && !voiceIds.includes(vid)) voiceIds.push(vid);
+      if (voiceIds.length >= MAX_VIDEO_REFERENCE_VOICES) break;
+    }
+    const lastFrameUrl = isPublic(shot.lastFrameUrl)
+      ? shot.lastFrameUrl
+      : isPublic(project.assetRig?.lastFrameUrl)
+        ? project.assetRig?.lastFrameUrl
+        : undefined;
+    const keyframes = (shot.keyframes?.length ? shot.keyframes : project.assetRig?.keyframes) || [];
+    const modeHint: SceneRefBundle['modeHint'] =
+      planned.firstFrameUrl && !imageUrls.length && !voiceIds.length
+        ? 'image-to-video'
+        : planned.firstFrameUrl || imageUrls.length || voiceIds.length
+          ? 'reference-to-video'
+          : 'text-to-video';
+    return {
+      imageUrls,
+      imageLabels,
+      voiceIds,
+      promptLockBlock: planned.lockBlock,
+      modeHint,
+      firstFrameUrl: planned.firstFrameUrl,
+      lastFrameUrl,
+      keyframes: keyframes.filter((k) => isPublic(k.imageUrl)).slice(0, 4),
+    };
+  }
+
   type Labeled = { url: string; label: string };
   const queue: Labeled[] = [];
 

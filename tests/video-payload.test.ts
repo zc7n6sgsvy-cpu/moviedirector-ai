@@ -41,6 +41,17 @@ describe('xAI video payload', () => {
     assert.equal(imageTagOffset(false), 0);
   });
 
+  it('prefers a cached file_id and falls back to https URLs', () => {
+    const body = buildXaiVideoBody({
+      prompt: 'lock the cast',
+      quality: 'final',
+      imageFileId: 'file_firstframe01',
+      referenceImages: [{ fileId: 'file_castplate01' }, { url: 'http://insecure.example/nope.jpg' }, { url: 'https://cdn.example/set.jpg' }],
+    });
+    assert.deepEqual(body.image, { file_id: 'file_firstframe01' });
+    assert.deepEqual(body.reference_images, [{ file_id: 'file_castplate01' }, { url: 'https://cdn.example/set.jpg' }]);
+  });
+
   it('snaps keyframes onto the 1/3s grid and rejects endpoints', () => {
     assert.equal(snapKeyframeTimestamp(2.1, 8), 2);
     assert.equal(snapKeyframeTimestamp(0, 8), null);

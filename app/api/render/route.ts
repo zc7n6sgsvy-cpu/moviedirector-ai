@@ -2,8 +2,22 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import Project from '@/models/Project';
 import RenderJob from '@/models/RenderJob';
+import User from '@/models/User';
 import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { isValidObjectId } from '@/lib/ids';
+import {
+  buildMasterEpisodePlan,
+  ffmpegAvailable,
+  planHasProgramMedia,
+  renderMasterEpisodeFile,
+} from '@/lib/master-render';
+import { persistBufferAsset } from '@/lib/storage';
+import { loadOwnedCommercialSpots, commercialIdsFromBreaks } from '@/lib/commercial-spots';
+import type { Project as ProjectShape } from '@/lib/types';
+import { RETURN_AFTER } from '@/lib/mongo-options';
+
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
@@ -15,14 +29,17 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { projectId, dropStillBridges, aiAssemble } = body as {
+  const { projectId, dropStillBridges, aiAssemble, masterEpisode, episodeId, includeOpener, includeCredits } = body as {
     projectId?: string;
-    /** Drop transition stills that never got a bridge clip */
     dropStillBridges?: boolean;
-    /** User clicked “Let AI render for you” */
     aiAssemble?: boolean;
+    masterEpisode?: boolean;
+    episodeId?: string;
+    includeOpener?: boolean;
+    includeCredits?: boolean;
   };
   if (!projectId) return NextResponse.json({ error: 'projectId required' }, { status: 400 });
+  if (!isValidObjectId(projectId)) return NextResponse.json({ error: 'Invalid projectId' }, { status: 400 });
 
   await dbConnect();
   const project = await Project.findOne({ _id: projectId, userId: auth.userId });
@@ -38,6 +55,9 @@ export async function POST(req: NextRequest) {
     voiceAudioUrl?: string;
     voiceoverScript?: string;
     duration?: number;
+    episodeId?: string;
+    sceneId?: string;
+    id?: string;
   };
 
   let shots = (project.shots || []) as ShotRow[];
@@ -45,13 +65,39 @@ export async function POST(req: NextRequest) {
     shots = shots.filter((s) => {
       const isTr = s.shotKind === 'transition' || s.isTransition;
       if (!isTr) return true;
-      return !!s.videoUrl; // keep only animated bridges
+      return !!s.videoUrl;
     });
   }
 
-  const clipUrls = shots.map((s) => s.videoUrl).filter(Boolean) as string[];
+  const wantsMaster = Boolean(masterEpisode || aiAssemble);
+  const commercials = await loadOwnedCommercialSpots(auth.userId, commercialIdsFromBreaks(project.commercialBreaks));
+  const user = await User.findById(auth.userId).select('crew');
+  const plan = wantsMaster
+    ? buildMasterEpisodePlan({
+        project: project.toObject() as unknown as ProjectShape,
+        episodeId: episodeId || (project.episodes as Array<{ id?: string }> | undefined)?.[0]?.id,
+        commercials,
+        includeOpener: includeOpener !== false,
+        includeCredits: Boolean(includeCredits),
+        crew: user?.crew,
+      })
+    : null;
 
-  if (clipUrls.length < 1) {
+  const clipUrls = wantsMaster && plan
+    ? plan.segments.map((segment) => segment.videoUrl).filter((url): url is string => Boolean(url))
+    : (shots.map((s) => s.videoUrl).filter(Boolean) as string[]);
+
+  if (wantsMaster && plan && !planHasProgramMedia(plan)) {
+    return NextResponse.json(
+      {
+        error: 'No episode media to render',
+        hint: 'Generate frames or clips for this episode, then render the master.',
+      },
+      { status: 400 }
+    );
+  }
+
+  if (!wantsMaster && clipUrls.length < 1) {
     return NextResponse.json(
       {
         error: 'No video clips to render',
@@ -67,6 +113,10 @@ export async function POST(req: NextRequest) {
     clipUrls,
     status: 'pending',
     progress: 0,
+    episodeId: plan?.episodeId,
+    masterEpisode: wantsMaster,
+    aspectRatio: plan?.aspectRatio,
+    assemblyPlan: plan || undefined,
   });
 
   const workerUrl = process.env.RENDER_WORKER_URL;
@@ -82,6 +132,8 @@ export async function POST(req: NextRequest) {
         clipUrls,
         projectTitle: project.title,
         aiAssemble: !!aiAssemble,
+        masterEpisode: wantsMaster,
+        assemblyPlan: plan,
         shots: shots.map((s) => ({
           number: s.number,
           description: s.description,
@@ -93,14 +145,59 @@ export async function POST(req: NextRequest) {
         })),
       }),
     }).catch(() => {});
+  } else if (wantsMaster && plan && (await ffmpegAvailable())) {
+    try {
+      job.status = 'processing';
+      job.progress = 15;
+      await job.save();
+      const buffer = await renderMasterEpisodeFile(plan);
+      const stored = await persistBufferAsset(
+        buffer,
+        `renders/${projectId}/${plan.episodeId || 'feature'}.mp4`,
+        'video/mp4'
+      );
+      job.status = 'done';
+      job.progress = 100;
+      job.outputUrl = stored.url;
+      await job.save();
+      const existing = ((project.masterRenders || []) as Array<{ episodeId?: string }>).filter(
+        (row) => (row.episodeId || '') !== (plan.episodeId || '')
+      );
+      await Project.findOneAndUpdate(
+        { _id: projectId, userId: auth.userId },
+        {
+          $set: {
+            masterRenders: [
+              ...existing,
+              {
+                episodeId: plan.episodeId,
+                url: stored.url,
+                renderedAt: new Date().toISOString(),
+                aspectRatio: plan.aspectRatio,
+              },
+            ],
+          },
+        },
+        RETURN_AFTER
+      );
+    } catch (err) {
+      job.status = 'failed';
+      job.error = err instanceof Error ? err.message : 'Master render failed';
+      await job.save();
+    }
   }
 
+  const refreshed = await RenderJob.findById(job._id);
   return NextResponse.json({
     jobId: job._id.toString(),
-    status: job.status,
+    status: refreshed?.status || job.status,
     clipCount: clipUrls.length,
     workerQueued: !!workerUrl,
     aiAssemble: !!aiAssemble,
+    masterEpisode: wantsMaster,
+    outputUrl: refreshed?.outputUrl,
+    error: refreshed?.error,
     droppedStillBridges: !!(dropStillBridges || aiAssemble),
+    plan,
   });
 }

@@ -31,6 +31,13 @@ import CommercialBreakEditor from '@/components/CommercialBreakEditor';
 import ShowMovieBoard from '@/components/ShowMovieBoard';
 import AuthorshipTrailPanel from '@/components/AuthorshipTrailPanel';
 import EnginePicker from '@/components/EnginePicker';
+import StudioRail from '@/components/StudioRail';
+import AspectRatioPicker from '@/components/AspectRatioPicker';
+import IdentityBanksPanel from '@/components/IdentityBanksPanel';
+import { seedHierarchyFromShots, shotsForEpisode, addShotToScene, ensureProjectHierarchy } from '@/lib/episode-hierarchy';
+import { aspectFrameClass, projectAspectRatio, type AspectRatio } from '@/lib/aspect-ratio';
+import { expandFourShotCoverage } from '@/lib/coverage';
+import type { StudioTab } from '@/lib/studio-flow';
 import { writeSession } from '@/lib/session';
 import { hasPaidGenerationAccess } from '@/lib/trial-tokens';
 import { PRODUCT_TOUR_STEPS } from '@/lib/product-tour';
@@ -96,12 +103,12 @@ function generateId() {
 
 function normalizeProject(raw: Record<string, unknown>): Project {
   const id = (raw.id as string) || (raw._id as { toString?: () => string })?.toString?.() || generateId();
-  return {
+  return seedHierarchyFromShots({
     ...(raw as unknown as Project),
     id,
     createdAt: (raw.createdAt as string) || new Date().toISOString(),
     updatedAt: (raw.updatedAt as string) || new Date().toISOString(),
-  };
+  });
 }
 
 function createShotsFromTreatment(rawShots: Omit<Shot, 'id'>[]): Shot[] {
@@ -234,7 +241,9 @@ export default function MovieDirector() {
   }>>([]);
   const [subscribedChannels, setSubscribedChannels] = useState<any[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'treatment' | 'storyboard' | 'clips' | 'cast' | 'chars' | 'sets' | 'lock' | 'voice' | 'ads' | 'timeline' | 'publish' | 'trail' | 'api'>('treatment');
+  const [activeTab, setActiveTab] = useState<StudioTab>('treatment');
+  const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
+  const [trialStillsRemaining, setTrialStillsRemaining] = useState<number>(0);
   const [feedDegraded, setFeedDegraded] = useState(false);
 
   // Channels modal / state
@@ -251,6 +260,7 @@ export default function MovieDirector() {
     logline: '',
     styleHint: '',         // Quick style
     berserker: false,
+    aspectRatio: '16:9' as AspectRatio,
   });
 
   // Workspace state
@@ -398,6 +408,7 @@ export default function MovieDirector() {
       const data = await res.json();
       setCreditBalance(data.creditBalance ?? 0);
       setTrialTokensRemaining(data.trialTokens?.remaining ?? data.trialTokensRemaining ?? 0);
+      setTrialStillsRemaining(data.trialStills?.remaining ?? data.trialStillsRemaining ?? 0);
       setUserPlan(data.plan || 'free');
       if (data.firstCut) {
         setFirstCutStatus(data.firstCut.status || 'not_started');
@@ -948,6 +959,14 @@ export default function MovieDirector() {
       newProject.berserker
     );
 
+    const episodeId = generateId();
+    const sceneId = generateId();
+    const treatmentShots = createShotsFromTreatment(treatment.shots).map((shot) => ({
+      ...shot,
+      sceneId,
+      episodeId: newProject.format === 'show' ? episodeId : undefined,
+    }));
+
     const projectData: any = {
       title: newProject.title.trim(),
       type: newProject.type,
@@ -956,13 +975,17 @@ export default function MovieDirector() {
       style: newProject.styleHint ? { description: newProject.styleHint } : undefined,
       synopsis: treatment.synopsis,
       berserker: newProject.berserker,
-      shots: createShotsFromTreatment(treatment.shots),
+      shots: treatmentShots,
       characters: [],
       // New projects start in Auto (minimal). Switch to Lab in the LAB tab for full control.
-      generationSettings: { workflowMode: 'auto' as const, defaultQuality: 'draft' as const },
+      generationSettings: {
+        workflowMode: 'auto' as const,
+        defaultQuality: 'draft' as const,
+        aspectRatio: newProject.aspectRatio || '16:9',
+      },
       format: newProject.format,
-      episodes: newProject.format === 'show' ? [{ id: generateId(), number: 1, title: 'Pilot', sceneIds: [] }] : [],
-      scenes: [{ id: generateId(), number: 1, title: 'Scene 1', shotIds: [] }],
+      episodes: newProject.format === 'show' ? [{ id: episodeId, number: 1, title: 'Pilot', sceneIds: [sceneId] }] : [],
+      scenes: [{ id: sceneId, number: 1, title: 'Scene 1', shotIds: treatmentShots.map((shot) => shot.id), episodeId: newProject.format === 'show' ? episodeId : undefined }],
       assetRig: { enabled: true, plates: [] },
       commercialBreaks: [],
     };
@@ -992,7 +1015,7 @@ export default function MovieDirector() {
       setCurrentView('workspace');
       setActiveTab('treatment'); // LAB — Auto mode by default
       setShowNewModal(false);
-      setNewProject({ title: '', type: 'film', format: 'movie', concept: '', logline: '', styleHint: '', berserker: false });
+      setNewProject({ title: '', type: 'film', format: 'movie', concept: '', logline: '', styleHint: '', berserker: false, aspectRatio: '16:9' });
 
       toast.success(`${project.title} is in pre-production.`, {
         id: 'create-project',
@@ -1139,17 +1162,17 @@ export default function MovieDirector() {
   // === STORYBOARD GENERATION ===
   function addNewShot() {
     if (!selectedProject) return;
-    const newShot: Shot = {
-      id: generateId(),
-      number: selectedProject.shots.length + 1,
-      description: selectedProject.berserker 
-        ? "UNCHAINED SHOT — Invent the most insane, beautiful, or deranged thing that serves the story."
-        : "New shot. Describe exactly what we need to see and feel.",
-      camera: "To be directed",
-      // Default 5s — sitcom economy: more shots, less pure-minute burn per beat
-      duration: 5,
-    };
-    updateProject(p => ({ ...p, shots: [...p.shots, newShot] }));
+    const hydrated = ensureProjectHierarchy(selectedProject);
+    const scene =
+      (hydrated.scenes || []).find((row) => !selectedEpisodeId || row.episodeId === selectedEpisodeId) ||
+      hydrated.scenes?.[0];
+    const next = addShotToScene(hydrated, scene?.id || '', {
+      description: selectedProject.berserker
+        ? 'UNCHAINED SHOT — Invent the most insane, beautiful, or deranged thing that serves the story.'
+        : 'New shot. Describe exactly what we need to see and feel.',
+    });
+    const newShot = next.shots[next.shots.length - 1];
+    updateProject(() => next);
     setEditingShotId(newShot.id);
     toast("New shot added (5s default — stretch the episode).");
   }
@@ -1462,14 +1485,14 @@ export default function MovieDirector() {
           projectId: selectedProject.id,
           shotId,
           quality: genQuality,
-          aspectRatio: selectedProject.generationSettings?.aspectRatio || '16:9',
+          aspectRatio: projectAspectRatio(selectedProject),
           mode: genMode,
           referenceImageUrls: continuityUrls.length ? continuityUrls : undefined,
         }),
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED') {
+        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'TRIAL_STILLS_CAP' || data.code === 'TRIAL_BUDGET') {
           toast.dismiss(`gen-img-${shotId}`);
           handleGenPaywall(data);
           return;
@@ -1508,6 +1531,7 @@ export default function MovieDirector() {
       updateProject(() => nextProject);
       void forceSaveProject(nextProject);
       if (typeof data.creditBalance === 'number') setCreditBalance(data.creditBalance);
+      if (typeof data.trialStillsRemaining === 'number') setTrialStillsRemaining(data.trialStillsRemaining);
       if (data.firstCut) {
         setFirstCutFree({
           images: data.firstCut.freeImagesRemaining ?? 0,
@@ -1515,7 +1539,9 @@ export default function MovieDirector() {
         });
       }
       toast.success(
-        data.freeSample
+        data.trialStill
+          ? 'Trial still ready'
+          : data.freeSample
           ? 'Free First Cut frame ready'
           : data.creditsCharged
             ? `Frame ready (−${data.creditsCharged} cr${data.isRetake ? ', retake' : ''}${data.usedEdit ? `, ${data.editMode || 'edit'}` : ''})`
@@ -1703,7 +1729,7 @@ export default function MovieDirector() {
           quality: genQuality,
           model: videoEngine,
           resolution: videoEngine.includes('lite') ? '480p' : (selectedProject.generationSettings?.videoResolution || '720p'),
-          aspectRatio: selectedProject.generationSettings?.aspectRatio || '16:9',
+          aspectRatio: projectAspectRatio(selectedProject),
         }),
       });
       const data = await res.json();
@@ -2532,9 +2558,10 @@ export default function MovieDirector() {
 
   async function renderFullMovie(project: Project) {
     const clips = project.shots.map(s => s.videoUrl).filter(Boolean) as string[];
+    const stills = project.shots.filter((s) => s.imageUrl).length;
 
-    if (clips.length < 1) {
-      toast.error('Need at least one generated clip to render a movie.');
+    if (clips.length < 1 && stills < 1) {
+      toast.error('Need at least one generated frame or clip to render a master episode.');
       return;
     }
 
@@ -2555,12 +2582,35 @@ export default function MovieDirector() {
           projectId: project.id,
           dropStillBridges: true,
           aiAssemble: true,
+          masterEpisode: true,
+          episodeId: selectedEpisodeId || project.episodes?.[0]?.id,
+          includeOpener: true,
+          includeCredits: true,
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Render failed to start');
 
-      if (!data.workerQueued) {
+      if (data.outputUrl) {
+        updateProject((p) => ({
+          ...p,
+          masterRenders: [
+            ...(p.masterRenders || []).filter((row) => (row.episodeId || '') !== (data.plan?.episodeId || '')),
+            {
+              episodeId: data.plan?.episodeId,
+              url: data.outputUrl,
+              renderedAt: new Date().toISOString(),
+              aspectRatio: projectAspectRatio(p),
+            },
+          ],
+        }));
+        setMovieRenderProgress(100);
+        toast.success('Master episode MP4 is ready');
+        setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); }, 1200);
+        return;
+      }
+
+      if (!data.workerQueued && data.status !== 'processing' && data.status !== 'pending') {
         const JSZip = (await import('jszip')).default;
         const zip = new JSZip();
         const manifest = {
@@ -2613,6 +2663,18 @@ Alternative: Set up Render worker for one-click server-side render.
         if (job.status === 'done' && job.outputUrl) {
           clearInterval(poll);
           setMovieRenderProgress(100);
+          updateProject((p) => ({
+            ...p,
+            masterRenders: [
+              ...(p.masterRenders || []).filter((row) => (row.episodeId || '') !== (job.episodeId || selectedEpisodeId || '')),
+              {
+                episodeId: job.episodeId || selectedEpisodeId || undefined,
+                url: job.outputUrl,
+                renderedAt: new Date().toISOString(),
+                aspectRatio: projectAspectRatio(p),
+              },
+            ],
+          }));
           const a = document.createElement('a');
           a.href = job.outputUrl;
           a.download = `${project.title.toLowerCase().replace(/\s+/g, '-')}.mp4`;
@@ -3825,34 +3887,7 @@ Alternative: Set up Render worker for one-click server-side render.
               </div>
             </div>
 
-            {/* Workspace tabs */}
-            <div className="border-t border-white/10">
-              <div className="max-w-7xl mx-auto px-8 flex gap-8 text-sm uppercase tracking-[1.5px] overflow-x-auto">
-                {(['treatment', 'storyboard', 'clips', 'cast', 'chars', 'sets', 'lock', 'voice', 'ads', 'timeline', 'publish', 'trail', 'api'] as const).map((tab) => (
-                  <button 
-                    key={tab}
-                    onClick={() => setActiveTab(tab)}
-                    className={`py-3 border-b-2 transition-all whitespace-nowrap ${activeTab === tab 
-                      ? 'border-[var(--gold)] text-white' 
-                      : 'border-transparent text-white/50 hover:text-white/80'}`}
-                  >
-                    {tab === 'treatment' && 'LAB'}
-                    {tab === 'storyboard' && 'SHOT LIST'}
-                    {tab === 'clips' && 'GENERATE'}
-                    {tab === 'cast' && 'ENSEMBLE'}
-                    {tab === 'chars' && 'CAST LOCK'}
-                    {tab === 'sets' && 'SETS'}
-                    {tab === 'lock' && 'CONTINUITY'}
-                    {tab === 'voice' && 'VOICE'}
-                    {tab === 'ads' && 'ADS'}
-                    {tab === 'timeline' && 'ASSEMBLE'}
-                    {tab === 'publish' && 'LAUNCH'}
-                    {tab === 'trail' && 'TRAIL'}
-                    {tab === 'api' && 'API'}
-                  </button>
-                ))}
-              </div>
-            </div>
+            <StudioRail activeTab={activeTab} onTab={setActiveTab} />
           </div>
 
           {/* TAB CONTENT */}
@@ -3860,7 +3895,23 @@ Alternative: Set up Render worker for one-click server-side render.
             {/* CONCEPT LABORATORY — pre-production stations */}
             {activeTab === 'treatment' && (
               <div>
-                <ShowMovieBoard project={selectedProject} onChange={(next) => updateProject(() => next)} />
+                <ShowMovieBoard
+                  project={selectedProject}
+                  selectedEpisodeId={selectedEpisodeId}
+                  onSelectEpisode={setSelectedEpisodeId}
+                  onChange={(next) => updateProject(() => next)}
+                />
+                <div className="mb-8 max-w-3xl">
+                  <AspectRatioPicker
+                    value={selectedProject.generationSettings?.aspectRatio}
+                    onChange={(aspectRatio) =>
+                      updateProject((p) => ({
+                        ...p,
+                        generationSettings: { ...p.generationSettings, aspectRatio },
+                      }))
+                    }
+                  />
+                </div>
                 <ConceptLaboratory
                   project={selectedProject}
                   token={token}
@@ -4056,9 +4107,9 @@ Alternative: Set up Render worker for one-click server-side render.
 
                 <div className="storyboard-grid">
                   <AnimatePresence>
-                    {selectedProject.shots.map((shot) => (
+                    {(selectedEpisodeId ? shotsForEpisode(selectedProject, selectedEpisodeId) : selectedProject.shots).map((shot) => (
                       <div id={`shot-card-${shot.id}`} key={shot.id} className={`shot-card rounded-2xl overflow-hidden flex flex-col ${shot.imageUrl ? 'has-image' : ''}`}>
-                        <div className="aspect-video bg-black relative flex items-center justify-center overflow-hidden">
+                        <div className={`${aspectFrameClass(projectAspectRatio(selectedProject))} bg-black relative flex items-center justify-center overflow-hidden`}>
                           {shot.imageUrl ? (
                             <img src={shot.imageUrl} alt={shot.description} className="w-full h-full object-cover" />
                           ) : (
@@ -4326,6 +4377,15 @@ Alternative: Set up Render worker for one-click server-side render.
                             <button onClick={() => generateFrame(shot.id)} className="flex-1 btn-outline text-xs py-2 rounded-xl min-w-[40%]">
                               {shot.imageUrl ? 'RETAKE FRAME' : 'GENERATE FRAME'}
                             </button>
+                            {shot.imageUrl && (
+                              <button
+                                type="button"
+                                onClick={() => updateProject(() => expandFourShotCoverage(selectedProject, shot.id))}
+                                className="flex-1 btn-gold text-xs py-2 rounded-xl min-w-[40%] text-black"
+                              >
+                                4-SHOT COVERAGE
+                              </button>
+                            )}
                             <button onClick={() => generateVideoClip(shot.id)} disabled={!shot.imageUrl} className="flex-1 btn-outline text-xs py-2 rounded-xl disabled:opacity-40 min-w-[40%]">
                               {isTransitionShot(shot)
                                 ? shot.videoUrl
@@ -4419,6 +4479,11 @@ Alternative: Set up Render worker for one-click server-side render.
                         Trial · {trialTokensRemaining}s lite 480p
                       </span>
                     )}
+                    {trialStillsRemaining > 0 && (
+                      <span className="rounded-full border border-[var(--gold)]/40 px-3 py-1 text-[10px] uppercase tracking-widest text-[var(--gold)]">
+                        Trial · {trialStillsRemaining} stills
+                      </span>
+                    )}
                   </div>
                 </div>
                 <EnginePicker
@@ -4434,9 +4499,9 @@ Alternative: Set up Render worker for one-click server-side render.
                 />
                 {selectedProject.shots.filter(s => s.imageUrl).length === 0 && <div className="p-12 border border-white/10 rounded-3xl text-center text-white/50">Generate frames first.</div>}
                 <div className="space-y-4">
-                  {selectedProject.shots.filter(s => s.imageUrl).map(shot => (
+                  {(selectedEpisodeId ? shotsForEpisode(selectedProject, selectedEpisodeId) : selectedProject.shots).filter(s => s.imageUrl).map(shot => (
                     <div key={shot.id} className="director-card p-6 rounded-2xl flex gap-8 items-center">
-                      <div className="w-64 flex-shrink-0 video-frame rounded-xl overflow-hidden aspect-video"><img src={shot.imageUrl} className="w-full" alt="" /></div>
+                      <div className={`w-64 flex-shrink-0 video-frame rounded-xl overflow-hidden ${aspectFrameClass(projectAspectRatio(selectedProject))}`}><img src={shot.imageUrl} className="w-full" alt="" /></div>
                       <div className="flex-1">
                         <div className="font-mono text-xs text-white/50">SHOT {shot.number}</div>
                         <div className="text-lg tracking-tight mb-1 line-clamp-2">{shot.description}</div>
@@ -4605,6 +4670,12 @@ Alternative: Set up Render worker for one-click server-side render.
 
             {/* CAST LOCK — character consistency only */}
             {activeTab === 'chars' && (
+              <>
+              <IdentityBanksPanel
+                project={selectedProject}
+                token={token}
+                onChange={(next) => updateProject(() => next)}
+              />
               <CharacterConsistencyStudio
                 project={selectedProject}
                 token={token}
@@ -4613,6 +4684,7 @@ Alternative: Set up Render worker for one-click server-side render.
                 onCaptureSoloPlate={captureSoloPlate}
                 onGoStoryboard={() => setActiveTab('storyboard')}
               />
+              </>
             )}
 
             {/* SETS — environment consistency only */}
@@ -4635,13 +4707,22 @@ Alternative: Set up Render worker for one-click server-side render.
 
             {/* MARKETING STUDIO — short-form / ads / brand */}
             {activeTab === 'ads' && (
-              <MarketingStudio
-                project={selectedProject}
-                onUpdate={updateProject}
-                onGoStoryboard={() => setActiveTab('storyboard')}
-                onGoClips={() => setActiveTab('clips')}
-                onGoLab={() => setActiveTab('treatment')}
-              />
+              <div>
+                <CommercialBreakEditor
+                  project={selectedProject}
+                  token={token}
+                  onChange={(next) => updateProject(() => next)}
+                />
+                <div className="mt-8">
+                  <MarketingStudio
+                    project={selectedProject}
+                    onUpdate={updateProject}
+                    onGoStoryboard={() => setActiveTab('storyboard')}
+                    onGoClips={() => setActiveTab('clips')}
+                    onGoLab={() => setActiveTab('treatment')}
+                  />
+                </div>
+              </div>
             )}
 
             {/* VOICEOVERS — browser preview + xAI TTS studio voices */}
@@ -4732,11 +4813,11 @@ Alternative: Set up Render worker for one-click server-side render.
                     </button>
                     <button 
                       onClick={() => renderFullMovie(selectedProject)} 
-                      disabled={selectedProject.shots.filter(s => s.videoUrl).length < 1}
+                      disabled={selectedProject.shots.filter(s => s.videoUrl || s.imageUrl).length < 1}
                       className="btn-gold px-8 py-2 rounded-2xl text-sm text-black flex items-center gap-2 disabled:opacity-40"
-                      title="Drops still-only transition plates, keeps bridge clips, queues AI assemble"
+                      title="Bake a master episode MP4 with opener, commercials, and loudness normalize"
                     >
-                      ✨ LET AI RENDER FOR YOU
+                      Render Master Episode
                     </button>
                   </div>
                 </div>
@@ -4775,7 +4856,7 @@ Alternative: Set up Render worker for one-click server-side render.
                   </div>
                 </div>
 
-                <div className="video-frame aspect-video rounded-3xl mb-6 overflow-hidden flex items-center justify-center bg-black max-h-[440px]">
+                <div className={`video-frame ${aspectFrameClass(projectAspectRatio(selectedProject))} rounded-3xl mb-6 overflow-hidden flex items-center justify-center bg-black max-h-[440px]`}>
                   {selectedProject.shots[currentShotIndex] ? (
                     <div className="relative w-full h-full flex items-center justify-center">
                       {selectedProject.shots[currentShotIndex].videoUrl ? (
@@ -4806,7 +4887,12 @@ Alternative: Set up Render worker for one-click server-side render.
             {/* PUBLISH — to Channels + media assets */}
             {activeTab === 'publish' && (
               <div className="max-w-3xl">
-                <div className="text-5xl font-display tracking-tight mb-3">Publish &amp; Monetize</div>
+                  {selectedProject.masterRenders?.[0]?.url && (
+                    <div className="mb-6 overflow-hidden rounded-3xl border border-white/10 bg-black">
+                      <video src={selectedProject.masterRenders[0].url} controls className="w-full" />
+                    </div>
+                  )}
+                  <div className="text-5xl font-display tracking-tight mb-3">Publish &amp; Monetize</div>
                 <p className="text-white/70">Turn finished projects into private subscription series.</p>
 
                 <div className="mt-9">
@@ -4900,6 +4986,14 @@ Alternative: Set up Render worker for one-click server-side render.
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/onboarding/starter</div>
                     <div>Create the 1-click starter show with Continuity Lock slots and a mid-roll sponsor.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET/POST /api/banks/characters|locations|props</div>
+                    <div>Account-level Character, Location, and Prop Banks. POST /api/banks/import migrates browser packs once.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/render</div>
+                    <div>Bake a master episode MP4 (masterEpisode, episodeId) or queue the stitch worker. Poll GET /api/render/:id.</div>
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">Channels &amp; Social</div>
@@ -5030,6 +5124,12 @@ curl -X POST /api/generate/batch \\
                           <div className="text-sm font-semibold tracking-wider">SHOW</div>
                           <div className="text-sm text-white/60">Multi-episode series with a living bible.</div>
                         </button>
+                      </div>
+                      <div className="mb-5">
+                        <AspectRatioPicker
+                          value={newProject.aspectRatio}
+                          onChange={(aspectRatio) => setNewProject({ ...newProject, aspectRatio })}
+                        />
                       </div>
                       <div className="mb-3 text-xs tracking-widest text-white/50">FORMAT</div>
                       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

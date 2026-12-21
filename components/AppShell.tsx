@@ -20,6 +20,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<string | null>(null);
   const [trialTokens, setTrialTokens] = useState<number | null>(null);
+  const [trialStills, setTrialStills] = useState<number | null>(null);
   const [credits, setCredits] = useState<number | null>(null);
 
   useEffect(() => {
@@ -33,6 +34,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           .then((data) => {
             if (!data) return;
             setTrialTokens(typeof data.trialTokensRemaining === 'number' ? data.trialTokensRemaining : 0);
+            setTrialStills(typeof data.trialStillsRemaining === 'number' ? data.trialStillsRemaining : 0);
             setCredits(typeof data.creditBalance === 'number' ? data.creditBalance : 0);
           })
           .catch(() => {});
@@ -84,9 +86,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2">
             {user ? (
               <>
-                {trialTokens != null && trialTokens > 0 && (credits ?? 0) <= 0 && (
+                {((trialTokens != null && trialTokens > 0) || (trialStills != null && trialStills > 0)) && (credits ?? 0) <= 0 && (
                   <span className="hidden rounded-full border border-[var(--gold)]/40 px-3 py-1 text-[10px] uppercase tracking-widest text-[var(--gold)] sm:inline-flex">
-                    Trial · {trialTokens}s lite
+                    Trial · {trialStills ?? 0} stills + {trialTokens ?? 0}s lite
                   </span>
                 )}
                 {credits != null && credits > 0 && (

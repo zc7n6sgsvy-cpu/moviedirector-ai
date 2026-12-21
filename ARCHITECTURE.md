@@ -27,6 +27,7 @@ This document exists so future you (or agents) can quickly internalize the entir
 
 4. **Data Layer** (Mongoose)
    - User, Project, FeedItem, Channel, ChannelSubscription, Commercial
+   - CharacterBank, LocationBank, PropBank — account-level consistency memory, imported once from browser packs
    - Project.authorshipTrail — append-only production ledger with SHA-256 manifest fingerprint
    - GenerationJob, RenderJob (for async work)
    - Message, Comment, Like, Rating
@@ -74,7 +75,7 @@ This document exists so future you (or agents) can quickly internalize the entir
 ## Current Weak Points (Known)
 
 - Monolithic page.tsx
-- Real video stitching still depends on optional external worker
+- Master episode render can bake in-process with ffmpeg + Blob, or queue the optional Render worker; `/watch/[id]` plays the master MP4 when present and falls back to the clip playlist
 - Channel creator payouts not live (subscribe remains free beta)
 - Public API keys still placeholder (`lib/api-auth.ts`)
 

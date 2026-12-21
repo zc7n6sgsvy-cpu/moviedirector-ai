@@ -7,15 +7,23 @@ export type VideoKeyframe = {
   timestampSec: number;
 };
 
+export type VideoMediaRef = {
+  url?: string;
+  fileId?: string;
+};
+
 export type VideoGenerateRequest = {
   prompt: string;
   mode?: VideoMode;
   quality?: VideoQuality;
   model?: string;
   imageUrl?: string;
+  imageFileId?: string;
   lastFrameUrl?: string;
+  lastFrameFileId?: string;
   videoUrl?: string;
   referenceImageUrls?: string[];
+  referenceImages?: VideoMediaRef[];
   referenceVoiceIds?: string[];
   keyframes?: VideoKeyframe[];
   duration?: number;

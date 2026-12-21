@@ -191,7 +191,7 @@ export default function AuthModal({
             </div>
             {mode === 'signup' && (
               <p className="rounded-2xl border border-[var(--gold)]/25 bg-[var(--gold)]/8 px-4 py-3 text-sm text-white/75">
-                New studios receive starter trial tokens for Grok Imagine Video 1.5 Lite at 480p. Full Continuity Lock and Seedance unlock with paid or Pro credits.
+                New studios receive 6 free stills plus starter trial tokens for Grok Imagine Video 1.5 Lite at 480p, enough to finish a first film. Full Continuity Lock and Seedance unlock with paid or Pro credits.
               </p>
             )}
             {mode === 'signup' && (

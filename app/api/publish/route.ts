@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
   }
 
-  const { projectId, shots: clientShots } = body;
+  const { projectId } = body;
   if (!projectId) return NextResponse.json({ error: 'projectId required' }, { status: 400 });
   if (!isValidObjectId(projectId)) {
     return NextResponse.json(
@@ -43,14 +43,10 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  // Accept latest shots from client so preview uses newest clips even if autosave lagged
-  if (Array.isArray(clientShots) && clientShots.length > 0) {
-    project.shots = clientShots;
-    project.markModified('shots');
-  }
-
+  // Publish uses the saved project cut only. Client shot payloads cannot overwrite Mongo.
   const shots = (project.shots || []) as Array<{ videoUrl?: string; imageUrl?: string }>;
-  const firstVideo = shots.find((s) => s.videoUrl)?.videoUrl;
+  const masterUrl = ((project.masterRenders || []) as Array<{ url?: string }>).find((row) => row.url)?.url;
+  const firstVideo = masterUrl || shots.find((s) => s.videoUrl)?.videoUrl;
   const firstImage = shots.find((s) => s.imageUrl)?.imageUrl;
   const preview = firstVideo || firstImage;
 
