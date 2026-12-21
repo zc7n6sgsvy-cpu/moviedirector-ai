@@ -38,7 +38,7 @@ import { seedHierarchyFromShots, shotsForEpisode, addShotToScene, ensureProjectH
 import { aspectFrameClass, projectAspectRatio, type AspectRatio } from '@/lib/aspect-ratio';
 import { expandFourShotCoverage } from '@/lib/coverage';
 import type { StudioTab } from '@/lib/studio-flow';
-import { writeSession } from '@/lib/session';
+import { isDemoSession, writeSession } from '@/lib/session';
 import { hasPaidGenerationAccess } from '@/lib/trial-tokens';
 import { PRODUCT_TOUR_STEPS } from '@/lib/product-tour';
 import { isValidObjectId } from '@/lib/ids';
@@ -481,7 +481,7 @@ export default function MovieDirector() {
     toast.error(data.error || 'Generation locked', {
       description:
         data.nextStep === 'signup'
-          ? 'Create a free account to save your own studio and run live generations'
+          ? 'The preview studio stays open. Live generations start after signup.'
           : data.nextStep === 'first_cut'
           ? 'Start your free First Cut walkthrough'
           : data.nextStep === 'start_trial'
@@ -1324,7 +1324,19 @@ export default function MovieDirector() {
     return videoCreditsFor(shot.duration || 8, genQuality, !!shot.videoUrl);
   }
 
+  function promptDemoSignup() {
+    handleGenPaywall({
+      error: 'Demo Director can explore the full Studio. Create a free account to run live generations.',
+      code: 'DEMO_PREVIEW_ONLY',
+      nextStep: 'signup',
+    });
+  }
+
   function confirmSpend(kind: 'frame' | 'video' | 'speech', credits: number, detail: string): boolean {
+    if (isDemoSession()) {
+      promptDemoSignup();
+      return false;
+    }
     if (credits <= 0) return true;
     return confirm(
       `${kind === 'frame' ? 'Generate frame' : kind === 'video' ? 'Generate video' : 'Generate voice'}\n\n` +
@@ -1788,6 +1800,10 @@ export default function MovieDirector() {
       setShowAuthModal(true);
       return;
     }
+    if (isDemoSession()) {
+      promptDemoSignup();
+      return;
+    }
 
     const pending = selectedProject.shots.filter(s => !s.videoUrl);
     if (!pending.length) {
@@ -1931,6 +1947,10 @@ export default function MovieDirector() {
       setShowAuthModal(true);
       return;
     }
+    if (isDemoSession()) {
+      promptDemoSignup();
+      return;
+    }
 
     toast.loading(`Generating ref for ${char.name}…`, { id: `char-ref-${charId}` });
     try {
@@ -1991,6 +2011,10 @@ export default function MovieDirector() {
     if (!project || !token) {
       toast.error('Sign in to capture a solo character plate');
       setShowAuthModal(true);
+      return;
+    }
+    if (isDemoSession()) {
+      promptDemoSignup();
       return;
     }
     if (!isValidObjectId(project.id)) {
@@ -2077,6 +2101,10 @@ export default function MovieDirector() {
     const project = selectedProject;
     if (!project || !token) {
       toast.error('Sign in to generate set references');
+      return;
+    }
+    if (isDemoSession()) {
+      promptDemoSignup();
       return;
     }
     if (!isValidObjectId(project.id)) {

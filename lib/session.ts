@@ -42,3 +42,7 @@ export function consumeReturnTo(fallback = '/'): string {
   sessionStorage.removeItem(RETURN_KEY);
   return next || fallback;
 }
+
+export function isDemoSession(): boolean {
+  return Boolean(readSession().user?.isDemo);
+}
