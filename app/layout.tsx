@@ -24,8 +24,8 @@ const playfair = Playfair_Display({
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://moviedirector-psi.vercel.app'),
-  title: "MovieDirector.ai | Indie AI Film & Series Studio",
-  description: "Distribution-first studio where shows and movies are produced, watched, sponsored, and credited. Direct with Grok Imagine, lock visual continuity, and publish to the repertory.",
+  title: "MovieDirector.ai | The Studio For Movie Directors",
+  description: "The Studio For Movie Directors. Shows and movies are produced, watched, sponsored, and credited. Direct with Grok Imagine, lock visual continuity, and publish to the repertory.",
   icons: {
     icon: [
       { url: "/favicon-16.png", sizes: "16x16", type: "image/png" },
@@ -35,6 +35,8 @@ export const metadata: Metadata = {
     apple: "/apple-touch-icon.png",
   },
   openGraph: {
+    title: "MovieDirector.ai | The Studio For Movie Directors",
+    description: "The Studio For Movie Directors. Shows and movies are produced, watched, sponsored, and credited.",
     images: [{ url: "/logo.png" }],
   },
 };
