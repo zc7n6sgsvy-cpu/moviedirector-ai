@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
     trialStillsRemaining: user.trialStillsRemaining ?? 0,
     trialStillsGranted: user.trialStillsGranted ?? 0,
     trialStillsUsed: user.trialStillsUsed ?? 0,
+    isDemo: Boolean(user.isDemo) || user.username === 'demo_director',
     projectCount,
     publishedCount,
     createdAt: user.createdAt,
@@ -54,6 +55,12 @@ export async function PATCH(req: NextRequest) {
   await dbConnect();
   const current = await User.findById(auth.userId);
   if (!current) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+  if (current.isDemo || current.username === 'demo_director') {
+    return NextResponse.json(
+      { error: 'Demo Director is a preview session. Create a free account to save your own studio.', code: 'DEMO_ACCOUNT_RESTRICTED', nextStep: 'signup' },
+      { status: 403 }
+    );
+  }
 
   const updates: Record<string, unknown> = {};
   if (body.displayName !== undefined) updates.displayName = String(body.displayName).trim().slice(0, 50);

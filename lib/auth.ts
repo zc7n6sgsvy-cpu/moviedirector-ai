@@ -2,7 +2,7 @@ import { NextRequest } from 'next/server';
 import jwt from 'jsonwebtoken';
 import { isValidObjectId } from '@/lib/ids';
 
-export type AuthUser = { userId: string; username: string };
+export type AuthUser = { userId: string; username: string; isDemo?: boolean };
 
 export function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
@@ -21,7 +21,8 @@ function asAuthUser(payload: unknown): AuthUser | null {
   const username = (payload as { username?: unknown }).username;
   if (typeof userId !== 'string' || typeof username !== 'string') return null;
   if (!isValidObjectId(userId) || !username.trim()) return null;
-  return { userId, username };
+  const isDemo = (payload as { isDemo?: unknown }).isDemo === true;
+  return isDemo ? { userId, username, isDemo: true } : { userId, username };
 }
 
 export function getUserFromToken(req: NextRequest): AuthUser | null {

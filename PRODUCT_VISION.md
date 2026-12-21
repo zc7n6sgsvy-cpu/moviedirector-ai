@@ -29,6 +29,11 @@ Differentiation:
    - Simple username/password (fast). No card required.
    - On success: open **First Cut** walkthrough (not a blank canvas).
 
+2a. **Preview as Demo Director**
+   - Signed-out visitors can open a 1-tap preview from the header Account dropdown (and the mobile menu).
+   - `/api/auth/demo` issues a short-lived HS256 session for the dedicated `demo_director` studio, seeded with a two-episode sample show, Character/Location/Prop Banks, and a mid-roll sponsor.
+   - Demo Mode can explore and edit the 5-step Studio and preview playback. Live paid generations and publishing ask for a free signup.
+
 2b. **Guided starter on `/studio`**
    - Empty slate opens a cinema-studio starter flow, not a blank canvas.
    - **1-Click Starter Show**: *The Last Frequency* — 3-scene sci-fi/noir pilot, Continuity Lock slots, 15s of 1.5 Lite prompts, mid-roll sponsor ready to preview or swap.

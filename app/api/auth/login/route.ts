@@ -47,7 +47,7 @@ export async function POST(request: NextRequest) {
     }
 
     const valid = await bcrypt.compare(password, user.passwordHash);
-    if (!valid) {
+    if (!valid || user.isDemo || user.username === 'demo_director') {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 

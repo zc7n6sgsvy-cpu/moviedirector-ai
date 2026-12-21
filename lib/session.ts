@@ -1,4 +1,4 @@
-export type SessionUser = { id: string; username: string };
+export type SessionUser = { id: string; username: string; isDemo?: boolean };
 
 const TOKEN_KEY = 'moviedirector_token';
 const USER_KEY = 'moviedirector_user';
@@ -12,7 +12,7 @@ export function readSession(): { token: string | null; user: SessionUser | null 
   try {
     const user = JSON.parse(raw) as SessionUser;
     if (!user?.id || !user?.username) return { token: null, user: null };
-    return { token, user };
+    return { token, user: user.isDemo ? { ...user, isDemo: true } : { id: user.id, username: user.username } };
   } catch {
     return { token: null, user: null };
   }
