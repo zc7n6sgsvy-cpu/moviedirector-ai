@@ -2499,7 +2499,7 @@ export default function MovieDirector() {
       linkedin: "Personal brand film: How I built this with AI. Full project + behind the scenes in the link.",
       yt: "Full film + making-of in description."
     };
-    const hashtags = ["#PersonalBrand", "#AIFilm", "#MovieDirector", "#IndieFilm", "#CreatorEconomy"];
+    const hashtags = ["#PersonalBrand", "#AIFilm", "#MovieDirector", "#MovieDirectors", "#CreatorEconomy"];
     const platformSpecific = {
       tiktok: `POV: You launch your own movie as your personal brand. ${baseHook}`,
       reels: `This is what happens when your personal brand becomes cinema. ${baseHook}`,

@@ -11,7 +11,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 # MovieDirector.ai Rules (from PRODUCT_VISION.md)
 
 - The product must feel like a professional director's console, not a toy.
-- MovieDirector.ai is a distribution-first indie AI film & series studio: shows and movies are produced, watched, sponsored, and credited.
+- MovieDirector.ai is The Studio For Movie Directors: shows and movies are produced, watched, sponsored, and credited.
 - Every production keeps a timestamped Authorship Trail with a deterministic SHA-256 fingerprint.
 - New studios on `/studio` get a guided 1-click starter show instead of a blank slate.
 - `/studio` and the workspace follow one linear rail: 1. Concept & Script → 2. Cast, Sets & Props → 3. Episode Shots → 4. Sponsor Breaks → 5. Render & Publish.

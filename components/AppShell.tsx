@@ -64,7 +64,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <img src="/logo.png" alt="MovieDirector.ai" className="h-9 w-auto" />
             <div className="hidden sm:block leading-tight">
               <div className="font-display text-lg tracking-tight">MovieDirector.ai</div>
-              <div className="text-[10px] uppercase tracking-[0.22em] text-[var(--gold)]">Indie film & series studio</div>
+              <div className="text-[10px] uppercase tracking-[0.22em] text-[var(--gold)]">The Studio For Movie Directors</div>
             </div>
           </Link>
 
