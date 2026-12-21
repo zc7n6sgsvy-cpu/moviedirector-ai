@@ -29,6 +29,10 @@ Differentiation:
    - Simple username/password (fast). No card required.
    - On success: open **First Cut** walkthrough (not a blank canvas).
 
+2b. **Guided starter on `/studio`**
+   - Empty slate opens a cinema-studio starter flow, not a blank canvas.
+   - **1-Click Starter Show**: *The Last Frequency* — 3-scene sci-fi/noir pilot, Continuity Lock slots, 15s of 1.5 Lite prompts, mid-roll sponsor ready to preview or swap.
+
 3. **Free First Cut (genius sample)**
    - Choose path: Sitcom pilot · Short film · Commercial · Launch trailer.
    - Answer 3–4 high-signal prompts → auto treatment + short shot list.
@@ -60,6 +64,7 @@ Differentiation:
    - **Timeline / Assemble**: Play sequence (with VO), reorder?, preview.
    - **Export / Render**: Full package (clips + manifest + FFmpeg instructions) or real stitched MP4 (via worker).
    - **Publish**: Push to public feed. Auto social tools.
+   - **Trail**: Timestamped Authorship Trail + SHA-256 certificate for festivals, sponsors, and viewers.
    - **API** (for power users later).
 
 5. **Generate**
@@ -106,6 +111,7 @@ Differentiation:
 - End-to-end real-video stitch without external worker (zip export is live).
 - Runway and fal.ai adapters behind the existing provider layer.
 - Starter trial tokens grant new users lite 480p generations, with a daily spend guardrail.
+- Authorship Trail certificates are live for studio export and public watch pages.
 
 ## Success Metrics for v1 Onboarding
 - New user creates project → generates at least 3 clips → publishes → shares profile link in < 15 minutes.

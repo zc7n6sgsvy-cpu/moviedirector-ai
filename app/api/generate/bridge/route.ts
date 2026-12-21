@@ -21,6 +21,7 @@ import {
   type BridgeScanBrief,
   promptFromBridgeScan,
 } from '@/lib/bridge-scanner';
+import { recordAuthorshipEvents } from '@/lib/authorship-record';
 
 export const maxDuration = 300;
 
@@ -115,6 +116,13 @@ export async function POST(req: NextRequest) {
         result.url,
         `bridges/${projectId}/${shotId || Date.now()}-still.jpg`
       );
+      await recordAuthorshipEvents(projectId, { userId: auth.userId, username: auth.username }, [
+        {
+          type: 'shot_reinsert',
+          summary: `Bridge still re-inserted · shot ${shotId || 'unassigned'}`,
+          payload: { shotId: shotId || null, stage: 'still', refs, imageUrl: stored.url, prompt },
+        },
+      ]);
       const refreshed = await User.findById(auth.userId).select('creditBalance');
       return NextResponse.json({
         stage: 'still',
@@ -149,6 +157,13 @@ export async function POST(req: NextRequest) {
       result.url,
       `bridges/${projectId}/${shotId || Date.now()}-motion.mp4`
     );
+    await recordAuthorshipEvents(projectId, { userId: auth.userId, username: auth.username }, [
+      {
+        type: 'shot_reinsert',
+        summary: `Bridge motion re-inserted · shot ${shotId || 'unassigned'}`,
+        payload: { shotId: shotId || null, stage: 'motion', refs, videoUrl: stored.url, prompt },
+      },
+    ]);
     const refreshed = await User.findById(auth.userId).select('creditBalance');
     return NextResponse.json({
       stage: 'motion',

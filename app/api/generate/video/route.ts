@@ -30,6 +30,7 @@ import {
   reserveDailyTrialBudget,
 } from '@/lib/trial-ledger';
 import { SeedanceConstraintError, validateSeedanceRequest } from '@/lib/video/seedance-payload';
+import { recordAuthorshipEvents } from '@/lib/authorship-record';
 
 export const maxDuration = 300;
 
@@ -205,6 +206,38 @@ export async function POST(req: NextRequest) {
       result.url,
       `clips/${projectId}/${shotId || Date.now()}.mp4`
     );
+
+    const refs = Array.isArray(referenceImageUrls) ? referenceImageUrls : [];
+    const pins = Array.isArray(keyframes) ? keyframes : [];
+    await recordAuthorshipEvents(projectId, { userId: auth.userId, username: auth.username }, [
+      {
+        type: 'video_generation',
+        summary: `Video generation run · ${result.model || routedModel}`,
+        payload: {
+          shotId: shotId || null,
+          model: result.model || routedModel,
+          engine: seedance ? 'seedance' : 'xai',
+          prompt,
+          mode: mode || null,
+          duration: result.duration || effectiveDuration,
+          quality: trialEligible ? 'draft' : quality,
+          resolution: trialEligible ? '480p' : resolution || '720p',
+          referenceSlots: refs.map((url: string, idx: number) => ({ slot: `IMAGE_${idx}`, url })),
+          lastFrameUrl: typeof lastFrameUrl === 'string' ? lastFrameUrl : null,
+          keyframes: pins,
+          videoUrl: stored.url,
+        },
+      },
+      ...(typeof lastFrameUrl === 'string' || pins.length
+        ? [
+            {
+              type: 'frame_pin' as const,
+              summary: 'Frame pins used for this video run',
+              payload: { shotId: shotId || null, lastFrameUrl: lastFrameUrl || null, keyframes: pins },
+            },
+          ]
+        : []),
+    ]);
 
     const refreshed = await User.findById(auth.userId).select(
       'creditBalance firstCutFreeImagesRemaining firstCutFreeVideosRemaining firstCutStatus trialTokensRemaining'

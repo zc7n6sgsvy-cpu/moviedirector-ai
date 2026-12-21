@@ -3,6 +3,8 @@ import dbConnect from '@/lib/mongodb';
 import Project from '@/models/Project';
 import { requireAuth } from '@/lib/auth';
 import { serializeDoc } from '@/lib/serialize';
+import { diffProjectAuthorship } from '@/lib/authorship-trail';
+import { recordAuthorshipEvents } from '@/lib/authorship-record';
 
 const ALLOWED_FIELDS = [
   'title',
@@ -53,12 +55,16 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   const body = await req.json();
   await dbConnect();
 
+  const existing = await Project.findOne({ _id: id, userId: auth.userId });
+  if (!existing) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+
   const updates: Record<string, unknown> = {};
   for (const field of ALLOWED_FIELDS) {
     if (field in body) updates[field] = body[field];
   }
   updates.updatedAt = new Date();
 
+  const before = existing.toObject();
   const project = await Project.findOneAndUpdate(
     { _id: id, userId: auth.userId },
     { $set: updates },
@@ -66,7 +72,14 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   );
 
   if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
-  return NextResponse.json(serializeDoc(project.toObject()));
+
+  const drafts = diffProjectAuthorship(before, project.toObject());
+  if (drafts.length) {
+    await recordAuthorshipEvents(id, { userId: auth.userId, username: auth.username }, drafts);
+  }
+
+  const refreshed = await Project.findOne({ _id: id, userId: auth.userId });
+  return NextResponse.json(serializeDoc((refreshed || project).toObject()));
 }
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {

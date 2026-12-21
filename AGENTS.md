@@ -8,6 +8,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 
 - The product must feel like a professional director's console, not a toy.
 - MovieDirector.ai is a distribution-first indie AI film & series studio: shows and movies are produced, watched, sponsored, and credited.
+- Every production keeps a timestamped Authorship Trail with a deterministic SHA-256 fingerprint.
+- New studios on `/studio` get a guided 1-click starter show instead of a blank slate.
 - Every change must advance the coherent journey: Discover → Sign up → Create (strong defaults) → Direct (treatment/plan/refs) → Generate (Grok + consistency) → Assemble → Publish & Monetize (feed + channels).
 - Default treatments and prompts are sacred — they produce cinematic results.
 - Always prefer permanent asset URLs (Vercel Blob) over temporary xAI URLs.

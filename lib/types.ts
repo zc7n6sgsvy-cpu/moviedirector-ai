@@ -355,6 +355,9 @@ export interface Project {
   scenes?: SceneBeat[];
   assetRig?: AssetRig;
   commercialBreaks?: CommercialBreakConfig[];
+  authorshipTrail?: unknown[];
+  authorshipFingerprint?: string;
+  starterTemplateId?: string;
   createdAt: string;
   updatedAt: string;
 }
