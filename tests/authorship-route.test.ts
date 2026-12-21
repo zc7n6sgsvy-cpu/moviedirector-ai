@@ -124,4 +124,52 @@ describe('authorship trail export and starter template routes', () => {
     assert.equal(manifest.published, true);
     assert.equal(verifyAuthorshipManifest(manifest), true);
   });
+
+  it('does not export another studio’s private trail or an unpublished public trail', async () => {
+    const User = (await import('../models/User')).default;
+    const Project = (await import('../models/Project')).default;
+    const FeedItem = (await import('../models/FeedItem')).default;
+    const other = await User.create({ username: 'otherdir', passwordHash: 'hash', plan: 'free' });
+    const otherToken = jwt.sign({ userId: other._id.toString(), username: 'otherdir' }, 'test-secret');
+    const project = await Project.findOne({ userId, title: 'Night Ferry' });
+    assert.ok(project);
+
+    const { GET } = await import('../app/api/projects/[id]/authorship-trail/route');
+    const stolen = await GET(
+      new NextRequest(`http://localhost/api/projects/${project._id}/authorship-trail`, {
+        headers: { authorization: `Bearer ${otherToken}` },
+      }),
+      { params: Promise.resolve({ id: project._id.toString() }) }
+    );
+    assert.equal(stolen.status, 404);
+
+    const invalid = await GET(
+      new NextRequest('http://localhost/api/projects/not-an-id/authorship-trail', {
+        headers: { authorization: `Bearer ${token}` },
+      }),
+      { params: Promise.resolve({ id: 'not-an-id' }) }
+    );
+    assert.equal(invalid.status, 400);
+
+    const hiddenProject = await Project.create({
+      userId,
+      title: 'Unpublished Cut',
+      type: 'film',
+      logline: 'Not for the public ledger.',
+      isPublic: false,
+    });
+    const hiddenFeed = await FeedItem.create({
+      projectId: hiddenProject._id,
+      creatorId: userId,
+      creatorUsername: 'mara',
+      title: hiddenProject.title,
+      logline: hiddenProject.logline,
+      previewClip: 'https://cdn.example/hidden.jpg',
+    });
+    const { GET: watchTrail } = await import('../app/api/watch/[id]/authorship-trail/route');
+    const hidden = await watchTrail(new NextRequest(`http://localhost/api/watch/${hiddenFeed._id}/authorship-trail`), {
+      params: Promise.resolve({ id: hiddenFeed._id.toString() }),
+    });
+    assert.equal(hidden.status, 404);
+  });
 });

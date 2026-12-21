@@ -159,7 +159,7 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Narrative engine failed' },
+      { error: 'Narrative engine failed' },
       { status: 500 }
     );
   }

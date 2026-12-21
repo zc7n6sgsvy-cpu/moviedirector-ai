@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import CinemaPlayer from '@/components/CinemaPlayer';
 import type { ProgramClip } from '@/lib/commercials';
+import { sanitizeHttpsUrl } from '@/lib/safe-url';
 import AuthorshipTrailDrawer from '@/components/AuthorshipTrailDrawer';
 
 type WatchPayload = {
@@ -79,8 +80,8 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
               <div key={sponsor.name} className="rounded-2xl border border-white/10 px-4 py-3">
                 <div className="font-medium">{sponsor.name}</div>
                 {sponsor.tagline && <div className="text-sm text-white/50">{sponsor.tagline}</div>}
-                {sponsor.ctaUrl && (
-                  <a href={sponsor.ctaUrl} target="_blank" rel="noreferrer" className="text-xs text-[var(--gold)]">
+                {sanitizeHttpsUrl(sponsor.ctaUrl) && (
+                  <a href={sanitizeHttpsUrl(sponsor.ctaUrl)} target="_blank" rel="noreferrer" className="text-xs text-[var(--gold)]">
                     Visit sponsor
                   </a>
                 )}

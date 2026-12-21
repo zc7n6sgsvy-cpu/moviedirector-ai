@@ -6,9 +6,11 @@ import Project from '@/models/Project';
 import User from '@/models/User';
 import { requireAuth, getUserFromToken } from '@/lib/auth';
 import { serializeDoc } from '@/lib/serialize';
+import { isValidObjectId } from '@/lib/ids';
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!isValidObjectId(id)) return NextResponse.json({ error: 'Channel not found' }, { status: 404 });
   await dbConnect();
 
   const channel = await Channel.findById(id);
@@ -50,6 +52,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const { id } = await params;
+  if (!isValidObjectId(id)) return NextResponse.json({ error: 'Channel not found' }, { status: 404 });
   await dbConnect();
 
   const result = await Channel.deleteOne({ _id: id, userId: auth.userId });

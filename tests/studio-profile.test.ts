@@ -27,4 +27,12 @@ describe('studio partner roster', () => {
     );
     assert.equal(next[0].verification, 'self_claimed');
   });
+
+  it('drops javascript partner URLs', () => {
+    const next = sanitizeOwnerPartners(
+      [{ id: 'p3', name: 'Evil', kind: 'sponsor', url: 'javascript:alert(1)' }],
+      partners
+    );
+    assert.equal(next[0].url, undefined);
+  });
 });

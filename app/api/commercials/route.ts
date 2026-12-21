@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import Commercial from '@/models/Commercial';
+import Project from '@/models/Project';
 import { requireAuth } from '@/lib/auth';
 import { serializeDoc } from '@/lib/serialize';
 import { dbUnavailablePayload, isDbUnavailable } from '@/lib/db-errors';
+import { sanitizeHttpsUrl } from '@/lib/safe-url';
+import { clampInt } from '@/lib/input';
+import { isValidObjectId } from '@/lib/ids';
 
 function serializeCommercial(doc: object) {
   return serializeDoc(doc);
@@ -35,29 +39,47 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
   }
 
-  const title = String(body.title || '').trim();
-  const sponsorName = String(body.sponsorName || '').trim();
-  const videoUrl = String(body.videoUrl || '').trim();
+  const title = typeof body.title === 'string' ? body.title.trim() : '';
+  const sponsorName = typeof body.sponsorName === 'string' ? body.sponsorName.trim() : '';
+  const videoUrl = sanitizeHttpsUrl(body.videoUrl, 2000);
   if (!title || !sponsorName || !videoUrl) {
-    return NextResponse.json({ error: 'title, sponsorName, and videoUrl are required' }, { status: 400 });
+    return NextResponse.json({ error: 'title, sponsorName, and an https videoUrl are required' }, { status: 400 });
   }
-  if (!/^https?:\/\//i.test(videoUrl)) {
-    return NextResponse.json({ error: 'videoUrl must be a public http(s) URL' }, { status: 400 });
+
+  const ctaUrl = body.ctaUrl ? sanitizeHttpsUrl(body.ctaUrl, 400) : undefined;
+  if (body.ctaUrl && !ctaUrl) {
+    return NextResponse.json({ error: 'ctaUrl must be a public https URL' }, { status: 400 });
+  }
+  const posterUrl = body.posterUrl ? sanitizeHttpsUrl(body.posterUrl, 2000) : undefined;
+  if (body.posterUrl && !posterUrl) {
+    return NextResponse.json({ error: 'posterUrl must be a public https URL' }, { status: 400 });
+  }
+
+  let projectId: string | undefined;
+  if (typeof body.projectId === 'string' && body.projectId) {
+    if (!isValidObjectId(body.projectId)) {
+      return NextResponse.json({ error: 'Invalid projectId' }, { status: 400 });
+    }
+    projectId = body.projectId;
   }
 
   try {
     await dbConnect();
+    if (projectId) {
+      const owned = await Project.findOne({ _id: projectId, userId: auth.userId }).select('_id');
+      if (!owned) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+    }
     const item = await Commercial.create({
       userId: auth.userId,
       title: title.slice(0, 120),
       sponsorName: sponsorName.slice(0, 80),
-      tagline: body.tagline ? String(body.tagline).slice(0, 160) : undefined,
-      ctaUrl: body.ctaUrl ? String(body.ctaUrl).slice(0, 400) : undefined,
-      durationSec: Math.min(180, Math.max(1, Number(body.durationSec) || 15)),
+      tagline: typeof body.tagline === 'string' ? body.tagline.slice(0, 160) : undefined,
+      ctaUrl,
+      durationSec: clampInt(body.durationSec, 1, 180, 15),
       videoUrl,
-      posterUrl: body.posterUrl ? String(body.posterUrl) : undefined,
+      posterUrl,
       source: body.source === 'upload' || body.source === 'generated' ? body.source : 'url',
-      projectId: typeof body.projectId === 'string' ? body.projectId : undefined,
+      projectId,
     });
     return NextResponse.json(serializeCommercial(item.toObject()));
   } catch (err) {

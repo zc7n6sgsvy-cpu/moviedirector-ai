@@ -133,7 +133,7 @@ export async function POST(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: 'Could not save project. Try again.', detail: message, code: 'CREATE_FAILED' },
+      { error: 'Could not save project. Try again.', code: 'CREATE_FAILED' },
       { status: 500 }
     );
   }

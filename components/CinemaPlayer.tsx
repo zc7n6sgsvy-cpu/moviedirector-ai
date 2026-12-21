@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProgramClip } from '@/lib/commercials';
+import { sanitizeHttpsUrl } from '@/lib/safe-url';
 
 type CinemaPlayerProps = {
   playlist: ProgramClip[];
@@ -97,9 +98,9 @@ export default function CinemaPlayer({ playlist, title }: CinemaPlayerProps) {
           <div className="text-[10px] uppercase tracking-[0.2em] text-white/40">{title}</div>
           <div className="text-white/80">{progressLabel}</div>
         </div>
-        {isAd && clip.commercial?.ctaUrl && (
+        {isAd && clip.commercial && sanitizeHttpsUrl(clip.commercial.ctaUrl) && (
           <a
-            href={clip.commercial.ctaUrl}
+            href={sanitizeHttpsUrl(clip.commercial.ctaUrl)}
             target="_blank"
             rel="noreferrer"
             className="btn-gold rounded-full px-4 py-1.5 text-xs"

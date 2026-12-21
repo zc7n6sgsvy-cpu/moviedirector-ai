@@ -23,8 +23,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    await dbConnect();
-    const { username, password } = await request.json();
+    let body: { username?: unknown; password?: unknown };
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    }
+    const username = typeof body.username === 'string' ? body.username.trim() : '';
+    const password = typeof body.password === 'string' ? body.password : '';
 
     if (!username || !password) {
       return NextResponse.json({ error: 'Username and password required' }, { status: 400 });
@@ -34,6 +40,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
+    await dbConnect();
     const user = await User.findOne({ username: username.toLowerCase() });
     if (!user) {
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });

@@ -18,7 +18,9 @@ export async function recordAuthorshipEvents(
 ): Promise<void> {
   if (!projectId || !drafts.length) return;
   try {
-    const project = await Project.findById(projectId);
+    const project = actor?.userId
+      ? await Project.findOne({ _id: projectId, userId: actor.userId })
+      : await Project.findById(projectId);
     if (!project) return;
     const next = appendAuthorshipEvents(project.authorshipTrail, drafts, actor);
     project.authorshipTrail = next;
@@ -54,6 +56,10 @@ export async function loadProjectAuthorshipManifest(
   projectId: string,
   opts?: { publicOnly?: boolean }
 ): Promise<AuthorshipManifest | null> {
+  const existing = await Project.findById(projectId).select('isPublic').lean();
+  if (!existing) return null;
+  if (opts?.publicOnly && !(existing as { isPublic?: boolean }).isPublic) return null;
+
   await ensureAuthorshipTrail(projectId);
   const project = await Project.findById(projectId).lean();
   if (!project) return null;

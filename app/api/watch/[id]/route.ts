@@ -2,11 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import FeedItem from '@/models/FeedItem';
 import Project from '@/models/Project';
-import Commercial from '@/models/Commercial';
 import { serializeFeedItem } from '@/lib/serialize';
-import { buildWatchPlaylist, sponsorCreditsFromBreaks, type CommercialSpot } from '@/lib/commercials';
+import { buildWatchPlaylist, sponsorCreditsFromBreaks } from '@/lib/commercials';
+import { commercialIdsFromBreaks, loadOwnedCommercialSpots } from '@/lib/commercial-spots';
 import { isValidObjectId } from '@/lib/ids';
 import { dbUnavailablePayload, isDbUnavailable } from '@/lib/db-errors';
+import { RETURN_AFTER } from '@/lib/mongo-options';
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -19,7 +20,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
     const item = await FeedItem.findByIdAndUpdate(
       id,
       { $inc: { impressionCount: 1, watchCount: 1 }, $set: { lastWatchedAt: new Date() } },
-      { new: true }
+      RETURN_AFTER
     );
     if (!item) return NextResponse.json({ error: 'Film not found' }, { status: 404 });
 
@@ -34,22 +35,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       sceneId?: string;
     }>;
     const breaks = (project as { commercialBreaks?: unknown } | null)?.commercialBreaks;
-    const commercialIds = Array.isArray(breaks)
-      ? [...new Set(breaks.map((b) => String((b as { commercialId?: string }).commercialId || '')).filter(Boolean))]
-      : [];
-    const commercialDocs = commercialIds.length
-      ? await Commercial.find({ _id: { $in: commercialIds } }).lean()
-      : [];
-    const commercials: CommercialSpot[] = commercialDocs.map((doc) => ({
-      id: String((doc as { _id: { toString: () => string } })._id),
-      title: String((doc as { title?: string }).title || 'Sponsor spot'),
-      sponsorName: String((doc as { sponsorName?: string }).sponsorName || 'Sponsor'),
-      tagline: (doc as { tagline?: string }).tagline,
-      ctaUrl: (doc as { ctaUrl?: string }).ctaUrl,
-      durationSec: Number((doc as { durationSec?: number }).durationSec) || 15,
-      videoUrl: String((doc as { videoUrl?: string }).videoUrl || ''),
-      posterUrl: (doc as { posterUrl?: string }).posterUrl,
-    }));
+    const commercials = await loadOwnedCommercialSpots(
+      (project as { userId?: unknown } | null)?.userId || item.creatorId,
+      commercialIdsFromBreaks(breaks)
+    );
 
     return NextResponse.json({
       ...serializeFeedItem(item.toObject()),

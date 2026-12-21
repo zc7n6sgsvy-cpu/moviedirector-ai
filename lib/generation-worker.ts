@@ -24,7 +24,7 @@ export async function processGenerationJob(jobId: string) {
   job.status = 'processing';
   await job.save();
 
-  const project = await Project.findById(job.projectId);
+  const project = await Project.findOne({ _id: job.projectId, userId: job.userId });
   if (!project) {
     job.status = 'failed';
     job.error = 'Project not found';

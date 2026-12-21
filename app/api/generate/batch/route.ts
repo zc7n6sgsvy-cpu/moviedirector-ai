@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Batch queue failed' },
+      { error: 'Batch queue failed' },
       { status: 500 }
     );
   }

@@ -30,6 +30,8 @@ import {
   reserveDailyTrialBudget,
 } from '@/lib/trial-ledger';
 import { SeedanceConstraintError, validateSeedanceRequest } from '@/lib/video/seedance-payload';
+import { sanitizeHttpsUrl, sanitizeHttpsUrlList } from '@/lib/safe-url';
+import type { VideoMode } from '@/lib/xai';
 import { recordAuthorshipEvents } from '@/lib/authorship-record';
 
 export const maxDuration = 300;
@@ -54,23 +56,46 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const body = await req.json();
-  const {
-    prompt,
-    imageUrl,
-    videoUrl,
-    referenceImageUrls,
-    referenceVoiceIds,
-    lastFrameUrl,
-    keyframes,
-    duration,
-    mode,
-    projectId,
-    shotId,
-    resolution,
-    aspectRatio,
-    model,
-  } = body;
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : '';
+  const imageUrl = body.imageUrl ? sanitizeHttpsUrl(body.imageUrl, 2000) : undefined;
+  const videoUrl = body.videoUrl ? sanitizeHttpsUrl(body.videoUrl, 2000) : undefined;
+  const lastFrameUrl = body.lastFrameUrl ? sanitizeHttpsUrl(body.lastFrameUrl, 2000) : undefined;
+  const referenceImageUrls = sanitizeHttpsUrlList(body.referenceImageUrls, 14);
+  const referenceVoiceIds = Array.isArray(body.referenceVoiceIds)
+    ? body.referenceVoiceIds.filter((v): v is string => typeof v === 'string').slice(0, 3)
+    : undefined;
+  const keyframes = Array.isArray(body.keyframes)
+    ? body.keyframes
+        .map((frame) => {
+          const row = frame as { imageUrl?: unknown; timestampSec?: unknown };
+          const url = sanitizeHttpsUrl(row?.imageUrl, 2000);
+          const timestampSec = Number(row?.timestampSec);
+          if (!url || !Number.isFinite(timestampSec)) return null;
+          return { imageUrl: url, timestampSec };
+        })
+        .filter((frame): frame is { imageUrl: string; timestampSec: number } => Boolean(frame))
+        .slice(0, 4)
+    : undefined;
+  const duration = typeof body.duration === 'number' ? body.duration : Number(body.duration);
+  const mode = (
+    body.mode === 'text-to-video' ||
+    body.mode === 'image-to-video' ||
+    body.mode === 'reference-to-video' ||
+    body.mode === 'extend-video'
+      ? body.mode
+      : undefined
+  ) as VideoMode | undefined;
+  const projectId = typeof body.projectId === 'string' ? body.projectId : '';
+  const shotId = typeof body.shotId === 'string' ? body.shotId : undefined;
+  const resolution = typeof body.resolution === 'string' ? body.resolution : undefined;
+  const aspectRatio = typeof body.aspectRatio === 'string' ? body.aspectRatio : undefined;
+  const model = body.model;
   const quality: GenQuality = body.quality === 'draft' ? 'draft' : 'final';
   const paidAccess = hasPaidGenerationAccess(user || {});
   const requestedModel = typeof model === 'string' ? model : undefined;
@@ -85,7 +110,17 @@ export async function POST(req: NextRequest) {
   });
 
   if (!prompt) return NextResponse.json({ error: 'prompt required' }, { status: 400 });
+  if (prompt.length > 8000) return NextResponse.json({ error: 'prompt is too long' }, { status: 400 });
   if (!projectId) return NextResponse.json({ error: 'projectId required' }, { status: 400 });
+  if (body.imageUrl && !imageUrl) {
+    return NextResponse.json({ error: 'imageUrl must be a public https URL' }, { status: 400 });
+  }
+  if (body.videoUrl && !videoUrl) {
+    return NextResponse.json({ error: 'videoUrl must be a public https URL' }, { status: 400 });
+  }
+  if (body.lastFrameUrl && !lastFrameUrl) {
+    return NextResponse.json({ error: 'lastFrameUrl must be a public https URL' }, { status: 400 });
+  }
 
   const access = await verifyProjectAccess(auth.userId, projectId);
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
@@ -192,8 +227,8 @@ export async function POST(req: NextRequest) {
       videoUrl,
       referenceImageUrls: Array.isArray(referenceImageUrls) ? referenceImageUrls : undefined,
       referenceVoiceIds: Array.isArray(referenceVoiceIds) ? referenceVoiceIds : undefined,
-      lastFrameUrl: typeof lastFrameUrl === 'string' ? lastFrameUrl : undefined,
-      keyframes: Array.isArray(keyframes) ? keyframes : undefined,
+      lastFrameUrl,
+      keyframes,
       duration: effectiveDuration,
       mode,
       quality: trialEligible ? 'draft' : quality,
@@ -308,9 +343,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Video generation failed' },
-      { status: 500 }
-    );
+    console.error('Video generation failed', err);
+    return NextResponse.json({ error: 'Video generation failed' }, { status: 500 });
   }
 }

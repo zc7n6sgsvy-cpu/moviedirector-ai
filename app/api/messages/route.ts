@@ -5,6 +5,7 @@ import Message from '@/models/Message';
 import User from '@/models/User';
 import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { isValidObjectId } from '@/lib/ids';
 
 export async function GET(request: NextRequest) {
   const auth = requireAuth(request);
@@ -17,6 +18,9 @@ export async function GET(request: NextRequest) {
   const limit = Math.min(100, Math.max(1, Number(searchParams.get('limit') || 50)));
 
   if (otherUserId) {
+    if (!isValidObjectId(otherUserId)) {
+      return NextResponse.json({ error: 'Invalid user id' }, { status: 400 });
+    }
     const query: Record<string, unknown> = {
       $or: [
         { fromUserId: auth.userId, toUserId: otherUserId },
@@ -116,9 +120,20 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
   }
 
-  const { toUserId, content, filmId } = await request.json();
-  if (!toUserId || !content?.trim()) {
+  let payload: { toUserId?: unknown; content?: unknown; filmId?: unknown };
+  try {
+    payload = await request.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
+  }
+  const toUserId = typeof payload.toUserId === 'string' ? payload.toUserId : '';
+  const content = typeof payload.content === 'string' ? payload.content : '';
+  const filmId = typeof payload.filmId === 'string' ? payload.filmId : undefined;
+  if (!toUserId || !content.trim()) {
     return NextResponse.json({ error: 'toUserId and content required' }, { status: 400 });
+  }
+  if (!isValidObjectId(toUserId)) {
+    return NextResponse.json({ error: 'Invalid user id' }, { status: 400 });
   }
   if (content.trim().length > 2000) {
     return NextResponse.json({ error: 'Message too long' }, { status: 400 });
