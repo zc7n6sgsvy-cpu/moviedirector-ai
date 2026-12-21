@@ -1,7 +1,7 @@
 # MovieDirector.ai — Product Vision & User Journey (2026)
 
 ## Core Concept (Billion-Dollar Level)
-The distribution-first indie AI film & series studio. Shows and movies are produced, watched, sponsored, and credited.
+The Studio For Movie Directors. Shows and movies are produced, watched, sponsored, and credited.
 
 **Tagline:** Your films are your feed.
 
