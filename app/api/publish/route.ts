@@ -3,6 +3,7 @@ import dbConnect from '@/lib/mongodb';
 import Project from '@/models/Project';
 import FeedItem from '@/models/FeedItem';
 import { requireAuth } from '@/lib/auth';
+import { rejectDemoRestrictedAction } from '@/lib/demo-guard';
 import { serializeFeedItem } from '@/lib/serialize';
 import { isValidObjectId } from '@/lib/ids';
 import User from '@/models/User';
@@ -13,6 +14,10 @@ import { recordAuthorshipEvents } from '@/lib/authorship-record';
 export async function POST(request: NextRequest) {
   const auth = requireAuth(request);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  await dbConnect();
+  const demoBlock = await rejectDemoRestrictedAction(auth.userId);
+  if (demoBlock) return demoBlock;
 
   let body: { projectId?: string; shots?: unknown[] };
   try {

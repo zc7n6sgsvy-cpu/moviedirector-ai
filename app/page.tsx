@@ -480,20 +480,25 @@ export default function MovieDirector() {
   }) {
     toast.error(data.error || 'Generation locked', {
       description:
-        data.nextStep === 'first_cut'
-          ? 'Start your free First Cut walkthrough'
-          : data.nextStep === 'start_trial'
-            ? 'Start a 7-day free trial to keep creating'
-            : 'Open Billing to upgrade or buy credits',
+        data.nextStep === 'signup' || data.code === 'DEMO_GENERATION_BLOCKED'
+          ? 'Create a free account to run live generations and save your own studio'
+          : data.nextStep === 'first_cut'
+            ? 'Start your free First Cut walkthrough'
+            : data.nextStep === 'start_trial'
+              ? 'Start a 7-day free trial to keep creating'
+              : 'Open Billing to upgrade or buy credits',
       action: {
         label:
-          data.nextStep === 'first_cut'
-            ? 'First Cut'
-            : data.nextStep === 'start_trial'
-              ? 'Free trial'
-              : 'Billing',
+          data.nextStep === 'signup' || data.code === 'DEMO_GENERATION_BLOCKED'
+            ? 'Create account'
+            : data.nextStep === 'first_cut'
+              ? 'First Cut'
+              : data.nextStep === 'start_trial'
+                ? 'Free trial'
+                : 'Billing',
         onClick: () => {
-          if (data.nextStep === 'first_cut') setShowFirstCut(true);
+          if (data.nextStep === 'signup' || data.code === 'DEMO_GENERATION_BLOCKED') window.location.href = '/signup';
+          else if (data.nextStep === 'first_cut') setShowFirstCut(true);
           else if (data.nextStep === 'start_trial') setShowTrialOffer(true);
           else setCurrentView('billing');
         },
@@ -1492,7 +1497,7 @@ export default function MovieDirector() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'TRIAL_STILLS_CAP' || data.code === 'TRIAL_BUDGET') {
+        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'TRIAL_STILLS_CAP' || data.code === 'TRIAL_BUDGET' || data.code === 'DEMO_GENERATION_BLOCKED') {
           toast.dismiss(`gen-img-${shotId}`);
           handleGenPaywall(data);
           return;
@@ -1734,7 +1739,7 @@ export default function MovieDirector() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'PRO_ENGINE_REQUIRED' || data.code === 'TRIAL_CAP' || data.code === 'TRIAL_BUDGET') {
+        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'PRO_ENGINE_REQUIRED' || data.code === 'TRIAL_CAP' || data.code === 'TRIAL_BUDGET' || data.code === 'DEMO_GENERATION_BLOCKED') {
           toast.dismiss(`gen-vid-${shotId}`);
           handleGenPaywall(data);
           return;
@@ -1931,7 +1936,7 @@ export default function MovieDirector() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED') {
+        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'DEMO_GENERATION_BLOCKED') {
           toast.dismiss(`char-ref-${charId}`);
           handleGenPaywall(data);
           return;
@@ -2283,7 +2288,7 @@ export default function MovieDirector() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS') {
+        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'DEMO_GENERATION_BLOCKED') {
           toast.dismiss(`tts-${shotId}`);
           handleGenPaywall(data);
           return;

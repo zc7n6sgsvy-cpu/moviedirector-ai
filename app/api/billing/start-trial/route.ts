@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import { requireAuth } from '@/lib/auth';
+import { rejectDemoRestrictedAction } from '@/lib/demo-guard';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { startPlatformTrial, getBillingSnapshot } from '@/lib/billing';
 import { getStripe, isStripeConfigured, appUrl } from '@/lib/stripe';
@@ -26,6 +27,8 @@ export async function POST(req: NextRequest) {
   const mode = (body.mode as string) || 'platform';
 
   await dbConnect();
+  const demoBlock = await rejectDemoRestrictedAction(auth.userId);
+  if (demoBlock) return demoBlock;
   const user = await User.findById(auth.userId);
   if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 

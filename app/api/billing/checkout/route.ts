@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import { requireAuth } from '@/lib/auth';
+import { rejectDemoRestrictedAction } from '@/lib/demo-guard';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { getStripe, isStripeConfigured, appUrl } from '@/lib/stripe';
 import {
@@ -15,6 +16,10 @@ import {
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  await dbConnect();
+  const demoBlock = await rejectDemoRestrictedAction(auth.userId);
+  if (demoBlock) return demoBlock;
 
   if (!isStripeConfigured()) {
     return NextResponse.json(

@@ -3,6 +3,7 @@ import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import Project from '@/models/Project';
 import { requireAuth } from '@/lib/auth';
+import { rejectDemoPaidGeneration } from '@/lib/demo-guard';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { verifyProjectAccess } from '@/lib/project-auth';
 import { editImage, generateVideo } from '@/lib/xai';
@@ -40,6 +41,8 @@ export async function POST(req: NextRequest) {
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   await dbConnect();
+  const demoBlock = await rejectDemoPaidGeneration(auth.userId);
+  if (demoBlock) return demoBlock;
   const user = await User.findById(auth.userId).select('plan creditBalance');
   const plan = getPlan(user?.plan);
 

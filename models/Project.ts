@@ -40,6 +40,8 @@ export interface IProject extends Document {
   authorshipTrail?: unknown[];
   authorshipFingerprint?: string;
   starterTemplateId?: string;
+  /** Idempotent demo-studio seed marker. Missing on ordinary productions. */
+  demoSeedId?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -79,6 +81,7 @@ const ProjectSchema: Schema = new Schema(
     authorshipTrail: { type: [Schema.Types.Mixed], default: [] },
     authorshipFingerprint: { type: String },
     starterTemplateId: { type: String },
+    demoSeedId: { type: String, index: true },
   },
   {
     // Mongoose 9: use built-in timestamps — callback-style pre('save', next) crashes

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import { requireAuth } from '@/lib/auth';
+import { rejectDemoRestrictedAction } from '@/lib/demo-guard';
 import { getStripe, isStripeConfigured, appUrl } from '@/lib/stripe';
 
 export async function POST(req: NextRequest) {
@@ -13,6 +14,8 @@ export async function POST(req: NextRequest) {
   }
 
   await dbConnect();
+  const demoBlock = await rejectDemoRestrictedAction(auth.userId);
+  if (demoBlock) return demoBlock;
   const user = await User.findById(auth.userId);
   if (!user?.stripeCustomerId) {
     return NextResponse.json(

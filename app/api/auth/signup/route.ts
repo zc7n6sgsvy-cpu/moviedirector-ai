@@ -50,6 +50,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (username.toLowerCase() === 'demo_director') {
+      return NextResponse.json({ error: 'Username taken' }, { status: 409 });
+    }
+
     let jwtSecret: string;
     try {
       jwtSecret = getJwtSecret();

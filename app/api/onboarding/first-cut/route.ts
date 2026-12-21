@@ -3,6 +3,7 @@ import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import Project from '@/models/Project';
 import { requireAuth } from '@/lib/auth';
+import { rejectDemoPaidGeneration } from '@/lib/demo-guard';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { serializeDoc } from '@/lib/serialize';
 import {
@@ -69,6 +70,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  await dbConnect();
+  const demoBlock = await rejectDemoPaidGeneration(auth.userId);
+  if (demoBlock) return demoBlock;
 
   const limited = await rateLimit(`first-cut:${auth.userId}:${clientIp(req)}`, 10, 60 * 60 * 1000);
   if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
