@@ -42,6 +42,7 @@ export async function GET(req: NextRequest) {
     trialStillsUsed: user.trialStillsUsed ?? 0,
     projectCount,
     publishedCount,
+    isDemo: Boolean(user.isDemo),
     createdAt: user.createdAt,
   });
 }

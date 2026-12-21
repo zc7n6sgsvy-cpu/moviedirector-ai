@@ -13,6 +13,7 @@ import {
   getFirstCutPath,
   type FirstCutPathId,
 } from '@/lib/first-cut';
+import { demoPaidGenerationBlock } from '@/lib/demo-director';
 
 function generateShotId() {
   return Math.random().toString(36).slice(2, 11);
@@ -69,6 +70,10 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  await dbConnect();
+  const demoBlock = await demoPaidGenerationBlock(auth.userId);
+  if (demoBlock) return NextResponse.json(demoBlock, { status: 403 });
 
   const limited = await rateLimit(`first-cut:${auth.userId}:${clientIp(req)}`, 10, 60 * 60 * 1000);
   if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });

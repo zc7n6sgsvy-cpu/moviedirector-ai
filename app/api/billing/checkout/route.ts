@@ -11,10 +11,15 @@ import {
   type PlanId,
   type CreditPackId,
 } from '@/lib/plans';
+import { demoPaidGenerationBlock } from '@/lib/demo-director';
 
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  await dbConnect();
+  const demoBlock = await demoPaidGenerationBlock(auth.userId);
+  if (demoBlock) return NextResponse.json(demoBlock, { status: 403 });
 
   if (!isStripeConfigured()) {
     return NextResponse.json(

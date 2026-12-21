@@ -1,4 +1,4 @@
-export type SessionUser = { id: string; username: string };
+export type SessionUser = { id: string; username: string; isDemo?: boolean };
 
 const TOKEN_KEY = 'moviedirector_token';
 const USER_KEY = 'moviedirector_user';

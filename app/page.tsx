@@ -480,20 +480,25 @@ export default function MovieDirector() {
   }) {
     toast.error(data.error || 'Generation locked', {
       description:
-        data.nextStep === 'first_cut'
+        data.nextStep === 'signup'
+          ? 'Create a free account to save your own studio and run live generations'
+          : data.nextStep === 'first_cut'
           ? 'Start your free First Cut walkthrough'
           : data.nextStep === 'start_trial'
             ? 'Start a 7-day free trial to keep creating'
             : 'Open Billing to upgrade or buy credits',
       action: {
         label:
-          data.nextStep === 'first_cut'
+          data.nextStep === 'signup'
+            ? 'Create account'
+            : data.nextStep === 'first_cut'
             ? 'First Cut'
             : data.nextStep === 'start_trial'
               ? 'Free trial'
               : 'Billing',
         onClick: () => {
-          if (data.nextStep === 'first_cut') setShowFirstCut(true);
+          if (data.nextStep === 'signup') window.location.href = '/signup';
+          else if (data.nextStep === 'first_cut') setShowFirstCut(true);
           else if (data.nextStep === 'start_trial') setShowTrialOffer(true);
           else setCurrentView('billing');
         },
@@ -1492,7 +1497,7 @@ export default function MovieDirector() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'TRIAL_STILLS_CAP' || data.code === 'TRIAL_BUDGET') {
+        if (data.code === 'DEMO_PREVIEW_ONLY' || data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'TRIAL_STILLS_CAP' || data.code === 'TRIAL_BUDGET') {
           toast.dismiss(`gen-img-${shotId}`);
           handleGenPaywall(data);
           return;
@@ -1734,7 +1739,7 @@ export default function MovieDirector() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'PRO_ENGINE_REQUIRED' || data.code === 'TRIAL_CAP' || data.code === 'TRIAL_BUDGET') {
+        if (data.code === 'DEMO_PREVIEW_ONLY' || data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED' || data.code === 'PRO_ENGINE_REQUIRED' || data.code === 'TRIAL_CAP' || data.code === 'TRIAL_BUDGET') {
           toast.dismiss(`gen-vid-${shotId}`);
           handleGenPaywall(data);
           return;
@@ -1808,11 +1813,20 @@ export default function MovieDirector() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS') {
+        if (data.code === 'DEMO_PREVIEW_ONLY' || data.code === 'INSUFFICIENT_CREDITS') {
           toast.error(data.error || 'Not enough credits for batch', {
             id: 'batch-gen',
-            description: `Need ${data.required} credits. Open Billing to top up.`,
-            action: { label: 'Billing', onClick: () => setCurrentView('billing') },
+            description:
+              data.code === 'DEMO_PREVIEW_ONLY'
+                ? 'Create a free account to run live generations.'
+                : `Need ${data.required} credits. Open Billing to top up.`,
+            action: {
+              label: data.code === 'DEMO_PREVIEW_ONLY' ? 'Create account' : 'Billing',
+              onClick: () => {
+                if (data.code === 'DEMO_PREVIEW_ONLY') window.location.href = '/signup';
+                else setCurrentView('billing');
+              },
+            },
           });
           return;
         }
@@ -1931,7 +1945,7 @@ export default function MovieDirector() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED') {
+        if (data.code === 'DEMO_PREVIEW_ONLY' || data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED') {
           toast.dismiss(`char-ref-${charId}`);
           handleGenPaywall(data);
           return;
@@ -2017,7 +2031,7 @@ export default function MovieDirector() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED') {
+        if (data.code === 'DEMO_PREVIEW_ONLY' || data.code === 'INSUFFICIENT_CREDITS' || data.code === 'FREE_SAMPLE_EXHAUSTED') {
           toast.dismiss(`solo-${charId}`);
           handleGenPaywall(data);
           return;
@@ -2283,7 +2297,7 @@ export default function MovieDirector() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.code === 'INSUFFICIENT_CREDITS') {
+        if (data.code === 'DEMO_PREVIEW_ONLY' || data.code === 'INSUFFICIENT_CREDITS') {
           toast.dismiss(`tts-${shotId}`);
           handleGenPaywall(data);
           return;
@@ -4986,6 +5000,10 @@ Alternative: Set up Render worker for one-click server-side render.
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/onboarding/starter</div>
                     <div>Create the 1-click starter show with Continuity Lock slots and a mid-roll sponsor.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/auth/demo</div>
+                    <div>Open a 4-hour Demo Director preview session. Rate-limited. Returns an HS256 JWT marked isDemo. Live generations stay locked until signup.</div>
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">GET/POST /api/banks/characters|locations|props</div>

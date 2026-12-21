@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Menu, X } from 'lucide-react';
-import { clearSession, readSession, rememberReturnTo, type SessionUser } from '@/lib/session';
+import { ChevronDown, Menu, X } from 'lucide-react';
+import { toast } from 'sonner';
+import { clearSession, readSession, rememberReturnTo, writeSession, type SessionUser } from '@/lib/session';
 
 const NAV = [
   { href: '/?view=feed', label: 'Feed', match: (path: string, view: string | null) => path === '/' && (view === 'feed' || view === 'landing' || !view) },
@@ -14,14 +15,25 @@ const NAV = [
   { href: '/?view=messages', label: 'Messages', match: (path: string, view: string | null) => path === '/' && view === 'messages' },
 ];
 
+async function startDemoDirectorPreview() {
+  const res = await fetch('/api/auth/demo', { method: 'POST' });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Could not open the demo studio');
+  writeSession(data.token, { id: data.user.id, username: data.user.username, isDemo: true });
+  window.location.href = data.redirectTo || '/studio';
+}
+
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [open, setOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
   const [view, setView] = useState<string | null>(null);
   const [trialTokens, setTrialTokens] = useState<number | null>(null);
   const [trialStills, setTrialStills] = useState<number | null>(null);
   const [credits, setCredits] = useState<number | null>(null);
+  const [demoBusy, setDemoBusy] = useState(false);
+  const accountRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const sync = () => {
@@ -36,6 +48,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             setTrialTokens(typeof data.trialTokensRemaining === 'number' ? data.trialTokensRemaining : 0);
             setTrialStills(typeof data.trialStillsRemaining === 'number' ? data.trialStillsRemaining : 0);
             setCredits(typeof data.creditBalance === 'number' ? data.creditBalance : 0);
+            if (data.isDemo) {
+              setUser((current) => (current ? { ...current, isDemo: true } : current));
+            }
           })
           .catch(() => {});
       } else {
@@ -54,7 +69,35 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [pathname]);
 
+  useEffect(() => {
+    if (!accountOpen) return;
+    const onPointer = (event: MouseEvent) => {
+      if (!accountRef.current?.contains(event.target as Node)) setAccountOpen(false);
+    };
+    window.addEventListener('mousedown', onPointer);
+    return () => window.removeEventListener('mousedown', onPointer);
+  }, [accountOpen]);
+
   const profileHref = user ? `/u/${user.username}` : '/login';
+  const isDemo = Boolean(user?.isDemo);
+
+  async function previewDemo() {
+    if (demoBusy) return;
+    setDemoBusy(true);
+    setAccountOpen(false);
+    setOpen(false);
+    try {
+      await startDemoDirectorPreview();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not open the demo studio');
+      setDemoBusy(false);
+    }
+  }
+
+  function exitDemo() {
+    clearSession();
+    window.location.href = '/';
+  }
 
   return (
     <div className="min-h-screen flex flex-col">
@@ -86,7 +129,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2">
             {user ? (
               <>
-                {((trialTokens != null && trialTokens > 0) || (trialStills != null && trialStills > 0)) && (credits ?? 0) <= 0 && (
+                {!isDemo && ((trialTokens != null && trialTokens > 0) || (trialStills != null && trialStills > 0)) && (credits ?? 0) <= 0 && (
                   <span className="hidden rounded-full border border-[var(--gold)]/40 px-3 py-1 text-[10px] uppercase tracking-widest text-[var(--gold)] sm:inline-flex">
                     Trial · {trialStills ?? 0} stills + {trialTokens ?? 0}s lite
                   </span>
@@ -105,14 +148,50 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   }}
                   className="btn-ghost hidden sm:inline-flex rounded-full px-3 py-1.5 text-sm"
                 >
-                  Sign out
+                  {isDemo ? 'Exit demo' : 'Sign out'}
                 </button>
               </>
             ) : (
               <>
-                <Link href="/login" onClick={() => rememberReturnTo()} className="btn-ghost rounded-full px-3 py-1.5 text-sm">
-                  Sign in
-                </Link>
+                <div className="relative" ref={accountRef}>
+                  <button
+                    type="button"
+                    className="btn-ghost inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-sm"
+                    aria-haspopup="menu"
+                    aria-expanded={accountOpen}
+                    onClick={() => setAccountOpen((value) => !value)}
+                  >
+                    Sign in
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </button>
+                  {accountOpen && (
+                    <div
+                      role="menu"
+                      className="absolute right-0 mt-2 w-64 rounded-2xl border border-white/10 bg-[#100e14] p-2 shadow-2xl"
+                    >
+                      <Link
+                        href="/login"
+                        role="menuitem"
+                        onClick={() => {
+                          rememberReturnTo();
+                          setAccountOpen(false);
+                        }}
+                        className="block rounded-xl px-3 py-2 text-sm text-white/80 hover:bg-white/5"
+                      >
+                        Sign in
+                      </Link>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={demoBusy}
+                        onClick={() => void previewDemo()}
+                        className="block w-full rounded-xl px-3 py-2 text-left text-sm text-[var(--gold)] hover:bg-white/5"
+                      >
+                        {demoBusy ? 'Opening the studio…' : 'Preview as Demo Director'}
+                      </button>
+                    </div>
+                  )}
+                </div>
                 <Link href="/signup" onClick={() => rememberReturnTo()} className="btn-gold rounded-full px-4 py-1.5 text-sm">
                   Join free
                 </Link>
@@ -128,6 +207,27 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </button>
           </div>
         </div>
+        {isDemo && (
+          <div className="border-t border-white/10 bg-black/30">
+            <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6">
+              <div className="inline-flex items-center rounded-full border border-[var(--gold)]/30 px-3 py-1 text-[11px] tracking-wide text-[var(--gold)]">
+                Demo Director · Sign up to save your own studio
+              </div>
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/signup"
+                  onClick={() => rememberReturnTo('/studio')}
+                  className="btn-gold rounded-full px-3 py-1 text-xs"
+                >
+                  Create account
+                </Link>
+                <button type="button" onClick={exitDemo} className="btn-ghost rounded-full px-3 py-1 text-xs">
+                  Exit demo
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
         {open && (
           <div className="border-t border-white/10 px-4 py-3 lg:hidden">
             <div className="flex flex-col gap-1">
@@ -139,6 +239,33 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <Link href={profileHref} onClick={() => setOpen(false)} className="studio-nav-link">
                 Studio Profile
               </Link>
+              {!user && (
+                <>
+                  <Link
+                    href="/login"
+                    onClick={() => {
+                      rememberReturnTo();
+                      setOpen(false);
+                    }}
+                    className="studio-nav-link"
+                  >
+                    Sign in
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={demoBusy}
+                    onClick={() => void previewDemo()}
+                    className="studio-nav-link text-left text-[var(--gold)]"
+                  >
+                    {demoBusy ? 'Opening the studio…' : 'Preview as Demo Director'}
+                  </button>
+                </>
+              )}
+              {isDemo && (
+                <button type="button" onClick={exitDemo} className="studio-nav-link text-left">
+                  Exit demo
+                </button>
+              )}
             </div>
           </div>
         )}

@@ -13,6 +13,7 @@ import {
 } from '@/lib/billing';
 import { getPlan } from '@/lib/plans';
 import { parseSceneExpandJson } from '@/lib/discover-from-frame';
+import { demoPaidGenerationBlock } from '@/lib/demo-director';
 
 export const maxDuration = 60;
 
@@ -29,6 +30,8 @@ export async function POST(req: NextRequest) {
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   await dbConnect();
+  const demoBlock = await demoPaidGenerationBlock(auth.userId);
+  if (demoBlock) return NextResponse.json(demoBlock, { status: 403 });
   const user = await User.findById(auth.userId).select('plan');
   const plan = getPlan(user?.plan);
 

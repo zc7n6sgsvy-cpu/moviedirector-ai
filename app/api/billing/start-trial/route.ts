@@ -7,6 +7,7 @@ import { startPlatformTrial, getBillingSnapshot } from '@/lib/billing';
 import { getStripe, isStripeConfigured, appUrl } from '@/lib/stripe';
 import { PLANS, resolveStripePriceId } from '@/lib/plans';
 import { TRIAL_DAYS, TRIAL_CREDITS, TRIAL_PLAN } from '@/lib/first-cut';
+import { demoPaidGenerationBlock } from '@/lib/demo-director';
 
 /**
  * Start 7-day Creator trial.
@@ -26,6 +27,8 @@ export async function POST(req: NextRequest) {
   const mode = (body.mode as string) || 'platform';
 
   await dbConnect();
+  const demoBlock = await demoPaidGenerationBlock(auth.userId);
+  if (demoBlock) return NextResponse.json(demoBlock, { status: 403 });
   const user = await User.findById(auth.userId);
   if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
