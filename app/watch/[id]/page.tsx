@@ -5,6 +5,7 @@ import Link from 'next/link';
 import CinemaPlayer from '@/components/CinemaPlayer';
 import type { ProgramClip } from '@/lib/commercials';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
+import AuthorshipTrailDrawer from '@/components/AuthorshipTrailDrawer';
 
 type WatchPayload = {
   id?: string;
@@ -68,6 +69,8 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
       <div className="mt-8">
         <CinemaPlayer playlist={data.playlist || []} title={data.title} />
       </div>
+
+      {id && <AuthorshipTrailDrawer watchId={id} />}
 
       {(data.sponsors || []).length > 0 && (
         <div className="mt-8 rounded-3xl border border-white/10 p-5">

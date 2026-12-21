@@ -6,6 +6,7 @@ import { requireAuth } from '@/lib/auth';
 import { serializeDoc } from '@/lib/serialize';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { assertCanCreateProject, ProjectLimitError } from '@/lib/billing';
+import { recordAuthorshipEvents } from '@/lib/authorship-record';
 
 const ALLOWED_CREATE_FIELDS = [
   'title',
@@ -106,7 +107,15 @@ export async function POST(request: NextRequest) {
     }
 
     const project = await Project.create(data);
-    const plain = project.toObject();
+    await recordAuthorshipEvents(project._id.toString(), { userId: auth.userId, username: auth.username }, [
+      {
+        type: 'project_created',
+        summary: `Production opened: ${project.title}`,
+        payload: { format: project.format || 'movie', type: project.type },
+      },
+    ]);
+    const refreshed = await Project.findById(project._id);
+    const plain = (refreshed || project).toObject();
     return NextResponse.json(serializeDoc(plain));
   } catch (err) {
     console.error('POST /api/projects', err);

@@ -34,6 +34,10 @@ export interface IProject extends Document {
   scenes?: unknown[];
   assetRig?: Record<string, unknown>;
   commercialBreaks?: unknown[];
+  /** Append-only production ledger. Missing on legacy documents. */
+  authorshipTrail?: unknown[];
+  authorshipFingerprint?: string;
+  starterTemplateId?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -68,6 +72,9 @@ const ProjectSchema: Schema = new Schema(
     scenes: { type: [Schema.Types.Mixed], default: [] },
     assetRig: Schema.Types.Mixed,
     commercialBreaks: { type: [Schema.Types.Mixed], default: [] },
+    authorshipTrail: { type: [Schema.Types.Mixed], default: [] },
+    authorshipFingerprint: { type: String },
+    starterTemplateId: { type: String },
   },
   {
     // Mongoose 9: use built-in timestamps — callback-style pre('save', next) crashes

@@ -4,6 +4,7 @@ import Project from '@/models/Project';
 import { generateImage, generateVideo } from '@/lib/xai';
 import { persistRemoteAsset } from '@/lib/storage';
 import { refundCredits, estimateVideoCharge, estimateImageCharge } from '@/lib/billing';
+import { recordAuthorshipEvents } from '@/lib/authorship-record';
 
 function itemRefundAmount(
   jobMode: string,
@@ -23,7 +24,7 @@ export async function processGenerationJob(jobId: string) {
   job.status = 'processing';
   await job.save();
 
-  const project = await Project.findById(job.projectId);
+  const project = await Project.findOne({ _id: job.projectId, userId: job.userId });
   if (!project) {
     job.status = 'failed';
     job.error = 'Project not found';
@@ -121,6 +122,21 @@ export async function processGenerationJob(jobId: string) {
         const stored = await persistRemoteAsset(result.url, `clips/${job.projectId}/${item.shotId}.mp4`);
         item.videoUrl = stored.url;
         shot.videoUrl = stored.url;
+        await recordAuthorshipEvents(job.projectId.toString(), { userId: job.userId.toString() }, [
+          {
+            type: 'video_generation',
+            summary: `Batch video generation · shot ${item.shotId}`,
+            payload: {
+              shotId: item.shotId,
+              model: result.model || 'grok-imagine-video',
+              engine: 'xai',
+              prompt,
+              referenceSlots: referenceImageUrls.slice(0, 14).map((url, idx) => ({ slot: `IMAGE_${idx}`, url })),
+              lastFrameUrl: typeof shot.lastFrameUrl === 'string' ? shot.lastFrameUrl : null,
+              videoUrl: stored.url,
+            },
+          },
+        ]);
       }
 
       item.status = 'done';

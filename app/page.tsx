@@ -29,6 +29,7 @@ import NarrativeEnginePanel from '@/components/NarrativeEnginePanel';
 import ContinuityLockPanel from '@/components/ContinuityLockPanel';
 import CommercialBreakEditor from '@/components/CommercialBreakEditor';
 import ShowMovieBoard from '@/components/ShowMovieBoard';
+import AuthorshipTrailPanel from '@/components/AuthorshipTrailPanel';
 import EnginePicker from '@/components/EnginePicker';
 import { writeSession } from '@/lib/session';
 import { hasPaidGenerationAccess } from '@/lib/trial-tokens';
@@ -233,7 +234,7 @@ export default function MovieDirector() {
   }>>([]);
   const [subscribedChannels, setSubscribedChannels] = useState<any[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<'treatment' | 'storyboard' | 'clips' | 'cast' | 'chars' | 'sets' | 'lock' | 'voice' | 'ads' | 'timeline' | 'publish' | 'api'>('treatment');
+  const [activeTab, setActiveTab] = useState<'treatment' | 'storyboard' | 'clips' | 'cast' | 'chars' | 'sets' | 'lock' | 'voice' | 'ads' | 'timeline' | 'publish' | 'trail' | 'api'>('treatment');
   const [feedDegraded, setFeedDegraded] = useState(false);
 
   // Channels modal / state
@@ -3827,7 +3828,7 @@ Alternative: Set up Render worker for one-click server-side render.
             {/* Workspace tabs */}
             <div className="border-t border-white/10">
               <div className="max-w-7xl mx-auto px-8 flex gap-8 text-sm uppercase tracking-[1.5px] overflow-x-auto">
-                {(['treatment', 'storyboard', 'clips', 'cast', 'chars', 'sets', 'lock', 'voice', 'ads', 'timeline', 'publish', 'api'] as const).map((tab) => (
+                {(['treatment', 'storyboard', 'clips', 'cast', 'chars', 'sets', 'lock', 'voice', 'ads', 'timeline', 'publish', 'trail', 'api'] as const).map((tab) => (
                   <button 
                     key={tab}
                     onClick={() => setActiveTab(tab)}
@@ -3846,6 +3847,7 @@ Alternative: Set up Render worker for one-click server-side render.
                     {tab === 'ads' && 'ADS'}
                     {tab === 'timeline' && 'ASSEMBLE'}
                     {tab === 'publish' && 'LAUNCH'}
+                    {tab === 'trail' && 'TRAIL'}
                     {tab === 'api' && 'API'}
                   </button>
                 ))}
@@ -4864,6 +4866,10 @@ Alternative: Set up Render worker for one-click server-side render.
               </div>
             )}
 
+            {activeTab === 'trail' && selectedProject && (
+              <AuthorshipTrailPanel projectId={selectedProject.id} token={token} />
+            )}
+
             {/* API */}
             {activeTab === 'api' && (
               <div className="max-w-3xl">
@@ -4882,6 +4888,18 @@ Alternative: Set up Render worker for one-click server-side render.
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/publish</div>
                     <div>Publish finished project to the public feed.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/projects/:id/authorship-trail</div>
+                    <div>Export the timestamped authorship ledger, crew credits, and SHA-256 fingerprint.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/watch/:id/authorship-trail</div>
+                    <div>Public read of a published title’s verified authorship trail.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/onboarding/starter</div>
+                    <div>Create the 1-click starter show with Continuity Lock slots and a mid-roll sponsor.</div>
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">Channels &amp; Social</div>

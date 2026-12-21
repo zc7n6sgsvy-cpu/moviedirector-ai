@@ -27,6 +27,7 @@ This document exists so future you (or agents) can quickly internalize the entir
 
 4. **Data Layer** (Mongoose)
    - User, Project, FeedItem, Channel, ChannelSubscription, Commercial
+   - Project.authorshipTrail — append-only production ledger with SHA-256 manifest fingerprint
    - GenerationJob, RenderJob (for async work)
    - Message, Comment, Like, Rating
 
@@ -47,6 +48,8 @@ This document exists so future you (or agents) can quickly internalize the entir
 
 ### Publishing & Distribution
 - `/api/publish` → FeedItem + marks project public
+- `/api/projects/[id]/authorship-trail` (studio) and `/api/watch/[id]/authorship-trail` (public) export the verified ledger
+- `/api/onboarding/starter` opens the 1-click starter show for empty studios
 - Feed supports comments, likes, ratings
 - Channels = serialized shows with (future) paid access
 - Social Studio helps turn one film into many platform drops

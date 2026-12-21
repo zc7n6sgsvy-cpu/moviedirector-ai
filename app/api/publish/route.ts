@@ -8,6 +8,7 @@ import { isValidObjectId } from '@/lib/ids';
 import User from '@/models/User';
 import { sendPublishNotification } from '@/lib/sendgrid';
 import { RETURN_AFTER } from '@/lib/mongo-options';
+import { recordAuthorshipEvents } from '@/lib/authorship-record';
 
 export async function POST(request: NextRequest) {
   const auth = requireAuth(request);
@@ -66,6 +67,13 @@ export async function POST(request: NextRequest) {
 
   project.isPublic = true;
   await project.save();
+  await recordAuthorshipEvents(projectId, { userId: auth.userId, username: auth.username }, [
+    {
+      type: 'publish',
+      summary: `Published to the repertory: ${project.title}`,
+      payload: { previewClip: preview, format: project.format || project.type },
+    },
+  ]);
 
   const feedItem = await FeedItem.findOneAndUpdate(
     { projectId },

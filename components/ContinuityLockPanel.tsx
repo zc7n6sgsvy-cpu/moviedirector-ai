@@ -113,8 +113,10 @@ export default function ContinuityLockPanel({
             type="button"
             className="btn-gold rounded-full px-4 py-2 text-sm"
             onClick={() => {
-              if (!label.trim() || !/^https?:\/\//i.test(url)) return;
-              commit([...plates, { id: uid(), kind, label: label.trim(), imageUrl: url.trim() }]);
+              if (!label.trim()) return;
+              const imageUrl = url.trim();
+              if (imageUrl && !/^https?:\/\//i.test(imageUrl) && !imageUrl.startsWith('/')) return;
+              commit([...plates, { id: uid(), kind, label: label.trim(), imageUrl }]);
               setLabel('');
               setUrl('');
             }}
@@ -127,7 +129,13 @@ export default function ContinuityLockPanel({
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {plates.map((plate, idx) => (
           <div key={plate.id} className="shot-card overflow-hidden rounded-2xl">
-            <img src={plate.imageUrl} alt={plate.label} className="aspect-video w-full object-cover" />
+            {plate.imageUrl ? (
+              <img src={plate.imageUrl} alt={plate.label} className="aspect-video w-full object-cover" />
+            ) : (
+              <div className="flex aspect-video items-center justify-center bg-black/40 text-xs uppercase tracking-widest text-white/40">
+                Slot awaiting plate
+              </div>
+            )}
             <div className="p-3">
               <div className="text-[10px] uppercase tracking-widest text-[var(--gold)]">IMAGE_{idx} · {plate.kind}</div>
               <div className="font-medium">{plate.label}</div>
