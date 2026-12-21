@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
       resetPasswordExpires: { $gt: new Date() },
     });
 
-    if (!user) {
+    if (!user || user.isDemo) {
       return NextResponse.json({ error: 'Invalid or expired reset token' }, { status: 400 });
     }
 

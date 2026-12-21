@@ -30,6 +30,8 @@ export interface IUser extends Document {
   trialStillsGranted?: number;
   trialStillsUsed?: number;
   banksImportedAt?: Date;
+  /** Shared preview account. Visitors never receive a password for this user. */
+  isDemo?: boolean;
   passwordHash: string;
   resetPasswordToken?: string;
   resetPasswordExpires?: Date;
@@ -77,6 +79,7 @@ const UserSchema: Schema = new Schema({
   trialStillsGranted: { type: Number, default: 0, min: 0 },
   trialStillsUsed: { type: Number, default: 0, min: 0 },
   banksImportedAt: { type: Date },
+  isDemo: { type: Boolean, default: false, index: true },
   email: { type: String, unique: true, sparse: true },
   passwordHash: { type: String, required: true },
   resetPasswordToken: { type: String, index: true },

@@ -27,6 +27,7 @@ Differentiation:
 
 2. **Onboard & Auth (free forever)**
    - Simple username/password (fast). No card required.
+   - Signed-out visitors can open **Preview as Demo Director** from the header account menu and land in `/studio` with a seeded sample show.
    - On success: open **First Cut** walkthrough (not a blank canvas).
 
 2b. **Guided starter on `/studio`**

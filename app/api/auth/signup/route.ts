@@ -9,6 +9,7 @@ import { PLANS } from '@/lib/plans';
 import { grantCredits } from '@/lib/billing';
 import { grantSignupTrialTokens } from '@/lib/trial-ledger';
 import { trialTokenGrant } from '@/lib/trial-tokens';
+import { isReservedUsername } from '@/lib/demo-director';
 
 export async function POST(request: NextRequest) {
   try {
@@ -48,6 +49,10 @@ export async function POST(request: NextRequest) {
         { error: 'Username must be 3-24 chars: letters, numbers, underscore' },
         { status: 400 }
       );
+    }
+
+    if (isReservedUsername(username)) {
+      return NextResponse.json({ error: 'Username taken' }, { status: 409 });
     }
 
     let jwtSecret: string;

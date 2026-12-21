@@ -1,4 +1,4 @@
-export type SessionUser = { id: string; username: string };
+export type SessionUser = { id: string; username: string; isDemo?: boolean };
 
 const TOKEN_KEY = 'moviedirector_token';
 const USER_KEY = 'moviedirector_user';
@@ -41,4 +41,8 @@ export function consumeReturnTo(fallback = '/'): string {
   const next = sessionStorage.getItem(RETURN_KEY);
   sessionStorage.removeItem(RETURN_KEY);
   return next || fallback;
+}
+
+export function isDemoSession(): boolean {
+  return Boolean(readSession().user?.isDemo);
 }

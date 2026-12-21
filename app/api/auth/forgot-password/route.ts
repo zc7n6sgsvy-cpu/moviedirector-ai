@@ -29,7 +29,7 @@ export async function POST(request: NextRequest) {
     const user = await User.findOne({ username: username.toLowerCase() });
 
     // Always respond success to avoid user enumeration
-    if (!user || !user.email) {
+    if (!user || !user.email || user.isDemo) {
       return NextResponse.json({ success: true });
     }
 

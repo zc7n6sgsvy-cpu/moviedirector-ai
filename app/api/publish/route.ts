@@ -9,6 +9,7 @@ import User from '@/models/User';
 import { sendPublishNotification } from '@/lib/sendgrid';
 import { RETURN_AFTER } from '@/lib/mongo-options';
 import { recordAuthorshipEvents } from '@/lib/authorship-record';
+import { demoPaidGenerationBlock } from '@/lib/demo-director';
 
 export async function POST(request: NextRequest) {
   const auth = requireAuth(request);
@@ -35,6 +36,13 @@ export async function POST(request: NextRequest) {
   }
 
   await dbConnect();
+  const demoBlock = await demoPaidGenerationBlock(auth.userId);
+  if (demoBlock) {
+    return NextResponse.json(
+      { ...demoBlock, error: 'Demo Director can preview the Studio. Create a free account to publish.' },
+      { status: 403 }
+    );
+  }
   const project = await Project.findOne({ _id: projectId, userId: auth.userId });
   if (!project) {
     return NextResponse.json(
