@@ -7,9 +7,25 @@ export type FirstCutStatus = 'not_started' | 'in_progress' | 'completed' | 'skip
 export interface IUser extends Document {
   username: string;
   displayName?: string;
+  studioName?: string;
   bio?: string;
   avatarUrl?: string;
+  bannerUrl?: string;
   email?: string;
+  crew?: Array<{ name: string; role: string; username?: string }>;
+  partners?: Array<{
+    id: string;
+    name: string;
+    kind: 'sponsor' | 'distribution' | 'backer';
+    verification: 'verified' | 'self_claimed';
+    url?: string;
+    logoUrl?: string;
+    note?: string;
+  }>;
+  partnerRosterPublic?: boolean;
+  trialTokensRemaining?: number;
+  trialTokensGranted?: number;
+  trialTokensUsed?: number;
   passwordHash: string;
   resetPasswordToken?: string;
   resetPasswordExpires?: Date;
@@ -43,8 +59,16 @@ export interface IUser extends Document {
 const UserSchema: Schema = new Schema({
   username: { type: String, required: true, unique: true, trim: true, index: true },
   displayName: { type: String, trim: true },
-  bio: { type: String, maxlength: 300 },
+  studioName: { type: String, trim: true, maxlength: 80 },
+  bio: { type: String, maxlength: 600 },
   avatarUrl: { type: String },
+  bannerUrl: { type: String },
+  crew: { type: [Schema.Types.Mixed], default: [] },
+  partners: { type: [Schema.Types.Mixed], default: [] },
+  partnerRosterPublic: { type: Boolean, default: false },
+  trialTokensRemaining: { type: Number, default: 0, min: 0 },
+  trialTokensGranted: { type: Number, default: 0, min: 0 },
+  trialTokensUsed: { type: Number, default: 0, min: 0 },
   email: { type: String, unique: true, sparse: true },
   passwordHash: { type: String, required: true },
   resetPasswordToken: { type: String, index: true },

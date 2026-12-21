@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Geist_Mono, Playfair_Display } from "next/font/google";
 import "./globals.css";
 import { Toaster } from "sonner";
+import AppShell from "@/components/AppShell";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -23,8 +24,8 @@ const playfair = Playfair_Display({
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://moviedirector-psi.vercel.app'),
-  title: "MovieDirector.ai | Grok-Powered Cinema Studio",
-  description: "The ultimate AI film studio. Create movies, sitcom episodes, brand fusions, commercials, and anime — powered by Grok's image and video generation. Direct at scale. Unchained.",
+  title: "MovieDirector.ai | Indie AI Film & Series Studio",
+  description: "Distribution-first studio where shows and movies are produced, watched, sponsored, and credited. Direct with Grok Imagine, lock visual continuity, and publish to the repertory.",
   icons: {
     icon: [
       { url: "/favicon-16.png", sizes: "16x16", type: "image/png" },
@@ -48,8 +49,8 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} ${playfair.variable} h-full antialiased dark`}
     >
-      <body className="min-h-full flex flex-col bg-[#050505] text-white">
-        {children}
+      <body className="min-h-full flex flex-col bg-[#07060a] text-white">
+        <AppShell>{children}</AppShell>
         <Toaster position="top-center" richColors closeButton theme="dark" />
       </body>
     </html>

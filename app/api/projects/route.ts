@@ -27,6 +27,11 @@ const ALLOWED_CREATE_FIELDS = [
   'defaultEnvironmentId',
   'isFirstCut',
   'firstCutPath',
+  'format',
+  'episodes',
+  'scenes',
+  'assetRig',
+  'commercialBreaks',
 ] as const;
 
 export async function GET(request: NextRequest) {

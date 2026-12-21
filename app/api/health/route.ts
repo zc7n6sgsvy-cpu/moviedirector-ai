@@ -10,6 +10,7 @@ export async function GET() {
     mongodb: Boolean(process.env.MONGODB_URI),
     jwt: Boolean(process.env.JWT_SECRET),
     xai: Boolean(process.env.XAI_API_KEY),
+    replicate: Boolean(process.env.REPLICATE_API_TOKEN),
     blob: Boolean(process.env.BLOB_READ_WRITE_TOKEN),
     stripe: isStripeConfigured(),
     stripeWebhook: Boolean(process.env.STRIPE_WEBHOOK_SECRET),

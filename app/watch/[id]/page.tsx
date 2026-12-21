@@ -1,0 +1,91 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import CinemaPlayer from '@/components/CinemaPlayer';
+import type { ProgramClip } from '@/lib/commercials';
+
+type WatchPayload = {
+  id?: string;
+  title?: string;
+  logline?: string;
+  creatorUsername?: string;
+  degraded?: boolean;
+  error?: string;
+  playlist?: ProgramClip[];
+  sponsors?: Array<{ name: string; tagline?: string; ctaUrl?: string }>;
+  format?: string;
+};
+
+export default function WatchPage({ params }: { params: Promise<{ id: string }> }) {
+  const [id, setId] = useState('');
+  const [data, setData] = useState<WatchPayload | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    params.then((p) => setId(p.id));
+  }, [params]);
+
+  useEffect(() => {
+    if (!id) return;
+    queueMicrotask(() => setLoading(true));
+    fetch(`/api/watch/${id}`)
+      .then((r) => r.json())
+      .then(setData)
+      .catch(() => setData({ error: 'Could not open this screening', degraded: true }))
+      .finally(() => setLoading(false));
+  }, [id]);
+
+  if (loading) {
+    return <div className="px-6 py-20 text-center text-white/50">Dimming the house lights…</div>;
+  }
+
+  if (!data || data.degraded || data.error || !data.title) {
+    return (
+      <div className="mx-auto max-w-3xl px-6 py-20">
+        <div className="degraded-banner rounded-3xl p-8 text-center">
+          {data?.error || 'This screening is temporarily unavailable. The repertory will return when the archive reconnects.'}
+        </div>
+        <div className="mt-6 text-center">
+          <Link href="/?view=feed" className="text-[var(--gold)]">Back to the repertory</Link>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-8">
+      <div className="marquee-kicker mb-2">{data.format === 'show' ? 'Series screening' : 'Feature screening'}</div>
+      <h1 className="font-display text-4xl tracking-tight sm:text-5xl">{data.title}</h1>
+      {data.creatorUsername && (
+        <Link href={`/u/${data.creatorUsername}`} className="mt-2 inline-block text-sm text-[var(--gold)]">
+          @{data.creatorUsername}
+        </Link>
+      )}
+      <p className="mt-3 max-w-3xl text-white/70">{data.logline}</p>
+
+      <div className="mt-8">
+        <CinemaPlayer playlist={data.playlist || []} title={data.title} />
+      </div>
+
+      {(data.sponsors || []).length > 0 && (
+        <div className="mt-8 rounded-3xl border border-white/10 p-5">
+          <div className="marquee-kicker mb-3">Sponsor credits</div>
+          <div className="flex flex-wrap gap-3">
+            {data.sponsors!.map((sponsor) => (
+              <div key={sponsor.name} className="rounded-2xl border border-white/10 px-4 py-3">
+                <div className="font-medium">{sponsor.name}</div>
+                {sponsor.tagline && <div className="text-sm text-white/50">{sponsor.tagline}</div>}
+                {sponsor.ctaUrl && (
+                  <a href={sponsor.ctaUrl} target="_blank" rel="noreferrer" className="text-xs text-[var(--gold)]">
+                    Visit sponsor
+                  </a>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

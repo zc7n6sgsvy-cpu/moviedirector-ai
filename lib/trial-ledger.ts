@@ -1,0 +1,130 @@
+import mongoose from 'mongoose';
+import User from '@/models/User';
+import UsageEvent from '@/models/UsageEvent';
+import TrialSpend from '@/models/TrialSpend';
+import {
+  dailyTrialBudgetUsd,
+  estimateTrialLiteUsd,
+  trialTokenGrant,
+  utcDayKey,
+} from '@/lib/trial-tokens';
+
+export class TrialCapError extends Error {
+  code = 'TRIAL_CAP' as const;
+  remaining: number;
+  constructor(remaining: number, message?: string) {
+    super(message || `Trial tokens exhausted. ${remaining} seconds remaining.`);
+    this.remaining = remaining;
+  }
+}
+
+export class TrialBudgetError extends Error {
+  code = 'TRIAL_BUDGET' as const;
+  constructor() {
+    super('Daily trial generation budget is reached. Try again tomorrow or upgrade for paid engines.');
+  }
+}
+
+export async function grantSignupTrialTokens(userId: string): Promise<number> {
+  const grant = trialTokenGrant();
+  if (grant <= 0) return 0;
+  const user = await User.findByIdAndUpdate(
+    userId,
+    {
+      $set: {
+        trialTokensRemaining: grant,
+        trialTokensGranted: grant,
+        trialTokensUsed: 0,
+      },
+    },
+    { new: true }
+  );
+  if (!user) return 0;
+  await UsageEvent.create({
+    userId: user._id,
+    type: 'signup_grant',
+    credits: 0,
+    balanceAfter: user.creditBalance ?? 0,
+    description: `Starter trial grant — ${grant} lite video seconds`,
+    metadata: { trialTokens: grant, kind: 'trial_tokens' },
+  });
+  return grant;
+}
+
+export async function reserveDailyTrialBudget(usd: number): Promise<void> {
+  const day = utcDayKey();
+  const budget = dailyTrialBudgetUsd();
+  if (usd > budget) throw new TrialBudgetError();
+
+  const updated = await TrialSpend.findOneAndUpdate(
+    { day, spentUsd: { $lte: Math.max(0, budget - usd) } },
+    { $inc: { spentUsd: usd, generationCount: 1 } },
+    { new: true }
+  );
+  if (updated) return;
+
+  try {
+    await TrialSpend.create({ day, spentUsd: usd, generationCount: 1 });
+  } catch {
+    const retry = await TrialSpend.findOneAndUpdate(
+      { day, spentUsd: { $lte: Math.max(0, budget - usd) } },
+      { $inc: { spentUsd: usd, generationCount: 1 } },
+      { new: true }
+    );
+    if (!retry) throw new TrialBudgetError();
+  }
+}
+
+export async function refundDailyTrialBudget(usd: number): Promise<void> {
+  if (usd <= 0) return;
+  await TrialSpend.findOneAndUpdate(
+    { day: utcDayKey() },
+    { $inc: { spentUsd: -usd, generationCount: -1 } }
+  );
+}
+
+export async function chargeTrialTokens(
+  userId: string,
+  seconds: number,
+  meta: { projectId?: string; shotId?: string; model?: string; usd: number }
+) {
+  const need = Math.max(1, Math.round(seconds));
+  const user = await User.findOneAndUpdate(
+    { _id: userId, trialTokensRemaining: { $gte: need } },
+    { $inc: { trialTokensRemaining: -need, trialTokensUsed: need } },
+    { new: true }
+  );
+  if (!user) {
+    const current = await User.findById(userId).select('trialTokensRemaining');
+    throw new TrialCapError(current?.trialTokensRemaining ?? 0);
+  }
+  await UsageEvent.create({
+    userId: user._id,
+    type: 'video_charge',
+    credits: 0,
+    balanceAfter: user.creditBalance ?? 0,
+    description: `Trial lite clip ${need}s (${meta.model || 'grok-imagine-video-1.5-lite'} 480p)`,
+    projectId: meta.projectId && mongoose.isValidObjectId(meta.projectId)
+      ? new mongoose.Types.ObjectId(meta.projectId)
+      : undefined,
+    shotId: meta.shotId,
+    metadata: {
+      trial: true,
+      trialTokens: need,
+      usd: meta.usd,
+      model: meta.model,
+      resolution: '480p',
+    },
+  });
+  return user;
+}
+
+export async function refundTrialTokens(userId: string, seconds: number) {
+  const give = Math.max(0, Math.round(seconds));
+  if (!give) return;
+  await User.findByIdAndUpdate(userId, {
+    $inc: { trialTokensRemaining: give, trialTokensUsed: -give },
+  });
+}
+
+export { estimateTrialLiteUsd };

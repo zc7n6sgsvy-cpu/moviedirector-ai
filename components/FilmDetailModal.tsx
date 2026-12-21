@@ -20,6 +20,7 @@ export type FeedFilm = {
   publishedAt?: string;
   previewClip?: string;
   project?: { previewClip?: string; type?: string; clipCount?: number } | null;
+  sponsors?: Array<{ name: string; tagline?: string; ctaUrl?: string }>;
 };
 
 type FilmDetailModalProps = {
@@ -161,6 +162,14 @@ export default function FilmDetailModal({
           })()}
 
           <p className="text-white/80 leading-relaxed">{film.logline}</p>
+          <a href={`/watch/${film.id}`} className="inline-flex text-sm text-[var(--gold)]">Open full screening with sponsor breaks →</a>
+          {(film.sponsors || []).length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {film.sponsors!.map((s) => (
+                <span key={s.name} className="sponsor-badge">{s.name}</span>
+              ))}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-center gap-4 p-4 rounded-2xl bg-[#111] border border-white/10">
             <div>

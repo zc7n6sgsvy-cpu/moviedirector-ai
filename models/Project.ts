@@ -28,6 +28,12 @@ export interface IProject extends Document {
   isPublic?: boolean;
   isFirstCut?: boolean;
   firstCutPath?: string;
+  /** movie = single feature; show = multi-episode series */
+  format?: 'movie' | 'show';
+  episodes?: unknown[];
+  scenes?: unknown[];
+  assetRig?: Record<string, unknown>;
+  commercialBreaks?: unknown[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -57,6 +63,11 @@ const ProjectSchema: Schema = new Schema(
     isPublic: { type: Boolean, default: false },
     isFirstCut: { type: Boolean, default: false, index: true },
     firstCutPath: { type: String },
+    format: { type: String, enum: ['movie', 'show'], default: 'movie' },
+    episodes: { type: [Schema.Types.Mixed], default: [] },
+    scenes: { type: [Schema.Types.Mixed], default: [] },
+    assetRig: Schema.Types.Mixed,
+    commercialBreaks: { type: [Schema.Types.Mixed], default: [] },
   },
   {
     // Mongoose 9: use built-in timestamps — callback-style pre('save', next) crashes

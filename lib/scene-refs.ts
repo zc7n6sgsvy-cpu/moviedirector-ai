@@ -1,12 +1,13 @@
 /**
  * Scene reference assembly for Grok Imagine Video 1.5
- * — up to 7 image refs + preset voice ids for locked cast/set continuity.
+ * — up to 14 image refs + 3 preset voices + first/last frame pins.
  */
 
 import type { Character, Project, Shot } from '@/lib/types';
 import { MAX_VIDEO_REFERENCE_IMAGES, MAX_VIDEO_REFERENCE_VOICES } from '@/lib/xai';
-import { characterRefUrls, environmentRefUrls, resolveShotEnvironment } from '@/lib/continuity-refs';
+import { environmentRefUrls, resolveShotEnvironment } from '@/lib/continuity-refs';
 import { isTransitionShot } from '@/lib/transitions';
+import { imageTagOffset } from '@/lib/video/xai-payload';
 
 const HTTPS = /^https?:\/\//i;
 
@@ -15,21 +16,16 @@ function isPublic(u: unknown): u is string {
 }
 
 export type SceneRefBundle = {
-  /** Ordered image URLs for reference_images (max 7) */
   imageUrls: string[];
-  /** Labels for prompt: Image 1 = … */
   imageLabels: string[];
-  /** Preset voice_ids for reference_audios (max 3) */
   voiceIds: string[];
-  /** Prompt fragments naming <IMAGE_n> / <AUDIO_n> */
   promptLockBlock: string;
   modeHint: 'image-to-video' | 'reference-to-video' | 'text-to-video';
+  firstFrameUrl?: string;
+  lastFrameUrl?: string;
+  keyframes?: Array<{ imageUrl: string; timestampSec: number }>;
 };
 
-/**
- * Collect visual + voice locks for a shot.
- * Prefer: prior shot frame → env plate → cast solo plates (up to 7 total).
- */
 export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRefBundle {
   type Labeled = { url: string; label: string };
   const queue: Labeled[] = [];
@@ -39,7 +35,17 @@ export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRef
     (shot.characterIds || []).includes(c.id)
   );
 
-  // Prior story frame for narrative continuity (next-shot lock)
+  const rig = project.assetRig;
+  if (rig?.enabled !== false) {
+    for (const plate of rig?.plates || []) {
+      if (!isPublic(plate.imageUrl)) continue;
+      queue.push({
+        url: plate.imageUrl,
+        label: `CONTINUITY LOCK ${plate.kind.toUpperCase()} "${plate.label}"`,
+      });
+    }
+  }
+
   if (!isTransitionShot(shot)) {
     const prev = (project.shots || [])
       .filter(
@@ -74,7 +80,6 @@ export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRef
     }
   }
 
-  // Style DNA last
   if (isPublic(project.style?.referenceImageUrl)) {
     queue.push({
       url: project.style!.referenceImageUrl!,
@@ -82,9 +87,12 @@ export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRef
     });
   }
 
+  const firstFrameUrl = isPublic(shot.imageUrl) ? shot.imageUrl : undefined;
   const imageUrls: string[] = [];
   const imageLabels: string[] = [];
   const seen = new Set<string>();
+  if (firstFrameUrl) seen.add(firstFrameUrl.split('?')[0]);
+
   for (const item of queue) {
     if (!isPublic(item.url)) continue;
     const key = item.url.split('?')[0];
@@ -102,9 +110,13 @@ export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRef
     if (voiceIds.length >= MAX_VIDEO_REFERENCE_VOICES) break;
   }
 
+  const tagOffset = imageTagOffset(Boolean(firstFrameUrl));
   const imageLines = imageLabels.map(
-    (lab, i) => `<IMAGE_${i + 1}> is ${lab}. Match identity/look from this reference.`
+    (lab, i) => `<IMAGE_${i + tagOffset}> is ${lab}. Match identity/look from this reference.`
   );
+  if (firstFrameUrl) {
+    imageLines.unshift('<IMAGE_0> is the pinned first frame. Begin the clip on this exact image.');
+  }
   const audioLines = voiceIds.map(
     (v, i) =>
       `<AUDIO_${i}> is the locked speaking voice for cast member ${i + 1} (preset ${v}). Use for dialogue.`
@@ -127,9 +139,17 @@ export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRef
     })
     .filter(Boolean) as string[];
 
+  const lastFrameUrl = isPublic(shot.lastFrameUrl)
+    ? shot.lastFrameUrl
+    : isPublic(rig?.lastFrameUrl)
+      ? rig?.lastFrameUrl
+      : undefined;
+  const keyframes = (shot.keyframes?.length ? shot.keyframes : rig?.keyframes) || [];
+
   const promptLockBlock = [
     imageLines.length ? 'VISUAL LOCKS:' : '',
     ...imageLines,
+    lastFrameUrl ? 'LAST FRAME is pinned — land the clip on the provided end image.' : '',
     audioLines.length ? 'VOICE LOCKS:' : '',
     ...audioLines,
     voiceProfileLines.length ? `PERFORMANCE: ${voiceProfileLines.join(' | ')}` : '',
@@ -138,10 +158,25 @@ export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRef
     .join(' ');
 
   let modeHint: SceneRefBundle['modeHint'] = 'text-to-video';
-  if (shot.imageUrl && isPublic(shot.imageUrl)) modeHint = 'image-to-video';
-  else if (imageUrls.length) modeHint = 'reference-to-video';
+  if (firstFrameUrl || imageUrls.length || voiceIds.length || lastFrameUrl || keyframes.length) {
+    modeHint = firstFrameUrl && !imageUrls.length && !voiceIds.length ? 'image-to-video' : 'reference-to-video';
+    if (firstFrameUrl && (imageUrls.length || voiceIds.length || lastFrameUrl)) {
+      modeHint = 'reference-to-video';
+    } else if (firstFrameUrl) {
+      modeHint = 'image-to-video';
+    }
+  }
 
-  return { imageUrls, imageLabels, voiceIds, promptLockBlock, modeHint };
+  return {
+    imageUrls,
+    imageLabels,
+    voiceIds,
+    promptLockBlock,
+    modeHint,
+    firstFrameUrl,
+    lastFrameUrl,
+    keyframes: keyframes.filter((k) => isPublic(k.imageUrl)).slice(0, 4),
+  };
 }
 
 function characterVisualUrls(c: Character): string[] {
@@ -150,39 +185,33 @@ function characterVisualUrls(c: Character): string[] {
   return [c.referenceImageUrl || '', ...multi, ...fromLock].filter(isPublic);
 }
 
-/**
- * When shot has a still: i2v from that still (composition lock).
- * Else: multi-ref reference-to-video with cast/set plates.
- */
 export function resolveVideoModeAndPayload(
   project: Project,
   shot: Shot
 ): {
   mode: 'image-to-video' | 'reference-to-video' | 'text-to-video';
   imageUrl?: string;
+  lastFrameUrl?: string;
   referenceImageUrls?: string[];
   referenceVoiceIds?: string[];
+  keyframes?: Array<{ imageUrl: string; timestampSec: number }>;
   promptSuffix: string;
 } {
   const bundle = collectSceneRefsForVideo(project, shot);
-  if (shot.imageUrl && isPublic(shot.imageUrl)) {
+  const hasLocks =
+    Boolean(bundle.imageUrls.length) ||
+    Boolean(bundle.voiceIds.length) ||
+    Boolean(bundle.lastFrameUrl) ||
+    Boolean(bundle.keyframes?.length);
+
+  if (bundle.firstFrameUrl || hasLocks) {
     return {
-      mode: 'image-to-video',
-      imageUrl: shot.imageUrl,
-      // Voices only work on reference path; bake performance into prompt for i2v
-      promptSuffix: [
-        bundle.promptLockBlock,
-        castVoicePromptFallback(project, shot),
-      ]
-        .filter(Boolean)
-        .join(' '),
-    };
-  }
-  if (bundle.imageUrls.length) {
-    return {
-      mode: 'reference-to-video',
-      referenceImageUrls: bundle.imageUrls,
-      referenceVoiceIds: bundle.voiceIds,
+      mode: hasLocks || bundle.firstFrameUrl ? (hasLocks ? 'reference-to-video' : 'image-to-video') : 'text-to-video',
+      imageUrl: bundle.firstFrameUrl,
+      lastFrameUrl: bundle.lastFrameUrl,
+      referenceImageUrls: bundle.imageUrls.length ? bundle.imageUrls : undefined,
+      referenceVoiceIds: bundle.voiceIds.length ? bundle.voiceIds : undefined,
+      keyframes: bundle.keyframes?.length ? bundle.keyframes : undefined,
       promptSuffix: bundle.promptLockBlock,
     };
   }

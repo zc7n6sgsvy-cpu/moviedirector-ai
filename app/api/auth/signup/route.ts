@@ -7,6 +7,8 @@ import { getJwtSecret } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { PLANS } from '@/lib/plans';
 import { grantCredits } from '@/lib/billing';
+import { grantSignupTrialTokens } from '@/lib/trial-ledger';
+import { trialTokenGrant } from '@/lib/trial-tokens';
 
 export async function POST(request: NextRequest) {
   try {
@@ -72,6 +74,9 @@ export async function POST(request: NextRequest) {
       plan: 'free',
       planStatus: 'active',
       creditBalance: 0,
+      trialTokensRemaining: 0,
+      trialTokensGranted: 0,
+      trialTokensUsed: 0,
       firstCutStatus: 'not_started',
       firstCutFreeImagesRemaining: 5,
       firstCutFreeVideosRemaining: 3,
@@ -84,6 +89,11 @@ export async function POST(request: NextRequest) {
         description: `Welcome grant — ${freePlan.signupCredits} credits`,
       }).catch((err) => console.error('signup grantCredits failed', err));
     }
+
+    const trialTokens = await grantSignupTrialTokens(user._id.toString()).catch((err) => {
+      console.error('signup trial token grant failed', err);
+      return 0;
+    });
 
     if (email) {
       import('@/lib/beehiiv').then(({ subscribeToBeehiiv }) => {
@@ -100,7 +110,7 @@ export async function POST(request: NextRequest) {
       { expiresIn: '7d' }
     );
 
-    const refreshed = await User.findById(user._id).select('creditBalance plan');
+    const refreshed = await User.findById(user._id).select('creditBalance plan trialTokensRemaining');
 
     return NextResponse.json({
       token,
@@ -109,6 +119,7 @@ export async function POST(request: NextRequest) {
         username: user.username,
         plan: refreshed?.plan || 'free',
         creditBalance: refreshed?.creditBalance ?? 0,
+        trialTokensRemaining: refreshed?.trialTokensRemaining ?? trialTokens ?? trialTokenGrant(),
         firstCutStatus: 'not_started',
         onboarding: 'first_cut',
       },

@@ -1,19 +1,29 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { MessageCircle, Share2, Film, Users } from 'lucide-react';
 import { toast } from 'sonner';
 import StarRating from './StarRating';
 import SharePanel from './SharePanel';
 import type { FeedFilm } from './FilmDetailModal';
+import type { CrewCredit, PartnerRecord } from '@/lib/studio-profile';
 
 export type ProfileData = {
   id: string;
   username: string;
   displayName: string;
+  studioName?: string;
   bio: string;
   avatarUrl?: string;
+  bannerUrl?: string;
+  crew?: CrewCredit[];
+  partners?: PartnerRecord[];
+  partnerRosterPublic?: boolean;
+  partnerRosterVisible?: boolean;
   isOwnProfile?: boolean;
+  degraded?: boolean;
+  error?: string;
   stats: { films: number; avgRating: number; totalSubscribers: number };
   films: FeedFilm[];
   channels: {
@@ -46,27 +56,40 @@ export default function UserProfile({
   onOpenFilm,
   onMessage,
   onAuthRequired,
-  onEditProfile,
 }: UserProfileProps) {
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [editing, setEditing] = useState(false);
   const [editBio, setEditBio] = useState('');
   const [editDisplayName, setEditDisplayName] = useState('');
-  const [editing, setEditing] = useState(false);
+  const [editStudioName, setEditStudioName] = useState('');
+  const [editBanner, setEditBanner] = useState('');
+  const [rosterPublic, setRosterPublic] = useState(false);
+  const [partners, setPartners] = useState<PartnerRecord[]>([]);
+  const [crew, setCrew] = useState<CrewCredit[]>([]);
+  const [partnerName, setPartnerName] = useState('');
+  const [partnerKind, setPartnerKind] = useState<PartnerRecord['kind']>('sponsor');
+  const [crewName, setCrewName] = useState('');
+  const [crewRole, setCrewRole] = useState('');
 
   useEffect(() => {
-    setLoading(true);
+    queueMicrotask(() => setLoading(true));
     fetch(`/api/users/${username}`, {
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
       .then((r) => r.json())
       .then((data) => {
-        if (data.error) throw new Error(data.error);
+        if (data.error && !data.degraded) throw new Error(data.error);
         setProfile(data);
         setEditBio(data.bio || '');
         setEditDisplayName(data.displayName || data.username);
+        setEditStudioName(data.studioName || data.displayName || data.username);
+        setEditBanner(data.bannerUrl || '');
+        setRosterPublic(Boolean(data.partnerRosterPublic));
+        setPartners(data.partners || []);
+        setCrew(data.crew || []);
       })
-      .catch(() => toast.error('Profile not found'))
+      .catch(() => toast.error('Studio profile unavailable'))
       .finally(() => setLoading(false));
   }, [username, token]);
 
@@ -86,14 +109,8 @@ export default function UserProfile({
           ? { ...c, isSubscribed: data.subscribed, subscriberCount: data.subscriberCount }
           : c
       ),
-      stats: {
-        ...prev.stats,
-        totalSubscribers: prev.channels.reduce((a, c) =>
-          a + (c.id === channelId ? data.subscriberCount : c.subscriberCount), 0
-        ),
-      },
     } : prev);
-    toast.success(data.subscribed ? 'Subscribed!' : 'Unsubscribed');
+    toast.success(data.subscribed ? 'Subscribed' : 'Unsubscribed');
   }
 
   async function saveProfile() {
@@ -101,144 +118,283 @@ export default function UserProfile({
     const res = await fetch('/api/users/me', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ displayName: editDisplayName, bio: editBio }),
+      body: JSON.stringify({
+        displayName: editDisplayName,
+        studioName: editStudioName,
+        bio: editBio,
+        bannerUrl: editBanner,
+        partnerRosterPublic: rosterPublic,
+        partners,
+        crew,
+      }),
     });
     if (res.ok) {
       const data = await res.json();
-      setProfile((prev) => prev ? { ...prev, displayName: data.displayName, bio: data.bio } : prev);
+      setProfile((prev) => prev ? { ...prev, ...data, partnerRosterVisible: true } : prev);
       setEditing(false);
-      toast.success('Profile updated');
+      toast.success('Studio profile updated');
+    } else {
+      toast.error('Could not save studio profile');
     }
   }
 
   if (loading) {
-    return <div className="max-w-4xl mx-auto px-8 py-20 text-center text-white/50">Loading profile…</div>;
+    return <div className="mx-auto max-w-5xl px-6 py-20 text-center text-white/50">Opening the studio…</div>;
   }
-  if (!profile) {
-    return <div className="max-w-4xl mx-auto px-8 py-20 text-center text-white/50">User not found</div>;
+  if (!profile || (!profile.username && profile.degraded)) {
+    return (
+      <div className="mx-auto max-w-3xl px-6 py-20">
+        <div className="degraded-banner rounded-3xl p-8 text-center">
+          The studio archive is temporarily unreachable. Try this profile again in a moment.
+        </div>
+      </div>
+    );
+  }
+  if (!profile.username) {
+    return <div className="mx-auto max-w-4xl px-8 py-20 text-center text-white/50">Studio not found</div>;
   }
 
   const profileUrl = typeof window !== 'undefined' ? `${window.location.origin}/u/${profile.username}` : '';
+  const shows = (profile.films || []).filter((f) => (f as FeedFilm & { format?: string }).format === 'show' || f.project?.type === 'sitcom');
+  const movies = (profile.films || []).filter((f) => !shows.includes(f));
 
   return (
-    <div className="max-w-5xl mx-auto px-8 py-12">
+    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-8">
       {onBack && (
-        <button onClick={onBack} className="text-sm text-white/50 hover:text-white mb-6">← Back</button>
+        <button onClick={onBack} className="mb-6 text-sm text-white/50 hover:text-white">← Back</button>
       )}
 
-      <div className="director-card p-8 rounded-3xl mb-8">
-        <div className="flex flex-col sm:flex-row gap-6 items-start">
-          <div className="w-20 h-20 rounded-full bg-[var(--gold)]/20 border border-[var(--gold)]/40 flex items-center justify-center text-3xl font-display text-[var(--gold)]">
-            {(profile.displayName || profile.username)[0]?.toUpperCase()}
-          </div>
-          <div className="flex-1">
-            {editing ? (
-              <div className="space-y-3 mb-4">
-                <input value={editDisplayName} onChange={(e) => setEditDisplayName(e.target.value)} className="director-input w-full px-4 py-2 rounded-xl text-xl" placeholder="Display name" />
-                <textarea value={editBio} onChange={(e) => setEditBio(e.target.value)} className="director-input w-full px-4 py-3 rounded-xl text-sm" rows={3} placeholder="Bio — tell viewers about your series…" />
-                <div className="flex gap-2">
-                  <button onClick={saveProfile} className="btn-gold px-5 py-2 rounded-xl text-sm text-black">Save</button>
-                  <button onClick={() => setEditing(false)} className="btn-outline px-5 py-2 rounded-xl text-sm">Cancel</button>
-                </div>
-              </div>
-            ) : (
-              <>
-                <h1 className="font-display text-4xl tracking-tight">{profile.displayName}</h1>
-                <div className="text-[var(--gold)] text-sm">@{profile.username}</div>
-                {profile.bio && <p className="text-white/70 mt-3 max-w-xl">{profile.bio}</p>}
-              </>
-            )}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {profile.isOwnProfile ? (
-              <button onClick={() => setEditing(true)} className="btn-outline px-5 py-2 rounded-xl text-sm">Edit profile</button>
-            ) : currentUserId && (
-              <button onClick={() => onMessage(profile.id, profile.username)} className="btn-gold px-5 py-2 rounded-xl text-sm text-black flex items-center gap-2">
-                <MessageCircle className="w-4 h-4" /> Message
-              </button>
-            )}
-            <button
-              onClick={() => { navigator.clipboard.writeText(profileUrl); toast.success('Profile link copied'); }}
-              className="btn-outline px-5 py-2 rounded-xl text-sm flex items-center gap-2"
-            >
-              <Share2 className="w-4 h-4" /> Share profile
-            </button>
-          </div>
+      {profile.degraded && (
+        <div className="degraded-banner mb-6 rounded-2xl px-4 py-3 text-sm">
+          Showing a degraded studio profile while the archive reconnects.
         </div>
+      )}
 
-        <div className="flex flex-wrap gap-8 mt-6 pt-6 border-t border-white/10 text-sm">
-          <div><span className="font-mono text-xl text-[var(--gold)]">{profile.stats.films}</span><div className="text-white/50 text-xs">Films</div></div>
-          <div><span className="font-mono text-xl">{profile.stats.avgRating || '—'}</span><div className="text-white/50 text-xs">Avg rating</div></div>
-          <div><span className="font-mono text-xl">{profile.stats.totalSubscribers}</span><div className="text-white/50 text-xs">Subscribers</div></div>
+      <div className="overflow-hidden rounded-[2rem] border border-white/10 bg-[#0e0c12]">
+        <div
+          className="h-40 bg-cover bg-center sm:h-56"
+          style={{
+            backgroundImage: profile.bannerUrl
+              ? `url(${profile.bannerUrl})`
+              : 'linear-gradient(120deg, #1a1420, #3a2a18 55%, #0e0c12)',
+          }}
+        />
+        <div className="px-6 pb-8 sm:px-8">
+          <div className="-mt-10 flex flex-col gap-5 sm:flex-row sm:items-end">
+            <div className="flex h-24 w-24 items-center justify-center rounded-full border border-[var(--gold)]/40 bg-[#14121a] font-display text-4xl text-[var(--gold)]">
+              {(profile.studioName || profile.displayName || profile.username)[0]?.toUpperCase()}
+            </div>
+            <div className="flex-1">
+              <div className="marquee-kicker">Studio profile</div>
+              <h1 className="font-display text-4xl tracking-tight">{profile.studioName || profile.displayName}</h1>
+              <div className="text-sm text-[var(--gold)]">@{profile.username}</div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {profile.isOwnProfile ? (
+                <button onClick={() => setEditing((v) => !v)} className="btn-outline rounded-xl px-5 py-2 text-sm">
+                  {editing ? 'Close editor' : 'Edit studio'}
+                </button>
+              ) : currentUserId && (
+                <button onClick={() => onMessage(profile.id, profile.username)} className="btn-gold flex items-center gap-2 rounded-xl px-5 py-2 text-sm">
+                  <MessageCircle className="h-4 w-4" /> Message
+                </button>
+              )}
+              <button
+                onClick={() => { navigator.clipboard.writeText(profileUrl); toast.success('Studio link copied'); }}
+                className="btn-outline flex items-center gap-2 rounded-xl px-5 py-2 text-sm"
+              >
+                <Share2 className="h-4 w-4" /> Share
+              </button>
+            </div>
+          </div>
+
+          {editing ? (
+            <div className="mt-6 space-y-3">
+              <input value={editStudioName} onChange={(e) => setEditStudioName(e.target.value)} className="director-input w-full rounded-xl px-4 py-2" placeholder="Studio name" />
+              <input value={editDisplayName} onChange={(e) => setEditDisplayName(e.target.value)} className="director-input w-full rounded-xl px-4 py-2" placeholder="Director name" />
+              <input value={editBanner} onChange={(e) => setEditBanner(e.target.value)} className="director-input w-full rounded-xl px-4 py-2" placeholder="Banner image URL" />
+              <textarea value={editBio} onChange={(e) => setEditBio(e.target.value)} className="director-input w-full rounded-xl px-4 py-3 text-sm" rows={4} placeholder="Studio bio" />
+              <label className="flex items-center gap-2 text-sm text-white/70">
+                <input type="checkbox" checked={rosterPublic} onChange={(e) => setRosterPublic(e.target.checked)} />
+                Make Partner Roster public
+              </label>
+              <button onClick={saveProfile} className="btn-gold rounded-xl px-5 py-2 text-sm">Save studio</button>
+            </div>
+          ) : (
+            profile.bio && <p className="mt-5 max-w-2xl text-white/70">{profile.bio}</p>
+          )}
+
+          <div className="mt-6 flex flex-wrap gap-8 border-t border-white/10 pt-6 text-sm">
+            <div><span className="font-mono text-xl text-[var(--gold)]">{profile.stats?.films ?? 0}</span><div className="text-xs text-white/50">Published</div></div>
+            <div><span className="font-mono text-xl">{profile.stats?.avgRating || '—'}</span><div className="text-xs text-white/50">Avg rating</div></div>
+            <div><span className="font-mono text-xl">{profile.stats?.totalSubscribers ?? 0}</span><div className="text-xs text-white/50">Channel seats</div></div>
+          </div>
         </div>
       </div>
 
-      {profile.channels.length > 0 && (
-        <div className="mb-10">
-          <div className="uppercase tracking-widest text-xs text-[var(--gold)] mb-4 flex items-center gap-2">
-            <Users className="w-4 h-4" /> Production series
+      <section className="mt-10">
+        <div className="mb-4 flex items-center gap-2 text-xs uppercase tracking-widest text-[var(--gold)]">
+          <Film className="h-4 w-4" /> Movies
+        </div>
+        <FilmGrid films={movies} empty="No movies published yet" onOpenFilm={onOpenFilm} />
+      </section>
+
+      <section className="mt-10">
+        <div className="mb-4 text-xs uppercase tracking-widest text-[var(--gold)]">Shows</div>
+        <FilmGrid films={shows} empty="No shows published yet" onOpenFilm={onOpenFilm} />
+      </section>
+
+      <section className="mt-10">
+        <div className="mb-4 text-xs uppercase tracking-widest text-white/50">Credited crew</div>
+        {(profile.crew || crew).length === 0 && !editing ? (
+          <div className="empty-stage rounded-3xl p-8 text-center text-white/45">No crew credits listed.</div>
+        ) : (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(editing ? crew : profile.crew || []).map((member, idx) => (
+              <div key={`${member.name}-${idx}`} className="director-card rounded-2xl p-4">
+                <div className="font-medium">{member.name}</div>
+                <div className="text-sm text-white/50">{member.role}{member.username ? ` · @${member.username}` : ''}</div>
+              </div>
+            ))}
           </div>
-          <div className="grid md:grid-cols-2 gap-4">
-            {profile.channels.map((ch) => (
-              <div key={ch.id} className="director-card p-6 rounded-3xl">
-                <div className="font-display text-2xl tracking-tight">{ch.name}</div>
-                <div className="text-sm text-white/50 mt-1">Beta — free • {ch.subscriberCount} subscribers • {ch.episodes.length} episodes</div>
-                <p className="text-white/70 text-sm mt-3">{ch.description}</p>
-                {ch.episodes.length > 0 && (
-                  <div className="mt-4 space-y-1">
-                    {ch.episodes.map((ep) => (
-                      <div key={ep.id} className="text-xs text-white/60 py-1 border-b border-white/5">
-                        {ep.title} <span className="text-white/30">• {ep.type}</span>
-                      </div>
-                    ))}
+        )}
+        {editing && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <input value={crewName} onChange={(e) => setCrewName(e.target.value)} placeholder="Name" className="director-input rounded-xl px-3 py-2 text-sm" />
+            <input value={crewRole} onChange={(e) => setCrewRole(e.target.value)} placeholder="Role" className="director-input rounded-xl px-3 py-2 text-sm" />
+            <button
+              type="button"
+              className="btn-outline rounded-xl px-4 py-2 text-sm"
+              onClick={() => {
+                if (!crewName.trim() || !crewRole.trim()) return;
+                setCrew([...crew, { name: crewName.trim(), role: crewRole.trim() }]);
+                setCrewName('');
+                setCrewRole('');
+              }}
+            >
+              Add credit
+            </button>
+          </div>
+        )}
+      </section>
+
+      <section className="mt-10">
+        <div className="mb-4 text-xs uppercase tracking-widest text-white/50">Partner Roster</div>
+        {!profile.partnerRosterVisible && !profile.isOwnProfile ? (
+          <div className="empty-stage rounded-3xl p-8 text-center text-white/45">
+            This studio keeps its partner roster private.
+          </div>
+        ) : (
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(editing ? partners : profile.partners || []).map((partner) => (
+                <div key={partner.id} className="director-card rounded-2xl p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="font-medium">{partner.name}</div>
+                    <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-widest ${partner.verification === 'verified' ? 'badge-verified' : 'badge-claimed'}`}>
+                      {partner.verification === 'verified' ? 'Verified' : 'Self-claimed'}
+                    </span>
                   </div>
-                )}
+                  <div className="mt-1 text-xs uppercase tracking-widest text-white/40">{partner.kind}</div>
+                  {partner.url && <a href={partner.url} className="mt-2 block text-sm text-[var(--gold)]" target="_blank" rel="noreferrer">{partner.url}</a>}
+                </div>
+              ))}
+            </div>
+            {(profile.partners || []).length === 0 && !editing && (
+              <div className="empty-stage rounded-3xl p-8 text-center text-white/45">No partners listed.</div>
+            )}
+            {editing && (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <input value={partnerName} onChange={(e) => setPartnerName(e.target.value)} placeholder="Partner name" className="director-input rounded-xl px-3 py-2 text-sm" />
+                <select value={partnerKind} onChange={(e) => setPartnerKind(e.target.value as PartnerRecord['kind'])} className="director-input rounded-xl px-3 py-2 text-sm">
+                  <option value="sponsor">Sponsor</option>
+                  <option value="distribution">Distribution</option>
+                  <option value="backer">Backer</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-outline rounded-xl px-4 py-2 text-sm"
+                  onClick={() => {
+                    if (!partnerName.trim()) return;
+                    setPartners([...partners, {
+                      id: Math.random().toString(36).slice(2, 9),
+                      name: partnerName.trim(),
+                      kind: partnerKind,
+                      verification: 'self_claimed',
+                    }]);
+                    setPartnerName('');
+                  }}
+                >
+                  Add self-claimed partner
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </section>
+
+      {profile.channels?.length > 0 && (
+        <section className="mt-10">
+          <div className="mb-4 flex items-center gap-2 text-xs uppercase tracking-widest text-[var(--gold)]">
+            <Users className="h-4 w-4" /> Channels
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {profile.channels.map((ch) => (
+              <div key={ch.id} className="director-card rounded-3xl p-6">
+                <div className="font-display text-2xl tracking-tight">{ch.name}</div>
+                <div className="mt-1 text-sm text-white/50">{ch.subscriberCount} subscribers · {ch.episodes.length} titles</div>
+                <p className="mt-3 text-sm text-white/70">{ch.description}</p>
                 {!profile.isOwnProfile && (
                   <button
                     onClick={() => toggleSubscribe(ch.id)}
-                    className={`mt-4 w-full py-2.5 rounded-xl text-sm ${ch.isSubscribed ? 'btn-outline' : 'btn-gold text-black'}`}
+                    className={`mt-4 w-full rounded-xl py-2.5 text-sm ${ch.isSubscribed ? 'btn-outline' : 'btn-gold'}`}
                   >
-                    {ch.isSubscribed ? 'Subscribed ✓' : 'Subscribe — Beta, free'}
+                    {ch.isSubscribed ? 'Subscribed' : 'Subscribe'}
                   </button>
                 )}
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      <div>
-        <div className="uppercase tracking-widest text-xs text-white/50 mb-4 flex items-center gap-2">
-          <Film className="w-4 h-4" /> Published films
-        </div>
-        {profile.films.length === 0 ? (
-          <div className="text-center py-12 border border-dashed border-white/10 rounded-3xl text-white/50">
-            {profile.isOwnProfile ? 'Publish your first film to the Feed' : 'No published films yet'}
-          </div>
-        ) : (
-          <div className="grid md:grid-cols-2 gap-4">
-            {profile.films.map((film) => (
-              <button
-                key={film.id}
-                onClick={() => onOpenFilm(film)}
-                className="director-card p-5 rounded-2xl text-left hover:border-[var(--gold)]/40 transition-colors"
-              >
-                <div className="font-display text-xl tracking-tight">{film.title}</div>
-                <p className="text-sm text-white/60 mt-1 line-clamp-2">{film.logline}</p>
-                <div className="mt-2">
-                  <StarRating value={film.ratingAvg || 0} readonly size="sm" />
-                </div>
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {profile.isOwnProfile && profile.films[0] && (
-        <div className="mt-10 director-card p-6 rounded-3xl">
+      {profile.isOwnProfile && profile.films?.[0] && (
+        <div className="mt-10 director-card rounded-3xl p-6">
           <SharePanel title={profile.films[0].title} logline={profile.films[0].logline} feedItemId={profile.films[0].id} />
         </div>
       )}
+    </div>
+  );
+}
+
+function FilmGrid({
+  films,
+  empty,
+  onOpenFilm,
+}: {
+  films: FeedFilm[];
+  empty: string;
+  onOpenFilm: (film: FeedFilm) => void;
+}) {
+  if (!films.length) {
+    return <div className="empty-stage rounded-3xl p-8 text-center text-white/45">{empty}</div>;
+  }
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      {films.map((film) => (
+        <div key={film.id} className="director-card rounded-2xl p-5">
+          <button onClick={() => onOpenFilm(film)} className="w-full text-left">
+            <div className="font-display text-xl tracking-tight">{film.title}</div>
+            <p className="mt-1 line-clamp-2 text-sm text-white/60">{film.logline}</p>
+            <div className="mt-2">
+              <StarRating value={film.ratingAvg || 0} readonly size="sm" />
+            </div>
+          </button>
+          <Link href={`/watch/${film.id}`} className="mt-3 inline-block text-xs uppercase tracking-widest text-[var(--gold)]">
+            Open screening
+          </Link>
+        </div>
+      ))}
     </div>
   );
 }
