@@ -1,10 +1,22 @@
 export const DEFAULT_TRIAL_TOKEN_GRANT = 15;
+export const DEFAULT_TRIAL_STILLS_GRANT = 6;
 export const DEFAULT_DAILY_TRIAL_BUDGET_USD = 25;
 export const DEFAULT_TRIAL_LITE_USD_PER_SEC = 0.04;
+export const DEFAULT_TRIAL_STILL_USD = 0.02;
 
 export function trialTokenGrant(): number {
   const raw = Number(process.env.TRIAL_TOKEN_GRANT || DEFAULT_TRIAL_TOKEN_GRANT);
   return Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : DEFAULT_TRIAL_TOKEN_GRANT;
+}
+
+export function trialStillsGrant(): number {
+  const raw = Number(process.env.TRIAL_STILLS_GRANT || DEFAULT_TRIAL_STILLS_GRANT);
+  return Number.isFinite(raw) ? Math.max(0, Math.floor(raw)) : DEFAULT_TRIAL_STILLS_GRANT;
+}
+
+export function trialStillUsd(): number {
+  const raw = Number(process.env.TRIAL_STILL_USD || DEFAULT_TRIAL_STILL_USD);
+  return Number.isFinite(raw) && raw > 0 ? raw : DEFAULT_TRIAL_STILL_USD;
 }
 
 export function dailyTrialBudgetUsd(): number {

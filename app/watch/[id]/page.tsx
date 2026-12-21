@@ -17,6 +17,8 @@ type WatchPayload = {
   playlist?: ProgramClip[];
   sponsors?: Array<{ name: string; tagline?: string; ctaUrl?: string }>;
   format?: string;
+  masterEpisodeUrl?: string | null;
+  aspectRatio?: string;
 };
 
 export default function WatchPage({ params }: { params: Promise<{ id: string }> }) {
@@ -67,7 +69,13 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
       <p className="mt-3 max-w-3xl text-white/70">{data.logline}</p>
 
       <div className="mt-8">
-        <CinemaPlayer playlist={data.playlist || []} title={data.title} />
+        {data.masterEpisodeUrl ? (
+          <div className={`overflow-hidden rounded-3xl border border-white/10 bg-black ${data.aspectRatio === '9:16' ? 'mx-auto max-w-sm' : ''}`}>
+            <video src={data.masterEpisodeUrl} controls playsInline className="w-full" />
+          </div>
+        ) : (
+          <CinemaPlayer playlist={data.playlist || []} title={data.title} aspectRatio={data.aspectRatio} />
+        )}
       </div>
 
       {id && <AuthorshipTrailDrawer watchId={id} />}

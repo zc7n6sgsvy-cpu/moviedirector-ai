@@ -39,7 +39,7 @@ export default function GuidedStarterFlow({
       <h2 className="font-display text-3xl tracking-tight">Open a sponsored pilot in one click</h2>
       <p className="mt-2 max-w-2xl text-sm text-white/60">
         A three-scene sci-fi noir show, Continuity Lock slots already named, and a mid-roll sponsor ready to preview.
-        Trial drafts are tuned for {trialTokens && trialTokens > 0 ? `${trialTokens}s` : '15s'} of 1.5 Lite.
+        First-film trial covers stills plus {trialTokens && trialTokens > 0 ? `${trialTokens}s` : '15s'} of 1.5 Lite.
       </p>
 
       <div className="mt-6 grid gap-4 md:grid-cols-3">

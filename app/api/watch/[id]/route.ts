@@ -48,6 +48,11 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       shots,
       scenes: (project as { scenes?: unknown[] } | null)?.scenes || [],
       episodes: (project as { episodes?: unknown[] } | null)?.episodes || [],
+      masterEpisodeUrl: ((project as { masterRenders?: Array<{ url?: string; episodeId?: string }> } | null)?.masterRenders || [])
+        .map((row) => row.url)
+        .find(Boolean) || null,
+      masterRenders: (project as { masterRenders?: unknown[] } | null)?.masterRenders || [],
+      aspectRatio: ((project as { generationSettings?: { aspectRatio?: string } } | null)?.generationSettings?.aspectRatio) || '16:9',
       playlist: buildWatchPlaylist({
         title: item.title,
         shots,

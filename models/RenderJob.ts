@@ -8,6 +8,10 @@ export interface IRenderJob extends Document {
   outputUrl?: string;
   progress: number;
   error?: string;
+  episodeId?: string;
+  masterEpisode?: boolean;
+  aspectRatio?: string;
+  assemblyPlan?: Record<string, unknown>;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -20,6 +24,10 @@ const RenderJobSchema = new Schema<IRenderJob>({
   outputUrl: String,
   progress: { type: Number, default: 0 },
   error: String,
+  episodeId: String,
+  masterEpisode: { type: Boolean, default: false },
+  aspectRatio: String,
+  assemblyPlan: Schema.Types.Mixed,
 }, { timestamps: true });
 
 const RenderJob: Model<IRenderJob> =

@@ -1,7 +1,11 @@
 <!-- BEGIN:nextjs-agent-rules -->
-# This is NOT the Next.js you know
 
-This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
 <!-- END:nextjs-agent-rules -->
 
 # MovieDirector.ai Rules (from PRODUCT_VISION.md)
@@ -10,6 +14,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - MovieDirector.ai is a distribution-first indie AI film & series studio: shows and movies are produced, watched, sponsored, and credited.
 - Every production keeps a timestamped Authorship Trail with a deterministic SHA-256 fingerprint.
 - New studios on `/studio` get a guided 1-click starter show instead of a blank slate.
+- `/studio` and the workspace follow one linear rail: 1. Concept & Script → 2. Cast, Sets & Props → 3. Episode Shots → 4. Sponsor Breaks → 5. Render & Publish.
+- First-film trial includes a stills grant (`TRIAL_STILLS_GRANT`, default 6) plus 15s of 1.5 Lite, deducted atomically under the daily USD cap.
 - Every change must advance the coherent journey: Discover → Sign up → Create (strong defaults) → Direct (treatment/plan/refs) → Generate (Grok + consistency) → Assemble → Publish & Monetize (feed + channels).
 - Default treatments and prompts are sacred — they produce cinematic results.
 - Always prefer permanent asset URLs (Vercel Blob) over temporary xAI URLs.
@@ -18,3 +24,11 @@ This version has breaking changes — APIs, conventions, and file structure may 
 - Onboarding for first customers is critical: a user should have a published film in <15 min on first use.
 - Respect berserker mode for "no limits" projects.
 - Update this file + PRODUCT_VISION.md when direction changes.
+
+<!-- BEGIN:nextjs-agent-upgrade -->
+
+## Next.js upgrade reminders
+
+Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
+
+<!-- END:nextjs-agent-upgrade -->

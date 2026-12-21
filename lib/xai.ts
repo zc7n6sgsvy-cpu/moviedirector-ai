@@ -10,10 +10,13 @@ export type GenerateVideoInput = {
   prompt: string;
   mode?: VideoMode;
   imageUrl?: string;
+  imageFileId?: string;
   lastFrameUrl?: string;
+  lastFrameFileId?: string;
   videoUrl?: string;
   /** Up to 14 public HTTPS image URLs for reference-to-video on 1.5 */
   referenceImageUrls?: string[];
+  referenceImages?: Array<{ url?: string; fileId?: string }>;
   /**
    * Preset TTS voice ids (ara, eve, leo, rex, sal…) for reference-to-video.
    * xAI maps these as <AUDIO_0>… in the prompt. Custom clip upload is partner-only.
@@ -45,9 +48,12 @@ export async function generateVideo(input: GenerateVideoInput): Promise<VideoJob
     prompt: input.prompt,
     mode: input.mode,
     imageUrl: input.imageUrl,
+    imageFileId: input.imageFileId,
     lastFrameUrl: input.lastFrameUrl,
+    lastFrameFileId: input.lastFrameFileId,
     videoUrl: input.videoUrl,
     referenceImageUrls: input.referenceImageUrls,
+    referenceImages: input.referenceImages,
     referenceVoiceIds: input.referenceVoiceIds,
     keyframes: input.keyframes,
     duration: input.duration,

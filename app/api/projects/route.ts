@@ -33,6 +33,8 @@ const ALLOWED_CREATE_FIELDS = [
   'scenes',
   'assetRig',
   'commercialBreaks',
+  'props',
+  'masterRenders',
 ] as const;
 
 export async function GET(request: NextRequest) {

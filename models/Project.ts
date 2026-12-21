@@ -23,6 +23,8 @@ export interface IProject extends Document {
   adFormatId?: string;
   environments?: unknown[];
   defaultEnvironmentId?: string;
+  props?: unknown[];
+  masterRenders?: unknown[];
   directorsMarkInserted?: boolean;
   calibrationReport?: Record<string, unknown>;
   isPublic?: boolean;
@@ -62,6 +64,8 @@ const ProjectSchema: Schema = new Schema(
     adFormatId: String,
     environments: { type: [Schema.Types.Mixed], default: [] },
     defaultEnvironmentId: String,
+    props: { type: [Schema.Types.Mixed], default: [] },
+    masterRenders: { type: [Schema.Types.Mixed], default: [] },
     directorsMarkInserted: { type: Boolean, default: false },
     calibrationReport: Schema.Types.Mixed,
     isPublic: { type: Boolean, default: false },

@@ -26,6 +26,10 @@ export interface IUser extends Document {
   trialTokensRemaining?: number;
   trialTokensGranted?: number;
   trialTokensUsed?: number;
+  trialStillsRemaining?: number;
+  trialStillsGranted?: number;
+  trialStillsUsed?: number;
+  banksImportedAt?: Date;
   passwordHash: string;
   resetPasswordToken?: string;
   resetPasswordExpires?: Date;
@@ -69,6 +73,10 @@ const UserSchema: Schema = new Schema({
   trialTokensRemaining: { type: Number, default: 0, min: 0 },
   trialTokensGranted: { type: Number, default: 0, min: 0 },
   trialTokensUsed: { type: Number, default: 0, min: 0 },
+  trialStillsRemaining: { type: Number, default: 0, min: 0 },
+  trialStillsGranted: { type: Number, default: 0, min: 0 },
+  trialStillsUsed: { type: Number, default: 0, min: 0 },
+  banksImportedAt: { type: Date },
   email: { type: String, unique: true, sparse: true },
   passwordHash: { type: String, required: true },
   resetPasswordToken: { type: String, index: true },

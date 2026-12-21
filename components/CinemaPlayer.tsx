@@ -7,9 +7,10 @@ import { sanitizeHttpsUrl } from '@/lib/safe-url';
 type CinemaPlayerProps = {
   playlist: ProgramClip[];
   title: string;
+  aspectRatio?: string;
 };
 
-export default function CinemaPlayer({ playlist, title }: CinemaPlayerProps) {
+export default function CinemaPlayer({ playlist, title, aspectRatio }: CinemaPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [index, setIndex] = useState(0);
   const [remaining, setRemaining] = useState(0);
@@ -60,7 +61,7 @@ export default function CinemaPlayer({ playlist, title }: CinemaPlayerProps) {
 
   return (
     <div className="overflow-hidden rounded-3xl border border-white/10 bg-black">
-      <div className="relative aspect-video bg-black">
+      <div className={`relative bg-black ${aspectRatio === '9:16' ? 'aspect-[9/16] mx-auto max-w-sm' : 'aspect-video'}`}>
         {clip?.videoUrl ? (
           <video
             ref={videoRef}

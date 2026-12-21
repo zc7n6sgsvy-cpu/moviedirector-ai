@@ -468,7 +468,7 @@ export async function startPlatformTrial(userId: string): Promise<IUser> {
 export async function getBillingSnapshot(userId: string) {
   await expireTrialIfNeeded(userId);
   const user = await User.findById(userId).select(
-    'plan planStatus creditBalance lifetimeCreditsUsed lifetimeCreditsPurchased creditsResetAt stripeCustomerId stripeSubscriptionId currentPeriodEnd username email firstCutStatus firstCutProjectId firstCutPath firstCutFreeImagesRemaining firstCutFreeVideosRemaining firstCutCompletedAt trialEndsAt hasUsedTrial trialTokensRemaining trialTokensGranted trialTokensUsed'
+    'plan planStatus creditBalance lifetimeCreditsUsed lifetimeCreditsPurchased creditsResetAt stripeCustomerId stripeSubscriptionId currentPeriodEnd username email firstCutStatus firstCutProjectId firstCutPath firstCutFreeImagesRemaining firstCutFreeVideosRemaining firstCutCompletedAt trialEndsAt hasUsedTrial trialTokensRemaining trialTokensGranted trialTokensUsed trialStillsRemaining trialStillsGranted trialStillsUsed'
   );
   if (!user) return null;
 
@@ -515,6 +515,11 @@ export async function getBillingSnapshot(userId: string) {
       remaining: user.trialTokensRemaining ?? 0,
       granted: user.trialTokensGranted ?? 0,
       used: user.trialTokensUsed ?? 0,
+    },
+    trialStills: {
+      remaining: user.trialStillsRemaining ?? 0,
+      granted: user.trialStillsGranted ?? 0,
+      used: user.trialStillsUsed ?? 0,
     },
     funnel: {
       recommend:

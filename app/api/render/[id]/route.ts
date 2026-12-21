@@ -5,6 +5,8 @@ import { requireAuth } from '@/lib/auth';
 import { secretsEqual } from '@/lib/input';
 import { isValidObjectId } from '@/lib/ids';
 import { RETURN_AFTER } from '@/lib/mongo-options';
+import Project from '@/models/Project';
+import { sanitizeHttpsUrl } from '@/lib/safe-url';
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireAuth(req);
@@ -23,6 +25,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     outputUrl: job.outputUrl,
     error: job.error,
     clipCount: job.clipUrls.length,
+    masterEpisode: Boolean(job.masterEpisode),
+    episodeId: job.episodeId,
   });
 }
 
@@ -39,13 +43,18 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const body = await req.json();
   await dbConnect();
 
+  const outputUrl = body.outputUrl ? sanitizeHttpsUrl(body.outputUrl, 2000) : undefined;
+  if (body.outputUrl && !outputUrl) {
+    return NextResponse.json({ error: 'outputUrl must be a public https URL' }, { status: 400 });
+  }
+
   const job = await RenderJob.findByIdAndUpdate(
     id,
     {
       $set: {
         status: body.status,
         progress: body.progress,
-        outputUrl: body.outputUrl,
+        outputUrl,
         error: body.error,
       },
     },
@@ -53,5 +62,26 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   );
 
   if (!job) return NextResponse.json({ error: 'Render job not found' }, { status: 404 });
+
+  if (job.masterEpisode && job.status === 'done' && outputUrl) {
+    const project = await Project.findById(job.projectId);
+    if (project) {
+      const existing = ((project.masterRenders || []) as Array<{ episodeId?: string }>).filter(
+        (row) => (row.episodeId || '') !== (job.episodeId || '')
+      );
+      project.masterRenders = [
+        ...existing,
+        {
+          episodeId: job.episodeId,
+          url: outputUrl,
+          renderedAt: new Date().toISOString(),
+          aspectRatio: job.aspectRatio || '16:9',
+        },
+      ];
+      project.markModified('masterRenders');
+      await project.save();
+    }
+  }
+
   return NextResponse.json({ success: true });
 }

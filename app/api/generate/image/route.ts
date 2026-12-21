@@ -19,6 +19,18 @@ import { getPlan } from '@/lib/plans';
 import Project from '@/models/Project';
 import { sanitizeHttpsUrlList } from '@/lib/safe-url';
 import { recordAuthorshipEvents } from '@/lib/authorship-record';
+import { hasPaidGenerationAccess } from '@/lib/trial-tokens';
+import {
+  TrialBudgetError,
+  TrialStillsCapError,
+  chargeTrialStills,
+  ensureTrialStillsGrant,
+  refundDailyTrialBudget,
+  refundTrialStills,
+  reserveDailyTrialBudget,
+  trialStillUsd,
+} from '@/lib/trial-ledger';
+import { projectAspectRatio } from '@/lib/aspect-ratio';
 
 export const maxDuration = 120;
 
@@ -27,7 +39,9 @@ export async function POST(req: NextRequest) {
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   await dbConnect();
-  const user = await User.findById(auth.userId).select('plan creditBalance');
+  const user = await User.findById(auth.userId).select(
+    'plan planStatus creditBalance trialStillsRemaining trialStillsGranted'
+  );
   const plan = getPlan(user?.plan);
 
   const limited = await rateLimit(
@@ -84,27 +98,51 @@ export async function POST(req: NextRequest) {
   const access = await verifyProjectAccess(auth.userId, projectId);
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
 
-  const projectDoc = await Project.findById(projectId).select('shots').lean();
+  const projectDoc = await Project.findById(projectId).select('shots generationSettings isFirstCut').lean();
   const isRetake = isShotRetake(projectDoc as { shots?: Array<{ id?: string; imageUrl?: string }> }, shotId, 'image');
   const credits = estimateImageCharge(quality, isRetake);
+  const resolvedAspect =
+    (typeof aspectRatio === 'string' && (aspectRatio === '9:16' || aspectRatio === '16:9')
+      ? aspectRatio
+      : projectAspectRatio((projectDoc || {}) as { generationSettings?: { aspectRatio?: string } }));
+  const paidAccess = hasPaidGenerationAccess(user || {});
+  if (!paidAccess) {
+    await ensureTrialStillsGrant(auth.userId);
+  }
+  const refreshedTrialUser = await User.findById(auth.userId).select('trialStillsRemaining');
+  const trialStillEligible =
+    !paidAccess &&
+    !(projectDoc as { isFirstCut?: boolean } | null)?.isFirstCut &&
+    (refreshedTrialUser?.trialStillsRemaining ?? 0) > 0;
   let chargedAmount = 0;
+  let chargedTrialStill = false;
+  let reservedTrialUsd = 0;
   let wasFree = false;
+  const stillUsd = trialStillUsd();
 
   try {
-    const charge = await chargeGeneration(auth.userId, 'image', credits, {
-      projectId,
-      shotId,
-      metadata: {
-        quality,
-        isRetake,
-        mode: forceEdit ? modeHint || 'edit' : 'generate',
-        refs: referenceImageUrls.length,
-        editStrategy,
-      },
-      description: `Image ${quality}${forceEdit ? ` ${modeHint || 'edit'}` : ''}${isRetake ? ' retake' : ''} (${credits} credits)`,
-    });
-    chargedAmount = charge.creditsCharged;
-    wasFree = charge.free;
+    if (trialStillEligible) {
+      await reserveDailyTrialBudget(stillUsd);
+      reservedTrialUsd = stillUsd;
+      await chargeTrialStills(auth.userId, { projectId, shotId, usd: stillUsd });
+      chargedTrialStill = true;
+      wasFree = true;
+    } else {
+      const charge = await chargeGeneration(auth.userId, 'image', credits, {
+        projectId,
+        shotId,
+        metadata: {
+          quality,
+          isRetake,
+          mode: forceEdit ? modeHint || 'edit' : 'generate',
+          refs: referenceImageUrls.length,
+          editStrategy,
+        },
+        description: `Image ${quality}${forceEdit ? ` ${modeHint || 'edit'}` : ''}${isRetake ? ' retake' : ''} (${credits} credits)`,
+      });
+      chargedAmount = charge.creditsCharged;
+      wasFree = charge.free;
+    }
 
     let result: { url: string };
     let usedEdit = false;
@@ -112,14 +150,14 @@ export async function POST(req: NextRequest) {
     if (forceEdit && referenceImageUrls.length) {
       // Hard-fail if edit fails — NEVER invent a new scene via text-only
       const edited = await editImage(prompt, referenceImageUrls, {
-        aspectRatio: aspectRatio || '16:9',
+        aspectRatio: resolvedAspect,
         strategy: editStrategy as 'continuity' | 'multi' | 'auto',
       });
       result = { url: edited.url };
       usedEdit = true;
       editMode = edited.mode;
     } else {
-      result = await generateImage(prompt, aspectRatio);
+      result = await generateImage(prompt, resolvedAspect);
     }
 
     const stored = await persistRemoteAsset(
@@ -145,12 +183,15 @@ export async function POST(req: NextRequest) {
     ]);
 
     const refreshed = await User.findById(auth.userId).select(
-      'creditBalance firstCutFreeImagesRemaining firstCutFreeVideosRemaining firstCutStatus'
+      'creditBalance firstCutFreeImagesRemaining firstCutFreeVideosRemaining firstCutStatus trialStillsRemaining'
     );
     return NextResponse.json({
       imageUrl: stored.url,
       persisted: stored.persisted,
       creditsCharged: chargedAmount,
+      trialStill: chargedTrialStill,
+      trialStillsRemaining: refreshed?.trialStillsRemaining ?? 0,
+      aspectRatio: resolvedAspect,
       freeSample: wasFree,
       quality,
       isRetake,
@@ -170,6 +211,16 @@ export async function POST(req: NextRequest) {
         projectId,
         shotId,
       }).catch(() => {});
+    }
+    if (chargedTrialStill) {
+      await refundTrialStills(auth.userId, 1).catch(() => {});
+    }
+    if (reservedTrialUsd > 0) {
+      await refundDailyTrialBudget(reservedTrialUsd).catch(() => {});
+    }
+
+    if (err instanceof TrialStillsCapError || err instanceof TrialBudgetError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 402 });
     }
 
     if (err instanceof FreeSampleExhaustedError) {

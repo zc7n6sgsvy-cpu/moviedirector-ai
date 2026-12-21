@@ -30,6 +30,7 @@ export interface SceneBeat {
   title: string;
   logline?: string;
   shotIds?: string[];
+  episodeId?: string;
 }
 
 export interface EpisodeBeat {
@@ -99,6 +100,11 @@ export interface Shot {
   sceneId?: string;
   episodeId?: string;
   lastFrameUrl?: string;
+  /** Prop bank ids tagged on this shot */
+  propIds?: string[];
+  /** Source still this coverage shot was expanded from */
+  coverageOfShotId?: string;
+  coverageKind?: 'wide' | 'ots' | 'closeup' | 'insert';
   keyframes?: Array<{ imageUrl: string; timestampSec: number }>;
   /** Locked environment for this shot (series set) */
   environmentId?: string;
@@ -265,6 +271,23 @@ export interface EnvironmentLocation {
 /** Alias — Location Library uses the same shape as EnvironmentLocation */
 export type LocationProfile = EnvironmentLocation;
 
+export interface PropAsset {
+  id: string;
+  name: string;
+  description?: string;
+  plateUrl?: string;
+  fileId?: string;
+  doNotChange?: string[];
+  packId?: string;
+}
+
+export interface MasterRenderRecord {
+  episodeId?: string;
+  url: string;
+  renderedAt: string;
+  aspectRatio: string;
+}
+
 export interface WorldBible {
   setting?: string;
   timePeriod?: string;
@@ -339,6 +362,10 @@ export interface Project {
   environments?: EnvironmentLocation[];
   /** Default environment id for new shots */
   defaultEnvironmentId?: string;
+  /** Project-tagged props pulled from the account Prop Bank */
+  props?: PropAsset[];
+  /** Baked master episode MP4s persisted to Blob */
+  masterRenders?: MasterRenderRecord[];
   /** Whether Director's Mark title beat was inserted */
   directorsMarkInserted?: boolean;
   /** Last calibration report JSON */
