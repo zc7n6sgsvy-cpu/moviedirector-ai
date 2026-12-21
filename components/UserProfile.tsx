@@ -8,6 +8,7 @@ import StarRating from './StarRating';
 import SharePanel from './SharePanel';
 import type { FeedFilm } from './FilmDetailModal';
 import type { CrewCredit, PartnerRecord } from '@/lib/studio-profile';
+import { cssUrlValue, sanitizeHttpsUrl } from '@/lib/safe-url';
 
 export type ProfileData = {
   id: string;
@@ -174,8 +175,8 @@ export default function UserProfile({
         <div
           className="h-40 bg-cover bg-center sm:h-56"
           style={{
-            backgroundImage: profile.bannerUrl
-              ? `url(${profile.bannerUrl})`
+            backgroundImage: cssUrlValue(profile.bannerUrl)
+              ? `url("${cssUrlValue(profile.bannerUrl)}")`
               : 'linear-gradient(120deg, #1a1420, #3a2a18 55%, #0e0c12)',
           }}
         />
@@ -296,7 +297,7 @@ export default function UserProfile({
                     </span>
                   </div>
                   <div className="mt-1 text-xs uppercase tracking-widest text-white/40">{partner.kind}</div>
-                  {partner.url && <a href={partner.url} className="mt-2 block text-sm text-[var(--gold)]" target="_blank" rel="noreferrer">{partner.url}</a>}
+                  {sanitizeHttpsUrl(partner.url) && <a href={sanitizeHttpsUrl(partner.url)} className="mt-2 block text-sm text-[var(--gold)]" target="_blank" rel="noreferrer">{partner.url}</a>}
                 </div>
               ))}
             </div>

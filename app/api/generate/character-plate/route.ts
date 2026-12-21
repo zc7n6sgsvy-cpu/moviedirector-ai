@@ -16,6 +16,7 @@ import {
 } from '@/lib/billing';
 import { getPlan } from '@/lib/plans';
 import { buildSoloPlateExtractPrompt } from '@/lib/character-capture';
+import { sanitizeHttpsUrl } from '@/lib/safe-url';
 
 export const maxDuration = 120;
 
@@ -78,7 +79,8 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
-  if (!/^https?:\/\//i.test(sourceImageUrl)) {
+  const safeSource = sanitizeHttpsUrl(sourceImageUrl, 2000);
+  if (!safeSource) {
     return NextResponse.json({ error: 'sourceImageUrl must be a public https URL' }, { status: 400 });
   }
 
@@ -109,7 +111,7 @@ export async function POST(req: NextRequest) {
     });
     chargedAmount = charge.creditsCharged;
 
-    const edited = await editImage(prompt, [sourceImageUrl], {
+    const edited = await editImage(prompt, [safeSource], {
       aspectRatio: aspectRatio || '3:4',
       strategy: 'continuity',
     });
@@ -156,7 +158,7 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Character plate failed' },
+      { error: 'Character plate failed' },
       { status: 500 }
     );
   }

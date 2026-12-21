@@ -80,7 +80,8 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const refs = (brief.referenceImageUrls || []).filter((u) => /^https?:\/\//i.test(u)).slice(0, 3);
+  const { sanitizeHttpsUrlList } = await import('@/lib/safe-url');
+  const refs = sanitizeHttpsUrlList(brief.referenceImageUrls || [], 3);
   if (stage === 'still' && refs.length === 0) {
     return NextResponse.json(
       {
@@ -134,7 +135,8 @@ export async function POST(req: NextRequest) {
     }
 
     // motion
-    const seed = seedImageUrl || refs[0];
+    const { sanitizeHttpsUrl } = await import('@/lib/safe-url');
+    const seed = sanitizeHttpsUrl(seedImageUrl, 2000) || refs[0];
     if (!seed) {
       throw new Error('Bridge motion needs a seed still from the scanner still stage');
     }
@@ -178,7 +180,7 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Bridge generation failed' },
+      { error: 'Bridge generation failed' },
       { status: 500 }
     );
   }

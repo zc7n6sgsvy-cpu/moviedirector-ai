@@ -7,6 +7,7 @@ import { serializeFeedItem } from '@/lib/serialize';
 import { isValidObjectId } from '@/lib/ids';
 import User from '@/models/User';
 import { sendPublishNotification } from '@/lib/sendgrid';
+import { RETURN_AFTER } from '@/lib/mongo-options';
 
 export async function POST(request: NextRequest) {
   const auth = requireAuth(request);
@@ -80,7 +81,7 @@ export async function POST(request: NextRequest) {
       projectType: project.type,
       $setOnInsert: { likeCount: 0, commentCount: 0, ratingAvg: 0, ratingCount: 0 },
     },
-    { upsert: true, new: true }
+    { upsert: true, ...RETURN_AFTER }
   );
 
   try {

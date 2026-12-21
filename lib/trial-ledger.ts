@@ -8,6 +8,7 @@ import {
   trialTokenGrant,
   utcDayKey,
 } from '@/lib/trial-tokens';
+import { RETURN_AFTER } from '@/lib/mongo-options';
 
 export class TrialCapError extends Error {
   code = 'TRIAL_CAP' as const;
@@ -37,7 +38,7 @@ export async function grantSignupTrialTokens(userId: string): Promise<number> {
         trialTokensUsed: 0,
       },
     },
-    { new: true }
+    RETURN_AFTER
   );
   if (!user) return 0;
   await UsageEvent.create({
@@ -59,7 +60,7 @@ export async function reserveDailyTrialBudget(usd: number): Promise<void> {
   const updated = await TrialSpend.findOneAndUpdate(
     { day, spentUsd: { $lte: Math.max(0, budget - usd) } },
     { $inc: { spentUsd: usd, generationCount: 1 } },
-    { new: true }
+    RETURN_AFTER
   );
   if (updated) return;
 
@@ -69,7 +70,7 @@ export async function reserveDailyTrialBudget(usd: number): Promise<void> {
     const retry = await TrialSpend.findOneAndUpdate(
       { day, spentUsd: { $lte: Math.max(0, budget - usd) } },
       { $inc: { spentUsd: usd, generationCount: 1 } },
-      { new: true }
+      RETURN_AFTER
     );
     if (!retry) throw new TrialBudgetError();
   }
@@ -92,7 +93,7 @@ export async function chargeTrialTokens(
   const user = await User.findOneAndUpdate(
     { _id: userId, trialTokensRemaining: { $gte: need } },
     { $inc: { trialTokensRemaining: -need, trialTokensUsed: need } },
-    { new: true }
+    RETURN_AFTER
   );
   if (!user) {
     const current = await User.findById(userId).select('trialTokensRemaining');
@@ -122,9 +123,20 @@ export async function chargeTrialTokens(
 export async function refundTrialTokens(userId: string, seconds: number) {
   const give = Math.max(0, Math.round(seconds));
   if (!give) return;
-  await User.findByIdAndUpdate(userId, {
-    $inc: { trialTokensRemaining: give, trialTokensUsed: -give },
-  });
+  const user = await User.findByIdAndUpdate(
+    userId,
+    { $inc: { trialTokensRemaining: give, trialTokensUsed: -give } },
+    RETURN_AFTER
+  );
+  if (!user) return;
+  const granted = user.trialTokensGranted ?? 0;
+  const remaining = user.trialTokensRemaining ?? 0;
+  const used = user.trialTokensUsed ?? 0;
+  if ((granted > 0 && remaining > granted) || used < 0) {
+    if (granted > 0) user.trialTokensRemaining = Math.min(remaining, granted);
+    user.trialTokensUsed = Math.max(0, used);
+    await user.save();
+  }
 }
 
 export { estimateTrialLiteUsd };

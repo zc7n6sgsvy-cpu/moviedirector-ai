@@ -5,6 +5,8 @@ import FeedItem from '@/models/FeedItem';
 import Rating from '@/models/Rating';
 import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { isValidObjectId } from '@/lib/ids';
+import { RETURN_AFTER } from '@/lib/mongo-options';
 
 async function recalcRating(feedItemId: string) {
   const oid = new mongoose.Types.ObjectId(feedItemId);
@@ -31,6 +33,9 @@ export async function POST(req: NextRequest) {
   if (!feedItemId || !score) {
     return NextResponse.json({ error: 'feedItemId and score required' }, { status: 400 });
   }
+  if (!isValidObjectId(String(feedItemId))) {
+    return NextResponse.json({ error: 'Invalid feedItemId' }, { status: 400 });
+  }
 
   const numericScore = Number(score);
   if (numericScore < 1 || numericScore > 5 || !Number.isInteger(numericScore)) {
@@ -44,7 +49,7 @@ export async function POST(req: NextRequest) {
   await Rating.findOneAndUpdate(
     { userId: auth.userId, feedItemId },
     { score: numericScore },
-    { upsert: true, new: true }
+    { upsert: true, ...RETURN_AFTER }
   );
 
   const { ratingAvg, ratingCount } = await recalcRating(feedItemId);
@@ -58,6 +63,7 @@ export async function GET(req: NextRequest) {
 
   const feedItemId = new URL(req.url).searchParams.get('feedItemId');
   if (!feedItemId) return NextResponse.json({ error: 'feedItemId required' }, { status: 400 });
+  if (!isValidObjectId(feedItemId)) return NextResponse.json({ error: 'Invalid feedItemId' }, { status: 400 });
 
   await dbConnect();
   const rating = await Rating.findOne({ userId: auth.userId, feedItemId });

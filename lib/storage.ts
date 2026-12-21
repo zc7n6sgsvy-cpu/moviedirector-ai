@@ -1,9 +1,13 @@
 import { put } from '@vercel/blob';
+import { isHttpsUrl } from '@/lib/safe-url';
 
 export async function persistRemoteAsset(
   sourceUrl: string,
   filename: string
 ): Promise<{ url: string; persisted: boolean }> {
+  if (!isHttpsUrl(sourceUrl)) {
+    throw new Error('Refusing to persist a non-https asset URL');
+  }
   if (!process.env.BLOB_READ_WRITE_TOKEN) {
     return { url: sourceUrl, persisted: false };
   }

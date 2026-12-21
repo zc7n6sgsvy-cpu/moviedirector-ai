@@ -3,6 +3,7 @@ import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import UsageEvent from '@/models/UsageEvent';
 import { grantCredits } from '@/lib/billing';
+import { secretsEqual } from '@/lib/input';
 
 /**
  * One-shot / ops credit grant.
@@ -16,7 +17,7 @@ export async function POST(req: NextRequest) {
   const auth = req.headers.get('authorization') || '';
   const bearer = auth.startsWith('Bearer ') ? auth.slice(7) : '';
 
-  if (!opsKey || bearer !== opsKey) {
+  if (!opsKey || !secretsEqual(bearer, opsKey)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

@@ -12,6 +12,7 @@ import {
 } from '@/lib/billing';
 import { getPlan } from '@/lib/plans';
 import { DISCOVER_SYSTEM_PROMPT, parseDiscoveryJson } from '@/lib/discover-from-frame';
+import { sanitizeHttpsUrl } from '@/lib/safe-url';
 
 export const maxDuration = 120;
 
@@ -53,7 +54,8 @@ export async function POST(req: NextRequest) {
   if (!projectId || !imageUrl) {
     return NextResponse.json({ error: 'projectId and imageUrl required' }, { status: 400 });
   }
-  if (!/^https?:\/\//i.test(imageUrl)) {
+  const safeImageUrl = sanitizeHttpsUrl(imageUrl, 2000);
+  if (!safeImageUrl) {
     return NextResponse.json({ error: 'imageUrl must be a public https URL' }, { status: 400 });
   }
 
@@ -71,7 +73,7 @@ export async function POST(req: NextRequest) {
     charged = DISCOVER_CREDITS;
 
     const prompt = `${DISCOVER_SYSTEM_PROMPT}\n\nAnalyze this production still and extract cast + environment locks as JSON.`;
-    const text = await analyzeImage(imageUrl, prompt);
+    const text = await analyzeImage(safeImageUrl, prompt);
     const discovery = parseDiscoveryJson(text);
 
     const refreshed = await User.findById(auth.userId).select('creditBalance');
@@ -79,7 +81,7 @@ export async function POST(req: NextRequest) {
       discovery,
       creditsCharged: charged,
       creditBalance: refreshed?.creditBalance ?? null,
-      imageUrl,
+      imageUrl: safeImageUrl,
     });
   } catch (err) {
     if (charged > 0) {
@@ -101,7 +103,7 @@ export async function POST(req: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Discover failed' },
+      { error: 'Discover failed' },
       { status: 500 }
     );
   }

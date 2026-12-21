@@ -15,7 +15,14 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ user
   try {
     await dbConnect();
 
-    const user = await User.findOne({ username: username.toLowerCase() }).select('-passwordHash');
+    const handle = String(username || '').trim().toLowerCase();
+    if (!/^[a-z0-9_]{3,24}$/.test(handle)) {
+      return NextResponse.json({ error: 'User not found' }, { status: 404 });
+    }
+
+    const user = await User.findOne({ username: handle }).select(
+      'username displayName studioName bio avatarUrl bannerUrl crew partners partnerRosterPublic'
+    );
     if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
     const viewer = getUserFromToken(req);

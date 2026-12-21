@@ -155,7 +155,7 @@ Prefer reusing named cast and locked sets when listed. Original characters only 
       );
     }
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : 'Expand failed' },
+      { error: 'Expand failed' },
       { status: 500 }
     );
   }

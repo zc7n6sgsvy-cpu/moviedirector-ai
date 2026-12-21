@@ -5,6 +5,8 @@ import Project from '@/models/Project';
 import FeedItem from '@/models/FeedItem';
 import { requireAuth } from '@/lib/auth';
 import { sanitizeOwnerPartners } from '@/lib/studio-profile';
+import { sanitizeHttpsUrl } from '@/lib/safe-url';
+import { RETURN_AFTER } from '@/lib/mongo-options';
 
 export async function GET(req: NextRequest) {
   const auth = requireAuth(req);
@@ -54,8 +56,22 @@ export async function PATCH(req: NextRequest) {
   if (body.displayName !== undefined) updates.displayName = String(body.displayName).trim().slice(0, 50);
   if (body.studioName !== undefined) updates.studioName = String(body.studioName).trim().slice(0, 80);
   if (body.bio !== undefined) updates.bio = String(body.bio).trim().slice(0, 600);
-  if (body.avatarUrl !== undefined) updates.avatarUrl = String(body.avatarUrl).slice(0, 500);
-  if (body.bannerUrl !== undefined) updates.bannerUrl = String(body.bannerUrl).slice(0, 500);
+  if (body.avatarUrl !== undefined) {
+    if (body.avatarUrl === '' || body.avatarUrl == null) updates.avatarUrl = '';
+    else {
+      const avatarUrl = sanitizeHttpsUrl(body.avatarUrl, 500);
+      if (!avatarUrl) return NextResponse.json({ error: 'avatarUrl must be a public https URL' }, { status: 400 });
+      updates.avatarUrl = avatarUrl;
+    }
+  }
+  if (body.bannerUrl !== undefined) {
+    if (body.bannerUrl === '' || body.bannerUrl == null) updates.bannerUrl = '';
+    else {
+      const bannerUrl = sanitizeHttpsUrl(body.bannerUrl, 500);
+      if (!bannerUrl) return NextResponse.json({ error: 'bannerUrl must be a public https URL' }, { status: 400 });
+      updates.bannerUrl = bannerUrl;
+    }
+  }
   if (body.partnerRosterPublic !== undefined) updates.partnerRosterPublic = Boolean(body.partnerRosterPublic);
   if (body.crew !== undefined) {
     updates.crew = Array.isArray(body.crew)
@@ -73,7 +89,7 @@ export async function PATCH(req: NextRequest) {
     updates.partners = sanitizeOwnerPartners(body.partners, current.partners);
   }
 
-  const user = await User.findByIdAndUpdate(auth.userId, { $set: updates }, { new: true }).select('-passwordHash');
+  const user = await User.findByIdAndUpdate(auth.userId, { $set: updates }, RETURN_AFTER).select('-passwordHash');
   if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
   return NextResponse.json({

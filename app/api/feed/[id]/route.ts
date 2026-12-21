@@ -3,13 +3,18 @@ import dbConnect from '@/lib/mongodb';
 import FeedItem from '@/models/FeedItem';
 import Project from '@/models/Project';
 import Comment from '@/models/Comment';
-import Commercial from '@/models/Commercial';
 import { serializeFeedItem } from '@/lib/serialize';
-import { sponsorCreditsFromBreaks, type CommercialSpot } from '@/lib/commercials';
+import { sponsorCreditsFromBreaks } from '@/lib/commercials';
+import { commercialIdsFromBreaks, loadOwnedCommercialSpots } from '@/lib/commercial-spots';
 import { dbUnavailablePayload, isDbUnavailable } from '@/lib/db-errors';
+import { isValidObjectId } from '@/lib/ids';
+import { RETURN_AFTER } from '@/lib/mongo-options';
 
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
+  if (!isValidObjectId(id)) {
+    return NextResponse.json({ error: 'Film not found' }, { status: 404 });
+  }
   try {
     await dbConnect();
 
@@ -19,29 +24,20 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         $inc: { impressionCount: 1, watchCount: 1 },
         $set: { lastWatchedAt: new Date() },
       },
-      { new: true }
+      RETURN_AFTER
     );
     if (!item) return NextResponse.json({ error: 'Film not found' }, { status: 404 });
 
-    const project = await Project.findById(item.projectId).select('title type shots characters format commercialBreaks scenes episodes');
+    const project = await Project.findById(item.projectId).select('userId title type shots characters format commercialBreaks scenes episodes');
     const recentComments = await Comment.find({ feedItemId: id, parentId: { $exists: false } })
       .sort({ createdAt: -1 })
       .limit(5);
 
     const breaks = project?.commercialBreaks;
-    const commercialIds = Array.isArray(breaks)
-      ? [...new Set(breaks.map((b) => String((b as { commercialId?: string }).commercialId || '')).filter(Boolean))]
-      : [];
-    const commercialDocs = commercialIds.length ? await Commercial.find({ _id: { $in: commercialIds } }).lean() : [];
-    const commercials: CommercialSpot[] = commercialDocs.map((doc) => ({
-      id: String((doc as { _id: { toString: () => string } })._id),
-      title: String((doc as { title?: string }).title || 'Sponsor spot'),
-      sponsorName: String((doc as { sponsorName?: string }).sponsorName || 'Sponsor'),
-      tagline: (doc as { tagline?: string }).tagline,
-      ctaUrl: (doc as { ctaUrl?: string }).ctaUrl,
-      durationSec: Number((doc as { durationSec?: number }).durationSec) || 15,
-      videoUrl: String((doc as { videoUrl?: string }).videoUrl || ''),
-    }));
+    const commercials = await loadOwnedCommercialSpots(
+      project?.userId || item.creatorId,
+      commercialIdsFromBreaks(breaks)
+    );
 
     return NextResponse.json({
       ...serializeFeedItem(item.toObject()),

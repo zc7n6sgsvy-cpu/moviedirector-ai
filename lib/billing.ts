@@ -16,6 +16,7 @@ import {
   effectiveVideoDuration,
   type GenQuality,
 } from '@/lib/gen-economy';
+import { RETURN_AFTER } from '@/lib/mongo-options';
 
 export type { GenQuality };
 
@@ -98,7 +99,7 @@ export async function chargeCredits(
         lifetimeCreditsUsed: amount,
       },
     },
-    { new: true }
+    RETURN_AFTER
   );
 
   if (!user) {
@@ -143,7 +144,7 @@ export async function refundCredits(
         lifetimeCreditsUsed: -amount,
       },
     },
-    { new: true }
+    RETURN_AFTER
   );
 
   if (!user) return null;
@@ -208,7 +209,7 @@ export async function grantCredits(
           lifetimeCreditsPurchased: type === 'signup_grant' ? amount : 0,
         },
       },
-      { new: true }
+      RETURN_AFTER
     );
     // Track allotment grants without inflating "purchased"
     if (user && type === 'plan_grant') {
@@ -223,7 +224,7 @@ export async function grantCredits(
           lifetimeCreditsPurchased: amount,
         },
       },
-      { new: true }
+      RETURN_AFTER
     );
   }
 
@@ -357,7 +358,7 @@ export async function chargeGeneration(
       const updated = await User.findOneAndUpdate(
         { _id: userId, [field]: { $gt: 0 } },
         { $inc: { [field]: -1 } },
-        { new: true }
+        RETURN_AFTER
       );
       if (updated) {
         await UsageEvent.create({
@@ -422,9 +423,6 @@ export async function startPlatformTrial(userId: string): Promise<IUser> {
   const user = await User.findById(userId);
   if (!user) throw new Error('User not found');
 
-  if (user.hasUsedTrial && user.planStatus !== 'trialing') {
-    throw new Error('Free trial already used. Choose a paid plan or buy credits.');
-  }
   if (user.planStatus === 'trialing' && user.trialEndsAt && user.trialEndsAt > new Date()) {
     return user; // already on trial
   }
@@ -434,11 +432,30 @@ export async function startPlatformTrial(userId: string): Promise<IUser> {
   }
 
   const ends = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
-  user.plan = TRIAL_PLAN;
-  user.planStatus = 'trialing';
-  user.trialEndsAt = ends;
-  user.hasUsedTrial = true;
-  await user.save();
+  const claimed = await User.findOneAndUpdate(
+    {
+      _id: userId,
+      hasUsedTrial: { $ne: true },
+      planStatus: { $ne: 'trialing' },
+    },
+    {
+      $set: {
+        plan: TRIAL_PLAN,
+        planStatus: 'trialing',
+        trialEndsAt: ends,
+        hasUsedTrial: true,
+      },
+    },
+    RETURN_AFTER
+  );
+
+  if (!claimed) {
+    const current = await User.findById(userId);
+    if (current?.planStatus === 'trialing' && current.trialEndsAt && current.trialEndsAt > new Date()) {
+      return current;
+    }
+    throw new Error('Free trial already used. Choose a paid plan or buy credits.');
+  }
 
   await grantCredits(userId, TRIAL_CREDITS, 'plan_grant', {
     description: `${TRIAL_DAYS}-day Creator free trial — ${TRIAL_CREDITS} credits`,

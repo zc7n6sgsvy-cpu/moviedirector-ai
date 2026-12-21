@@ -1,3 +1,5 @@
+import { sanitizeHttpsUrl } from '@/lib/safe-url';
+
 export type PartnerKind = 'sponsor' | 'distribution' | 'backer';
 export type PartnerVerification = 'verified' | 'self_claimed';
 
@@ -31,8 +33,8 @@ export function normalizePartners(raw: unknown): PartnerRecord[] {
       name: name.slice(0, 80),
       kind,
       verification: row.verification === 'verified' ? 'verified' : 'self_claimed',
-      url: row.url ? String(row.url).slice(0, 300) : undefined,
-      logoUrl: row.logoUrl ? String(row.logoUrl).slice(0, 500) : undefined,
+      url: sanitizeHttpsUrl(row.url, 300),
+      logoUrl: sanitizeHttpsUrl(row.logoUrl, 500),
       note: row.note ? String(row.note).slice(0, 200) : undefined,
     });
   });

@@ -3,6 +3,8 @@ import dbConnect from '@/lib/mongodb';
 import Project from '@/models/Project';
 import { requireAuth } from '@/lib/auth';
 import { serializeDoc } from '@/lib/serialize';
+import { isValidObjectId } from '@/lib/ids';
+import { RETURN_AFTER } from '@/lib/mongo-options';
 
 const ALLOWED_FIELDS = [
   'title',
@@ -39,6 +41,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const { id } = await params;
+  if (!isValidObjectId(id)) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
   await dbConnect();
   const project = await Project.findOne({ _id: id, userId: auth.userId });
   if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
@@ -50,6 +53,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const { id } = await params;
+  if (!isValidObjectId(id)) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
   const body = await req.json();
   await dbConnect();
 
@@ -62,7 +66,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
   const project = await Project.findOneAndUpdate(
     { _id: id, userId: auth.userId },
     { $set: updates },
-    { new: true }
+    RETURN_AFTER
   );
 
   if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
@@ -74,6 +78,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ i
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   const { id } = await params;
+  if (!isValidObjectId(id)) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
   await dbConnect();
   const result = await Project.deleteOne({ _id: id, userId: auth.userId });
   if (!result.deletedCount) return NextResponse.json({ error: 'Project not found' }, { status: 404 });

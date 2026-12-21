@@ -245,7 +245,10 @@ export async function GET(req: NextRequest) {
     try {
       for (const prefix of ['frames/', 'clips/']) {
         const page = await list({ prefix, limit: 200, token: process.env.BLOB_READ_WRITE_TOKEN });
-        fromBlob += page.blobs.length;
+        for (const b of page.blobs) {
+          const parts = (b.pathname || '').split('/');
+          if (parts[1] && projects.some((p) => String(p._id) === parts[1])) fromBlob++;
+        }
       }
     } catch {}
   }
