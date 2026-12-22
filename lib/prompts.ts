@@ -22,6 +22,7 @@ import {
 import { injectCastMemoryIntoPrompt } from '@/lib/character-memory';
 import { injectConsistencyIntoPrompt } from '@/lib/consistency-packs';
 import { isTransitionShot, buildBridgePrompt } from '@/lib/transitions';
+import { appendBrandFusionDirective } from '@/lib/brand-fusion';
 
 export const DEFAULT_TREATMENTS: Record<
   ProjectType,
@@ -171,6 +172,7 @@ export function generateFramePrompt(project: Project, shot: Shot): string {
   // Soften berserker on frames that are continuity-critical
   body = injectCastMemoryIntoPrompt(project, shot, body);
   body = injectConsistencyIntoPrompt(project, shot, body);
+  if (!shot.rawPrompt) body = appendBrandFusionDirective(body, project.brandFusion);
   return applyMasterPromptWrap(body, project, shot.rawPrompt);
 }
 
@@ -266,6 +268,7 @@ export function generateVideoPrompt(project: Project, shot: Shot): string {
       : buildAutoVideoPrompt(project, shot);
   body = injectCastMemoryIntoPrompt(project, shot, body);
   body = injectConsistencyIntoPrompt(project, shot, body);
+  if (!shot.rawPrompt) body = appendBrandFusionDirective(body, project.brandFusion);
   return applyMasterPromptWrap(body, project, shot.rawPrompt);
 }
 

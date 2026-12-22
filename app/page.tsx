@@ -103,6 +103,17 @@ import {
   ensureShotContinuityBindings,
   promoteFrameToEnvPlate,
 } from '@/lib/continuity-refs';
+import {
+  BRAND_FUSION_EDIT_REF_CAP,
+  BRAND_FUSION_VIDEO_REF_CAP,
+  mergeBrandFusionReferenceUrls,
+  shouldOfferBrandFusion,
+} from '@/lib/brand-fusion';
+import BrandFusionUploader from '@/components/BrandFusionUploader';
+import {
+  snapshotProjectForCoach,
+  type FirstAdCoachAction,
+} from '@/lib/first-ad-coach';
 import { resolveVideoModeAndPayload } from '@/lib/scene-refs';
 import {
   insertTransitionAfter,
@@ -859,6 +870,7 @@ export default function MovieDirector() {
           continuity: project.continuity,
           generationSettings: project.generationSettings,
           brandKit: project.brandKit,
+          brandFusion: project.brandFusion,
           adFormatId: project.adFormatId,
           environments: project.environments,
           defaultEnvironmentId: project.defaultEnvironmentId,
@@ -1581,16 +1593,20 @@ export default function MovieDirector() {
           )
         : referenceImageUrls;
 
+    const fusedFrameUrls = isTransitionShot(shot)
+      ? continuityUrls
+      : mergeBrandFusionReferenceUrls(continuityUrls, selectedProject.brandFusion, BRAND_FUSION_EDIT_REF_CAP);
+
     const genMode = isTransitionShot(shot)
       ? 'bridge'
-      : continuityUrls.length
+      : fusedFrameUrls.length
         ? 'continuity'
         : 'generate';
 
     toast.loading(
       isTransitionShot(shot)
         ? `Editing bridge from neighbor frames (−${cost} cr)…`
-        : continuityUrls.length
+        : fusedFrameUrls.length
           ? `Surgical continuity edit (−${cost} cr)…`
           : `Generating ${genQuality} frame (−${cost} cr)…`,
       { id: `gen-img-${shotId}` }
@@ -1606,7 +1622,7 @@ export default function MovieDirector() {
           quality: genQuality,
           aspectRatio: projectAspectRatio(selectedProject),
           mode: genMode,
-          referenceImageUrls: continuityUrls.length ? continuityUrls : undefined,
+          referenceImageUrls: fusedFrameUrls.length ? fusedFrameUrls : undefined,
         }),
       });
       const data = await res.json();
@@ -1758,7 +1774,11 @@ export default function MovieDirector() {
 
     const referenceImageUrls = isTransitionShot(shot)
       ? bridgeReferenceImages(selectedProject, shot, fromShot, toShot)
-      : scenePayload?.referenceImageUrls || [];
+      : mergeBrandFusionReferenceUrls(
+          scenePayload?.referenceImageUrls || [],
+          selectedProject.brandFusion,
+          BRAND_FUSION_VIDEO_REF_CAP
+        );
 
     const referenceVoiceIds = isTransitionShot(shot)
       ? []
@@ -4309,6 +4329,15 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     }
                   />
                 </div>
+                {shouldOfferBrandFusion(selectedProject.type) && (
+                  <BrandFusionUploader
+                    project={selectedProject}
+                    token={token}
+                    onUpdate={updateProject}
+                    onAuthRequired={() => setShowAuthModal(true)}
+                    prominent={selectedProject.type === 'brand-fusion'}
+                  />
+                )}
                 <ConceptLaboratory
                   project={selectedProject}
                   token={token}
@@ -5920,6 +5949,14 @@ curl -X POST /api/generate/batch \\
         signedIn={Boolean(currentUser)}
         token={token}
         projectId={selectedProject?.id || selectedProjectId}
+        project={
+          selectedProject
+            ? snapshotProjectForCoach(selectedProject, {
+                brandWatermarkEnabled: brandWatermark.enabled,
+                brandWatermarkHasImage: Boolean(brandWatermark.imageUrl),
+              })
+            : null
+        }
         open={firstAdOpen}
         mode={firstAdMode}
         context={firstAdContext}
@@ -5945,6 +5982,35 @@ curl -X POST /api/generate/batch \\
           setCurrentShotIndex(nextIdx >= 0 ? nextIdx : 0);
           setCurrentView('workspace');
           setActiveTab('storyboard');
+          setFirstAdOpen(false);
+        }}
+        onCoachJump={(action: FirstAdCoachAction, shotId?: string) => {
+          if (!selectedProject) {
+            setCurrentView('dashboard');
+            setFirstAdOpen(false);
+            return;
+          }
+          setCurrentView('workspace');
+          if (action === 'open-fusion') {
+            setActiveTab('treatment');
+            window.setTimeout(() => {
+              document.getElementById('brand-fusion-uploader')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 80);
+          } else if (action === 'open-cast') {
+            setActiveTab('cast');
+          } else if (action === 'open-preview') {
+            setActiveTab('preview');
+          } else if (action === 'render-episode') {
+            openMasterRenderPreview(selectedProject);
+          } else {
+            const idx = shotId
+              ? selectedProject.shots.findIndex((shot) => shot.id === shotId)
+              : selectedProject.shots.findIndex((shot) =>
+                  action === 'animate-next-shot' ? Boolean(shot.imageUrl) && !shot.videoUrl : !shot.imageUrl
+                );
+            setCurrentShotIndex(idx >= 0 ? idx : 0);
+            setActiveTab(action === 'animate-next-shot' ? 'clips' : 'storyboard');
+          }
           setFirstAdOpen(false);
         }}
         onJumpProject={(projectId) => {

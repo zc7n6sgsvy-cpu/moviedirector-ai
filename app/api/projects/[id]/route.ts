@@ -23,6 +23,7 @@ const ALLOWED_FIELDS = [
   'continuity',
   'generationSettings',
   'brandKit',
+  'brandFusion',
   'adFormatId',
   'environments',
   'defaultEnvironmentId',

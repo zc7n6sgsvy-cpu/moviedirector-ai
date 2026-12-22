@@ -31,6 +31,10 @@ import {
   trialStillUsd,
 } from '@/lib/trial-ledger';
 import { projectAspectRatio } from '@/lib/aspect-ratio';
+import {
+  appendBrandFusionDirective,
+  mergeBrandFusionReferenceUrls,
+} from '@/lib/brand-fusion';
 
 export const maxDuration = 120;
 
@@ -61,11 +65,32 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { prompt, aspectRatio, projectId, shotId } = body;
+  const { aspectRatio, projectId, shotId } = body;
+  let prompt = typeof body.prompt === 'string' ? body.prompt : '';
   const quality: GenQuality = body.quality === 'draft' ? 'draft' : 'final';
   /** Public image URLs for edit / multi-image continuity (bridge frames) */
-  const referenceImageUrls: string[] = sanitizeHttpsUrlList(body.referenceImageUrls, 3);
+  let referenceImageUrls: string[] = sanitizeHttpsUrlList(body.referenceImageUrls, 3);
   const modeHint = String(body.mode || 'generate');
+
+  if (!prompt || typeof prompt !== 'string') return NextResponse.json({ error: 'prompt required' }, { status: 400 });
+  if (prompt.length > 8000) return NextResponse.json({ error: 'prompt is too long' }, { status: 400 });
+  if (!projectId) return NextResponse.json({ error: 'projectId required' }, { status: 400 });
+
+  const access = await verifyProjectAccess(auth.userId, projectId);
+  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
+
+  const projectDoc = await Project.findById(projectId).select('shots generationSettings isFirstCut brandFusion type').lean();
+  const fusionRefs = mergeBrandFusionReferenceUrls(
+    referenceImageUrls,
+    (projectDoc as { brandFusion?: unknown } | null)?.brandFusion,
+    3
+  );
+  if (fusionRefs.length) {
+    referenceImageUrls = fusionRefs;
+  }
+  prompt = appendBrandFusionDirective(prompt, (projectDoc as { brandFusion?: unknown } | null)?.brandFusion);
+  if (prompt.length > 8000) prompt = prompt.slice(0, 8000);
+
   /** Continuity / bridge: never cold text invent when plates exist */
   const forceEdit =
     modeHint === 'edit' ||
@@ -80,10 +105,6 @@ export async function POST(req: NextRequest) {
         : referenceImageUrls.length
           ? 'continuity'
           : 'auto';
-
-  if (!prompt || typeof prompt !== 'string') return NextResponse.json({ error: 'prompt required' }, { status: 400 });
-  if (prompt.length > 8000) return NextResponse.json({ error: 'prompt is too long' }, { status: 400 });
-  if (!projectId) return NextResponse.json({ error: 'projectId required' }, { status: 400 });
   if (forceEdit && !referenceImageUrls.length) {
     return NextResponse.json(
       {
@@ -94,11 +115,6 @@ export async function POST(req: NextRequest) {
       { status: 400 }
     );
   }
-
-  const access = await verifyProjectAccess(auth.userId, projectId);
-  if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
-
-  const projectDoc = await Project.findById(projectId).select('shots generationSettings isFirstCut').lean();
   const isRetake = isShotRetake(projectDoc as { shots?: Array<{ id?: string; imageUrl?: string }> }, shotId, 'image');
   const credits = estimateImageCharge(quality, isRetake);
   const resolvedAspect =

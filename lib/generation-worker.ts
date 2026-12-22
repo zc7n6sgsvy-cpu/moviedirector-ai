@@ -1,10 +1,14 @@
 import dbConnect from '@/lib/mongodb';
 import GenerationJob from '@/models/GenerationJob';
 import Project from '@/models/Project';
-import { generateImage, generateVideo } from '@/lib/xai';
+import { editImage, generateImage, generateVideo } from '@/lib/xai';
 import { persistRemoteAsset } from '@/lib/storage';
 import { refundCredits, estimateVideoCharge, estimateImageCharge } from '@/lib/billing';
 import { recordAuthorshipEvents } from '@/lib/authorship-record';
+import {
+  appendBrandFusionDirective,
+  mergeBrandFusionReferenceUrls,
+} from '@/lib/brand-fusion';
 
 function itemRefundAmount(
   jobMode: string,
@@ -69,20 +73,33 @@ export async function processGenerationJob(jobId: string) {
 
     try {
       if (job.mode === 'image') {
-        const prompt = item.prompt || String(shot.description || '');
-        const result = await generateImage(prompt);
+        const prompt = appendBrandFusionDirective(
+          item.prompt || String(shot.description || ''),
+          project.brandFusion
+        );
+        const fusionRefs = mergeBrandFusionReferenceUrls([], project.brandFusion, 3);
+        const result = fusionRefs.length
+          ? await editImage(prompt, fusionRefs, '16:9')
+          : await generateImage(prompt);
         const stored = await persistRemoteAsset(result.url, `frames/${job.projectId}/${item.shotId}.jpg`);
         item.imageUrl = stored.url;
         shot.imageUrl = stored.url;
       } else {
-        const prompt = item.prompt || String(shot.description || '');
-        const referenceImageUrls = [
-          (project.style as { referenceImageUrl?: string })?.referenceImageUrl,
-          ...((project.characters as Array<{ referenceImageUrl?: string; id?: string }>) || [])
-            .filter((c) => (shot.characterIds as string[] | undefined)?.includes(c.id || ''))
-            .map((c) => c.referenceImageUrl)
-            .filter(Boolean),
-        ].filter(Boolean) as string[];
+        const prompt = appendBrandFusionDirective(
+          item.prompt || String(shot.description || ''),
+          project.brandFusion
+        );
+        const referenceImageUrls = mergeBrandFusionReferenceUrls(
+          [
+            (project.style as { referenceImageUrl?: string })?.referenceImageUrl,
+            ...((project.characters as Array<{ referenceImageUrl?: string; id?: string }>) || [])
+              .filter((c) => (shot.characterIds as string[] | undefined)?.includes(c.id || ''))
+              .map((c) => c.referenceImageUrl)
+              .filter(Boolean),
+          ].filter(Boolean) as string[],
+          project.brandFusion,
+          14
+        );
 
         const prevShot = shots
           .filter((s) => Number(s.number) < Number(shot.number) && s.videoUrl)

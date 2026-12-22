@@ -83,6 +83,13 @@ export const FIRST_AD_KNOWLEDGE: FirstAdKnowledgeTopic[] = [
     answer:
       'Studio Profile can upload a Brand Watermark with a 16:9 preview. Full-episode masters stamp it automatically; the Assemble / render review has an On/Off toggle for a clean master. The same profile has Opt out of directing-agent training data. Render Whole Episode / Render Master Episode bakes the cut. Publish sends the film to the Feed and Channels.',
   },
+  {
+    id: 'brand-fusion-coach',
+    title: 'Brand Fusion plates and First AD coach',
+    keywords: ['brand fusion', 'brand a', 'brand b', 'combined reference', 'coach next step', 'pitch 3 ideas', 'jump there'],
+    answer:
+      'Brand Fusion projects show Brand A and Brand B upload cards in Concept. Drop PNG, WebP, or JPEG plates up to 5MB. The Combined Reference Strip is the exact pack sent to frame generation and video compositing. First AD Focused mode has Coach Next Step and Pitch 3 Ideas. Coach Next Step reads production readiness and offers Jump there to Storyboard, the next clip, Ensemble, fusion plates, preview, or master render.',
+  },
 ];
 
 export const FIRST_AD_KNOWLEDGE_IDS = FIRST_AD_KNOWLEDGE.map((topic) => topic.id);

@@ -20,7 +20,7 @@ import AgentTrainingEvent, {
 export const TRAINING_SCHEMA_VERSION = '1.0' as const;
 export const SCRIPT_PRESETS_PROMPT_VERSION = 'script-presets-1.0';
 export const NARRATIVE_ENGINE_PROMPT_VERSION = 'narrative-engine-1.0';
-export const FIRST_AD_PROMPT_VERSION = 'first-ad-1.1';
+export const FIRST_AD_PROMPT_VERSION = 'first-ad-2.0';
 
 export type TrainingChatMessage = {
   role: 'system' | 'user' | 'assistant';

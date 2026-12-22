@@ -4,6 +4,12 @@ import React, { useMemo, useState } from 'react';
 import type { ProjectIndexRow, PulseBucket } from '@/lib/studio-pulse';
 import { fireFirstAdPulse, fireTrainingFeedback } from '@/lib/training-feedback';
 import { FIRST_AD_STARTER_QUESTIONS } from '@/lib/first-ad-knowledge';
+import {
+  analyzeProjectForCoach,
+  type FirstAdCoachAction,
+  type FirstAdCoachNextStep,
+  type FirstAdCoachProject,
+} from '@/lib/first-ad-coach';
 
 export type FirstADMode = 'focused' | 'all';
 
@@ -18,10 +24,18 @@ export type FirstADContext = {
   format?: string;
 };
 
+type CoachCard = {
+  kind: 'coach' | 'ideas';
+  readinessSummary: string;
+  nextStep: FirstAdCoachNextStep;
+  ideas: string[];
+};
+
 type Props = {
   signedIn?: boolean;
   token?: string | null;
   projectId?: string | null;
+  project?: FirstAdCoachProject | null;
   open: boolean;
   mode: FirstADMode;
   context: FirstADContext;
@@ -32,12 +46,14 @@ type Props = {
   onTightenCliffhanger: () => void;
   onResumeNextShot: () => void;
   onJumpProject: (projectId: string, bucket: PulseBucket) => void;
+  onCoachJump?: (action: FirstAdCoachAction, shotId?: string) => void;
 };
 
 export default function FirstADBar({
   signedIn,
   token,
   projectId,
+  project,
   open,
   mode,
   context,
@@ -48,11 +64,14 @@ export default function FirstADBar({
   onTightenCliffhanger,
   onResumeNextShot,
   onJumpProject,
+  onCoachJump,
 }: Props) {
   const [bucketFilter, setBucketFilter] = useState<PulseBucket | 'all'>('all');
   const [question, setQuestion] = useState('');
   const [asking, setAsking] = useState(false);
+  const [coaching, setCoaching] = useState(false);
   const [thread, setThread] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
+  const [coachCard, setCoachCard] = useState<CoachCard | null>(null);
   const closest = useMemo(() => {
     return [...index].sort((a, b) => b.progressPct - a.progressPct)[0] || null;
   }, [index]);
@@ -99,6 +118,7 @@ export default function FirstADBar({
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
         body: JSON.stringify({
+          action: 'ask',
           question: nextQuestion,
           context,
           history: thread.slice(-6),
@@ -122,12 +142,54 @@ export default function FirstADBar({
     }
   }
 
+  async function runCoach(kind: 'coach' | 'ideas') {
+    if (coaching) return;
+    setCoaching(true);
+    const local = analyzeProjectForCoach(project || {});
+    try {
+      const res = await fetch('/api/first-ad/ask', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          action: kind,
+          context,
+          project: project || {},
+          projectId: projectId || undefined,
+          isDemo: demo,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const nextStep = data.nextStep && typeof data.nextStep === 'object' ? data.nextStep : local.nextStep;
+      const ideas = Array.isArray(data.ideas) && data.ideas.length ? data.ideas : local.ideas;
+      setCoachCard({
+        kind,
+        readinessSummary:
+          typeof data.readinessSummary === 'string' ? data.readinessSummary : local.readinessSummary,
+        nextStep,
+        ideas,
+      });
+      logPulse(kind === 'coach' ? 'coach-next-step' : 'pitch-3-ideas');
+    } catch {
+      setCoachCard({
+        kind,
+        readinessSummary: local.readinessSummary,
+        nextStep: local.nextStep,
+        ideas: local.ideas,
+      });
+    } finally {
+      setCoaching(false);
+    }
+  }
+
   if (!signedIn) return null;
 
   return (
     <div className="pointer-events-none fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2">
       {open && (
-        <div className="pointer-events-auto w-[min(92vw,360px)] rounded-2xl border border-white/10 bg-[#0e0c12] p-3 shadow-2xl">
+        <div className="pointer-events-auto w-[min(92vw,400px)] rounded-2xl border border-white/10 bg-[#0e0c12] p-3 shadow-2xl">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div>
               <div className="text-[10px] uppercase tracking-[2px] text-[var(--gold)]">First AD</div>
@@ -191,6 +253,54 @@ export default function FirstADBar({
                     ))}
                   </div>
                 )}
+                {coachCard && (
+                  <div className="rounded-xl border border-[var(--gold)]/30 bg-[var(--gold)]/5 p-3 space-y-2">
+                    <div className="text-[10px] uppercase tracking-[2px] text-[var(--gold)]">
+                      {coachCard.kind === 'coach' ? 'Coach Next Step' : 'Pitch 3 Ideas'}
+                    </div>
+                    <div className="text-[11px] text-white/70">{coachCard.readinessSummary}</div>
+                    {coachCard.kind === 'coach' ? (
+                      <>
+                        <div className="text-sm text-white/90">{coachCard.nextStep.title}</div>
+                        <div className="text-[11px] text-white/55">{coachCard.nextStep.detail}</div>
+                        <button
+                          type="button"
+                          className="btn-gold rounded-full px-3 py-1.5 text-[11px] text-black"
+                          onClick={() => {
+                            logAccept(`Jump ${coachCard.nextStep.action}`);
+                            onCoachJump?.(coachCard.nextStep.action, coachCard.nextStep.shotId);
+                          }}
+                        >
+                          Jump there
+                        </button>
+                      </>
+                    ) : (
+                      <ol className="list-decimal space-y-1.5 pl-4 text-[11px] text-white/75">
+                        {coachCard.ideas.slice(0, 3).map((idea) => (
+                          <li key={idea}>{idea}</li>
+                        ))}
+                      </ol>
+                    )}
+                  </div>
+                )}
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    disabled={coaching}
+                    className="btn-gold rounded-full px-3 py-1.5 text-[11px] text-black disabled:opacity-50"
+                    onClick={() => void runCoach('coach')}
+                  >
+                    Coach Next Step
+                  </button>
+                  <button
+                    type="button"
+                    disabled={coaching}
+                    className="btn-outline rounded-full px-3 py-1.5 text-[11px] disabled:opacity-50"
+                    onClick={() => void runCoach('ideas')}
+                  >
+                    Pitch 3 Ideas
+                  </button>
+                </div>
                 <div className="flex gap-1.5">
                   <input
                     value={question}

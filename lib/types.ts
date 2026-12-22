@@ -323,6 +323,24 @@ export interface StyleTemplate {
   dnaId?: string;
 }
 
+export interface BrandFusionAsset {
+  url: string;
+  label?: string;
+}
+
+export interface BrandFusionBrand {
+  name: string;
+  assets: BrandFusionAsset[];
+  notes?: string;
+}
+
+/** Dual-brand visual fusion plates for brand-fusion (and optional commercial) projects */
+export interface BrandFusionSettings {
+  brandA: BrandFusionBrand;
+  brandB: BrandFusionBrand;
+  fusionStyle?: string;
+}
+
 export interface Channel {
   id: string;
   name: string;
@@ -352,6 +370,8 @@ export interface Project {
   continuity?: ContinuityNotes;
   /** Master prompt control + default quality (Concept Lab) */
   generationSettings?: GenerationSettings;
+  /** Dual-brand visual fusion plates (Brand A + Brand B) */
+  brandFusion?: BrandFusionSettings;
   /** Marketing Studio brand kit (short-form / ads) */
   brandKit?: {
     brandName?: string;

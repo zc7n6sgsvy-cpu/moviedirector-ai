@@ -46,6 +46,10 @@ import CharacterBank from '@/models/CharacterBank';
 import LocationBank from '@/models/LocationBank';
 import PropBank from '@/models/PropBank';
 import type { Project as ProjectShape, Shot } from '@/lib/types';
+import {
+  appendBrandFusionDirective,
+  mergeBrandFusionReferenceUrls,
+} from '@/lib/brand-fusion';
 
 export const maxDuration = 300;
 
@@ -170,7 +174,7 @@ export async function POST(req: NextRequest) {
   }
 
   const projectDoc = await Project.findById(projectId)
-    .select('shots isFirstCut generationSettings characters environments props defaultEnvironmentId assetRig style')
+    .select('shots isFirstCut generationSettings characters environments props defaultEnvironmentId assetRig style brandFusion type')
     .lean();
   const isRetake = isShotRetake(projectDoc as { shots?: Array<{ id?: string; videoUrl?: string }> }, shotId, 'video');
   const requestedSpec = engineSpec(requestedEngine);
@@ -262,8 +266,15 @@ export async function POST(req: NextRequest) {
         ? aspectRatio
         : projectAspectRatio((projectDoc || {}) as { generationSettings?: { aspectRatio?: string } });
 
-    let plannedPrompt = prompt;
-    let plannedRefs = Array.isArray(referenceImageUrls) ? referenceImageUrls : [];
+    let plannedPrompt = appendBrandFusionDirective(
+      prompt,
+      (projectDoc as { brandFusion?: unknown } | null)?.brandFusion
+    );
+    let plannedRefs = mergeBrandFusionReferenceUrls(
+      Array.isArray(referenceImageUrls) ? referenceImageUrls : [],
+      (projectDoc as { brandFusion?: unknown } | null)?.brandFusion,
+      14
+    );
     let plannedMedia: Array<{ url?: string; fileId?: string }> = plannedRefs.map((url) => ({ url }));
     if (!trialEligible && shotId && projectDoc) {
       const shot = ((projectDoc as { shots?: Shot[] }).shots || []).find((row) => row.id === shotId);
@@ -302,11 +313,20 @@ export async function POST(req: NextRequest) {
             doNotChange: row.doNotChange || [],
           })),
         });
-        plannedPrompt = plan.prompt.slice(0, 8000);
+        plannedPrompt = appendBrandFusionDirective(
+          plan.prompt,
+          (projectDoc as { brandFusion?: unknown }).brandFusion
+        ).slice(0, 8000);
         if (!plannedRefs.length) {
           plannedMedia = plan.refs.map((ref) => ({ url: ref.url, fileId: ref.fileId }));
           plannedRefs = plan.refs.map((ref) => ref.url).filter((url): url is string => Boolean(url));
         }
+        plannedRefs = mergeBrandFusionReferenceUrls(
+          plannedRefs,
+          (projectDoc as { brandFusion?: unknown }).brandFusion,
+          14
+        );
+        plannedMedia = plannedRefs.map((url) => ({ url }));
       }
     }
 
