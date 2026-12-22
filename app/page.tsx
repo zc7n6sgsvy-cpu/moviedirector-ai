@@ -32,6 +32,9 @@ import ShowMovieBoard from '@/components/ShowMovieBoard';
 import AuthorshipTrailPanel from '@/components/AuthorshipTrailPanel';
 import EnginePicker from '@/components/EnginePicker';
 import StudioRail from '@/components/StudioRail';
+import LiveFeedPreview from '@/components/LiveFeedPreview';
+import ChannelsPreviewBand from '@/components/ChannelsPreviewBand';
+import StudioPreviewBand from '@/components/StudioPreviewBand';
 import AspectRatioPicker from '@/components/AspectRatioPicker';
 import IdentityBanksPanel from '@/components/IdentityBanksPanel';
 import { seedHierarchyFromShots, shotsForEpisode, addShotToScene, ensureProjectHierarchy } from '@/lib/episode-hierarchy';
@@ -3043,6 +3046,8 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             </div>
           </div>
 
+          <LiveFeedPreview heading="Latest 5 Releases" kicker="Live from the repertory" />
+
           {/* Pricing teaser on landing */}
           {publicPlans.length > 0 && (
             <div className="relative z-10 w-full max-w-6xl mx-auto mt-24 mb-16 px-4 text-left">
@@ -3262,6 +3267,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
       {/* CHANNELS — Optional Director's Club (not paywall-first identity) */}
       {currentView === 'channels' && (
         <div className="max-w-7xl mx-auto px-8 py-12">
+          {!currentUser && <ChannelsPreviewBand />}
           <div className="flex items-end justify-between mb-8">
             <div>
               <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">SERIES HOME</div>
@@ -3564,7 +3570,8 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
       {/* MAIN FEED — Repertory catalog (anti-decay), not a death-by-timeline social feed */}
       {currentView === 'feed' && (
         <div className="max-w-6xl mx-auto px-8 py-12">
-          <div className="flex flex-wrap items-end justify-between gap-4 mb-4">
+          <LiveFeedPreview heading="Latest 5 Releases" kicker="Latest posted" embedded />
+          <div className="mt-12 flex flex-wrap items-end justify-between gap-4 mb-4">
             <div>
               <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">REPERTORY FEED</div>
               <div className="text-6xl font-display tracking-[-2.5px]">Now Screening</div>
@@ -3845,6 +3852,11 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
       )}
 
       {/* WORKSPACE — The real director's room */}
+      {currentView === 'workspace' && !currentUser && (
+        <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8">
+          <StudioPreviewBand />
+        </div>
+      )}
       {currentView === 'workspace' && selectedProject && (
         <div className="flex-1 flex flex-col">
           {/* Project Header */}

@@ -15,6 +15,7 @@ describe('parseFeedQuery', () => {
     assert.equal(q.limit, 24);
     assert.equal(q.offset, 0);
     assert.equal(q.mode, 'repertoire');
+    assert.equal(q.sort, '');
   });
 });
 
@@ -85,5 +86,8 @@ describe('publishedAtCursor / emptyFeedPayload', () => {
     assert.deepEqual(chrono.items, []);
     const repertoire = emptyFeedPayload('repertoire', 12);
     assert.equal(repertoire.offset, 12);
+    const latest = emptyFeedPayload('repertoire', 0, 'latest');
+    assert.deepEqual(latest.items, []);
+    assert.equal(latest.algorithm.mode, 'latest');
   });
 });

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { MessageCircle, Share2, Film, Users } from 'lucide-react';
+import { MessageCircle, Share2, Film, Users, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import StarRating from './StarRating';
 import SharePanel from './SharePanel';
@@ -253,8 +253,23 @@ export default function UserProfile({
           <div className="grid gap-3 sm:grid-cols-2">
             {(editing ? crew : profile.crew || []).map((member, idx) => (
               <div key={`${member.name}-${idx}`} className="director-card rounded-2xl p-4">
-                <div className="font-medium">{member.name}</div>
-                <div className="text-sm text-white/50">{member.role}{member.username ? ` · @${member.username}` : ''}</div>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="font-medium">{member.name}</div>
+                    <div className="text-sm text-white/50">{member.role}{member.username ? ` · @${member.username}` : ''}</div>
+                  </div>
+                  {editing && (
+                    <button
+                      type="button"
+                      className="btn-ghost inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-white/55 hover:text-white"
+                      aria-label={`Remove crew credit ${member.name}`}
+                      onClick={() => setCrew((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -292,9 +307,22 @@ export default function UserProfile({
                 <div key={partner.id} className="director-card rounded-2xl p-4">
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-medium">{partner.name}</div>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-widest ${partner.verification === 'verified' ? 'badge-verified' : 'badge-claimed'}`}>
-                      {partner.verification === 'verified' ? 'Verified' : 'Self-claimed'}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-widest ${partner.verification === 'verified' ? 'badge-verified' : 'badge-claimed'}`}>
+                        {partner.verification === 'verified' ? 'Verified' : 'Self-claimed'}
+                      </span>
+                      {editing && (
+                        <button
+                          type="button"
+                          className="btn-ghost inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-white/55 hover:text-white"
+                          aria-label={`Remove partner ${partner.name}`}
+                          onClick={() => setPartners((prev) => prev.filter((p) => p.id !== partner.id))}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="mt-1 text-xs uppercase tracking-widest text-white/40">{partner.kind}</div>
                   {sanitizeHttpsUrl(partner.url) && <a href={sanitizeHttpsUrl(partner.url)} className="mt-2 block text-sm text-[var(--gold)]" target="_blank" rel="noreferrer">{partner.url}</a>}

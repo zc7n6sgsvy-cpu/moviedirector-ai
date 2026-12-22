@@ -39,9 +39,10 @@ const FeedItemSchema: Schema = new Schema({
   previewClip: String,
   format: { type: String, enum: ['movie', 'show'] },
   projectType: String,
-});
+}, { timestamps: true });
 
 FeedItemSchema.index({ publishedAt: -1 });
+FeedItemSchema.index({ createdAt: -1 });
 FeedItemSchema.index({ projectId: 1 }, { unique: true });
 FeedItemSchema.index({ lastWatchedAt: -1 });
 FeedItemSchema.index({ watchCount: -1, ratingAvg: -1 });

@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { toast } from 'sonner';
 import { readSession } from '@/lib/session';
+import SponsorsPreviewBand from '@/components/SponsorsPreviewBand';
 
 type Spot = {
   id: string;
@@ -101,10 +102,8 @@ export default function CommercialsPage() {
 
   if (!token && !loading) {
     return (
-      <div className="mx-auto max-w-3xl px-6 py-20 text-center">
-        <div className="marquee-kicker mb-3">Sponsor Breaks</div>
-        <h1 className="font-display text-4xl">Sign in to place and credit sponsor spots</h1>
-        <Link href="/login" className="btn-gold mt-6 inline-flex rounded-full px-6 py-2">Sign in</Link>
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8">
+        <SponsorsPreviewBand />
       </div>
     );
   }
