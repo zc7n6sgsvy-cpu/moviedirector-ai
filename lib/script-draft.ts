@@ -6,6 +6,7 @@
 import { extractJsonValue } from '@/lib/discover-from-frame';
 import {
   ENDING_SHAPES,
+  getProBeats,
   getScriptPreset,
   isEndingShape,
   isHookPointId,
@@ -44,15 +45,39 @@ export type EpisodeDraft = {
   end?: string;
 };
 
+export type ProBeatDraft = {
+  key: string;
+  label: string;
+  text: string;
+  lockedByUser?: boolean;
+};
+
+export type CliffhangerChain = {
+  shape: EndingShape;
+  seed: string;
+  misread: string;
+  snap: string;
+  nextEpHook?: string;
+  locked?: boolean;
+};
+
 export type ScriptDraft = {
   logline: string;
   title?: string;
   scope: ScriptScope;
   presetId: ScriptPresetId;
   boxes: Record<BoxKey, ScriptBox>;
+  proBeatDrafts?: ProBeatDraft[];
+  cliffhangerChain?: CliffhangerChain;
   sceneBeats?: SceneBeatDraft[];
   episodes?: EpisodeDraft[];
   customNote?: string;
+};
+
+export type CliffhangerAudit = {
+  unearnedTwist: boolean;
+  orphanedSeed: boolean;
+  warnings: string[];
 };
 
 export type RefineMode = 'match' | 'custom';
@@ -77,6 +102,7 @@ export type ValidatedDraftInput = {
   projectId?: string;
   draft?: ScriptDraft;
   editedBoxes: BoxKey[];
+  editedBeatKeys: string[];
 };
 
 export type ValidateDraftResult =
@@ -88,8 +114,12 @@ export const SENTENCE_MAX = 400;
 export const CUSTOM_NOTE_MAX = 400;
 export const INSTRUCTION_MAX = 300;
 export const BOX_TEXT_MAX = 4000;
+export const BEAT_TEXT_MAX = 4000;
+export const BEAT_LABEL_MAX = 80;
+export const CHAIN_FIELD_MAX = 800;
 export const SEASON_EPISODE_CAP = 12;
 export const PROJECT_CONTEXT_MAX = 600;
+export const PRO_BEAT_CAP = 8;
 
 const BOX_LABELS: Record<BoxKey, string> = {
   beginning: 'BEGINNING',
@@ -119,6 +149,14 @@ function emptyBox(hookPoints: HookPointId[]): ScriptBox {
   return { text: '', hookPoints: [...hookPoints] };
 }
 
+export function emptyProBeatDrafts(presetId: ScriptPresetId): ProBeatDraft[] {
+  return getProBeats(presetId).map((beat) => ({
+    key: beat.key,
+    label: beat.label,
+    text: '',
+  }));
+}
+
 export function emptyDraft(ctx: ParseDraftContext): ScriptDraft {
   const preset = getScriptPreset(ctx.presetId);
   return {
@@ -131,6 +169,7 @@ export function emptyDraft(ctx: ParseDraftContext): ScriptDraft {
       middle: emptyBox(preset.hooks.middle),
       end: emptyBox(preset.hooks.end),
     },
+    proBeatDrafts: emptyProBeatDrafts(ctx.presetId),
   };
 }
 
@@ -167,6 +206,58 @@ function parseSceneBeats(raw: unknown): SceneBeatDraft[] | undefined {
       box,
     };
   });
+}
+
+function parseProBeatDrafts(
+  raw: unknown,
+  presetId: ScriptPresetId,
+  fallback?: ProBeatDraft[]
+): ProBeatDraft[] {
+  const defaults = fallback?.length ? fallback : emptyProBeatDrafts(presetId);
+  if (!Array.isArray(raw) || !raw.length) {
+    return defaults.map((beat) => ({ ...beat }));
+  }
+  const byKey = new Map(defaults.map((beat) => [beat.key, beat]));
+  const parsed: ProBeatDraft[] = [];
+  for (const item of raw.slice(0, PRO_BEAT_CAP)) {
+    const obj = asRecord(item);
+    if (!obj) continue;
+    const key = clip(obj.key || obj.id || '', 40);
+    if (!key) continue;
+    const prior = byKey.get(key);
+    parsed.push({
+      key,
+      label: clip(obj.label || prior?.label || key, BEAT_LABEL_MAX) || key,
+      text: clip(obj.text ?? obj.script ?? obj.body ?? prior?.text ?? '', BEAT_TEXT_MAX),
+      lockedByUser: Boolean(obj.lockedByUser ?? prior?.lockedByUser),
+    });
+    byKey.delete(key);
+  }
+  for (const leftover of byKey.values()) {
+    parsed.push({ ...leftover });
+  }
+  return parsed.length ? parsed : defaults.map((beat) => ({ ...beat }));
+}
+
+function parseCliffhangerChain(raw: unknown, fallback?: CliffhangerChain): CliffhangerChain | undefined {
+  const obj = asRecord(raw);
+  if (!obj && !fallback) return undefined;
+  const source = obj || {};
+  const shapeRaw = source.shape ?? fallback?.shape;
+  const shape: EndingShape = isEndingShape(shapeRaw) ? shapeRaw : fallback?.shape || 'revelation';
+  const seed = clip(source.seed ?? fallback?.seed ?? '', CHAIN_FIELD_MAX);
+  const misread = clip(source.misread ?? fallback?.misread ?? '', CHAIN_FIELD_MAX);
+  const snap = clip(source.snap ?? fallback?.snap ?? '', CHAIN_FIELD_MAX);
+  const nextEpHook = clip(source.nextEpHook ?? fallback?.nextEpHook ?? '', CHAIN_FIELD_MAX);
+  if (!seed && !misread && !snap && !nextEpHook && !fallback) return undefined;
+  return {
+    shape,
+    seed,
+    misread,
+    snap,
+    nextEpHook: nextEpHook || undefined,
+    locked: Boolean(source.locked ?? fallback?.locked),
+  };
 }
 
 function parseEpisodes(raw: unknown): EpisodeDraft[] | undefined {
@@ -237,6 +328,16 @@ export function parseScriptDraft(
     episodes = rotateSeasonEndingShapes(source, preset.endingShapes);
   }
 
+  const proBeatDrafts = parseProBeatDrafts(
+    parsed.proBeatDrafts ?? parsed.proBeats,
+    ctx.presetId,
+    fallback.proBeatDrafts
+  );
+  const cliffhangerChain = parseCliffhangerChain(
+    parsed.cliffhangerChain ?? parsed.cliffhanger,
+    fallback.cliffhangerChain
+  );
+
   return {
     logline: clip(parsed.logline || fallback.logline || ctx.sentence, SENTENCE_MAX),
     title: parsed.title ? clip(parsed.title, 120) : fallback.title,
@@ -244,6 +345,8 @@ export function parseScriptDraft(
     presetId: ctx.presetId,
     customNote: ctx.customNote ? clip(ctx.customNote, CUSTOM_NOTE_MAX) : fallback.customNote,
     boxes,
+    proBeatDrafts,
+    cliffhangerChain,
     sceneBeats,
     episodes: ctx.scope === 'season' ? episodes : undefined,
   };
@@ -292,6 +395,8 @@ export function normalizeClientDraft(raw: unknown, ctx: ParseDraftContext): Scri
     presetId: ctx.presetId,
     customNote: ctx.customNote ? clip(ctx.customNote, CUSTOM_NOTE_MAX) : undefined,
     boxes,
+    proBeatDrafts: parseProBeatDrafts(obj.proBeatDrafts ?? obj.proBeats, ctx.presetId),
+    cliffhangerChain: parseCliffhangerChain(obj.cliffhangerChain ?? obj.cliffhanger),
     sceneBeats: parseSceneBeats(obj.sceneBeats),
     episodes: ctx.scope === 'season' ? episodes : undefined,
   };
@@ -334,6 +439,13 @@ export function validateDraftInput(body: unknown): ValidateDraftResult {
     ? obj.editedBoxes.filter((key): key is BoxKey => key === 'beginning' || key === 'middle' || key === 'end')
     : [];
 
+  const editedBeatKeys = Array.isArray(obj.editedBeatKeys)
+    ? obj.editedBeatKeys
+        .filter((key): key is string => typeof key === 'string' && key.trim().length > 0)
+        .map((key) => key.trim().slice(0, 40))
+        .slice(0, PRO_BEAT_CAP)
+    : [];
+
   let draft: ScriptDraft | undefined;
   if (obj.draft != null) {
     const boxesRaw = asRecord(asRecord(obj.draft)?.boxes);
@@ -372,6 +484,7 @@ export function validateDraftInput(body: unknown): ValidateDraftResult {
       projectId,
       draft,
       editedBoxes,
+      editedBeatKeys,
     },
   };
 }
@@ -404,6 +517,50 @@ export function enforceMatchLocks(
   return { ...next, boxes };
 }
 
+export function lockedBeatKeys(draft: ScriptDraft, editedBeatKeys: string[] = []): string[] {
+  const keys = new Set(editedBeatKeys.filter(Boolean));
+  for (const beat of draft.proBeatDrafts || []) {
+    if (beat.lockedByUser) keys.add(beat.key);
+  }
+  return Array.from(keys);
+}
+
+export function enforceBeatLocks(
+  prev: ScriptDraft,
+  next: ScriptDraft,
+  editedBeatKeys: string[] = []
+): ScriptDraft {
+  const locked = new Set(lockedBeatKeys(prev, editedBeatKeys));
+  if (!locked.size) return next;
+  const prevByKey = new Map((prev.proBeatDrafts || []).map((beat) => [beat.key, beat]));
+  const nextBeats = [...(next.proBeatDrafts || [])];
+  const restored = nextBeats.map((beat) => {
+    if (!locked.has(beat.key)) return beat;
+    const prior = prevByKey.get(beat.key);
+    if (!prior) return { ...beat, lockedByUser: true };
+    return {
+      ...beat,
+      label: prior.label,
+      text: prior.text,
+      lockedByUser: true,
+    };
+  });
+  for (const key of locked) {
+    if (restored.some((beat) => beat.key === key)) continue;
+    const prior = prevByKey.get(key);
+    if (prior) restored.push({ ...prior, lockedByUser: true });
+  }
+  return { ...next, proBeatDrafts: restored };
+}
+
+export function enforceCliffhangerLock(prev: ScriptDraft, next: ScriptDraft): ScriptDraft {
+  if (!prev.cliffhangerChain?.locked) return next;
+  return {
+    ...next,
+    cliffhangerChain: { ...prev.cliffhangerChain, locked: true },
+  };
+}
+
 export function instructionAsksToRewriteLocks(instruction: string): boolean {
   return /\b(unlock|rewrite locked|overwrite locked|replace locked|ignore locks?)\b/i.test(instruction);
 }
@@ -421,16 +578,71 @@ export function diffBoxes(
   return diff;
 }
 
+function significantTokens(value: string): Set<string> {
+  return new Set(
+    value
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((token) => token.length > 3)
+  );
+}
+
+function tokensOverlap(a: string, b: string): boolean {
+  const left = significantTokens(a);
+  if (!left.size) return false;
+  const right = significantTokens(b);
+  for (const token of left) {
+    if (right.has(token)) return true;
+  }
+  return false;
+}
+
+function openingText(draft: ScriptDraft): string {
+  const firstBeat = draft.proBeatDrafts?.find((beat) => beat.text.trim())?.text || '';
+  return `${draft.boxes.beginning?.text || ''} ${firstBeat}`.trim();
+}
+
+export function auditCliffhangerChain(draft: ScriptDraft): CliffhangerAudit {
+  const chain = draft.cliffhangerChain;
+  const warnings: string[] = [];
+  if (!chain) {
+    return { unearnedTwist: false, orphanedSeed: false, warnings };
+  }
+  const seed = chain.seed.trim();
+  const misread = chain.misread.trim();
+  const snap = chain.snap.trim();
+  const opening = openingText(draft);
+  const orphanedSeed = Boolean(seed) && !snap;
+  const seedVisible = Boolean(seed) && (tokensOverlap(seed, opening) || opening.toLowerCase().includes(seed.toLowerCase().slice(0, 24)));
+  const unearnedTwist = Boolean(snap) && (!seed || (!tokensOverlap(seed, snap) && !seedVisible));
+
+  if (orphanedSeed) warnings.push('Seed is planted with no Snap to pay it off.');
+  if (unearnedTwist) warnings.push('Snap arrives without a planted Seed in the opening.');
+  if (seed && snap && !misread) warnings.push('Misread is missing between Seed and Snap.');
+  if (seed && opening && !seedVisible) warnings.push('Seed is not visible in the opening.');
+
+  return { unearnedTwist, orphanedSeed, warnings };
+}
+
 export function draftToTeleplay(draft: ScriptDraft): string {
   const parts: string[] = [];
   if (draft.title) parts.push(draft.title.toUpperCase());
   if (draft.logline) parts.push(draft.logline);
   parts.push('');
 
-  for (const key of BOX_KEYS) {
-    parts.push(BOX_LABELS[key]);
-    parts.push(draft.boxes[key]?.text?.trim() || '');
-    parts.push('');
+  const filledBeats = (draft.proBeatDrafts || []).filter((beat) => beat.text.trim());
+  if (filledBeats.length) {
+    for (const beat of filledBeats) {
+      parts.push((beat.label || beat.key).toUpperCase());
+      parts.push(beat.text.trim());
+      parts.push('');
+    }
+  } else {
+    for (const key of BOX_KEYS) {
+      parts.push(BOX_LABELS[key]);
+      parts.push(draft.boxes[key]?.text?.trim() || '');
+      parts.push('');
+    }
   }
 
   if (draft.sceneBeats?.length) {

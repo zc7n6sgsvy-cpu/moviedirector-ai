@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   Play, Pause, Plus, Trash2, Edit3, Film, Wand2, 
   ArrowLeft, Copy, Download, Users, Zap, Globe, Share2 
@@ -44,6 +44,10 @@ import { seedHierarchyFromShots, shotsForEpisode, addShotToScene, ensureProjectH
 import { aspectFrameClass, projectAspectRatio, type AspectRatio } from '@/lib/aspect-ratio';
 import { expandFourShotCoverage } from '@/lib/coverage';
 import type { StudioTab } from '@/lib/studio-flow';
+import { STUDIO_TAB_LABELS } from '@/lib/studio-flow';
+import { buildProjectIndex } from '@/lib/studio-pulse';
+import StudioPulseNode from '@/components/StudioPulseNode';
+import FirstADBar, { type FirstADMode } from '@/components/FirstADBar';
 import { writeSession } from '@/lib/session';
 import { hasPaidGenerationAccess } from '@/lib/trial-tokens';
 import { engineSpec } from '@/lib/video/engines';
@@ -252,6 +256,8 @@ export default function MovieDirector() {
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
   const [trialStillsRemaining, setTrialStillsRemaining] = useState<number>(0);
   const [feedDegraded, setFeedDegraded] = useState(false);
+  const [firstAdOpen, setFirstAdOpen] = useState(false);
+  const [firstAdMode, setFirstAdMode] = useState<FirstADMode>('focused');
 
   // Channels modal / state
   const [showChannelModal, setShowChannelModal] = useState(false);
@@ -713,7 +719,7 @@ export default function MovieDirector() {
 
   // Load conversations when user signs in or views messages
   useEffect(() => {
-    if (currentUser && token && currentView === 'messages') {
+    if (currentUser && token) {
       loadConversations(token).then(setConversations);
     }
   }, [currentUser, token, currentView]);
@@ -2950,6 +2956,42 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
     ? Math.round((selectedProject.shots.filter(s => s.imageUrl).length / Math.max(1, selectedProject.shots.length)) * 100)
     : 0;
 
+  const liveProjectIds = useMemo(
+    () =>
+      (feed || [])
+        .map((item: { projectId?: string; project?: { id?: string } | null }) => item.projectId || item.project?.id || '')
+        .filter(Boolean),
+    [feed]
+  );
+  const pulseIndex = useMemo(
+    () => buildProjectIndex(projects, { liveProjectIds }),
+    [projects, liveProjectIds]
+  );
+  const unreadInbox = useMemo(
+    () => conversations.reduce((sum: number, row: { unread?: number }) => sum + (row.unread || 0), 0),
+    [conversations]
+  );
+  const activeRenders = (activeGenJob ? 1 : 0) + (showMovieRender ? 1 : 0);
+  const selectedShot = selectedProject?.shots[currentShotIndex];
+  const firstAdContext = {
+    projectTitle: selectedProject?.title,
+    projectType: selectedProject?.type,
+    viewLabel: currentView,
+    stationLabel: currentView === 'workspace' ? STUDIO_TAB_LABELS[activeTab] : undefined,
+    shotLabel: selectedShot ? `Shot ${selectedShot.number}` : undefined,
+    draftSummary: (selectedProject?.logline || selectedProject?.concept || '').slice(0, 140) || undefined,
+  };
+
+  function jumpToProject(projectId: string) {
+    const project = projects.find((row) => row.id === projectId);
+    if (!project) {
+      setCurrentView('dashboard');
+      setSelectedProjectId(null);
+      return;
+    }
+    openProject(project);
+  }
+
   // Render
   return (
     <div className="min-h-screen flex flex-col bg-[#050505] text-white film-grain">
@@ -2957,6 +2999,17 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
           <div className="text-xs uppercase tracking-[0.22em] text-white/45">Director console</div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
+            <StudioPulseNode
+              signedIn={Boolean(currentUser)}
+              index={pulseIndex}
+              activeRenders={activeRenders}
+              unreadInbox={unreadInbox}
+              onJump={(projectId) => jumpToProject(projectId)}
+              onOpenAllProjects={() => {
+                setFirstAdMode('all');
+                setFirstAdOpen(true);
+              }}
+            />
             <button onClick={() => { setCurrentView('dashboard'); setSelectedProjectId(null); }} className="btn-ghost rounded-full px-3 py-1">Projects</button>
             <button onClick={() => setCurrentView('ideas')} className="btn-ghost rounded-full px-3 py-1">Idea Lab</button>
             <button onClick={() => setCurrentView('social')} className="btn-ghost rounded-full px-3 py-1">Social</button>
@@ -5358,6 +5411,41 @@ curl -X POST /api/generate/batch \\
         onNext={goTourNext}
         onPrev={goTourPrev}
         onGoTo={(i) => setTourStep(i)}
+      />
+
+      <FirstADBar
+        signedIn={Boolean(currentUser)}
+        open={firstAdOpen}
+        mode={firstAdMode}
+        context={firstAdContext}
+        index={pulseIndex}
+        onOpenChange={setFirstAdOpen}
+        onModeChange={setFirstAdMode}
+        onBuildFromSentence={() => {
+          setCurrentView('ideas');
+          setFirstAdOpen(false);
+        }}
+        onTightenCliffhanger={() => {
+          setCurrentView(selectedProject ? 'workspace' : 'ideas');
+          if (selectedProject) setActiveTab('treatment');
+          setFirstAdOpen(false);
+        }}
+        onResumeNextShot={() => {
+          if (!selectedProject) {
+            setCurrentView('dashboard');
+            setFirstAdOpen(false);
+            return;
+          }
+          const nextIdx = selectedProject.shots.findIndex((shot) => !shot.videoUrl);
+          setCurrentShotIndex(nextIdx >= 0 ? nextIdx : 0);
+          setCurrentView('workspace');
+          setActiveTab('storyboard');
+          setFirstAdOpen(false);
+        }}
+        onJumpProject={(projectId) => {
+          jumpToProject(projectId);
+          setFirstAdOpen(false);
+        }}
       />
     </div>
   );

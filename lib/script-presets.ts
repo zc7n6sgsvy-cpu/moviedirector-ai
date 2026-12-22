@@ -47,6 +47,13 @@ export type HookPointId =
   | 'soft-cta'
   | 'hard-stop-button';
 
+export type ProBeat = {
+  key: string;
+  label: string;
+  timing?: string;
+  role: string;
+};
+
 export type ScriptPreset = {
   id: ScriptPresetId;
   label: string;
@@ -56,6 +63,7 @@ export type ScriptPreset = {
   hooks: { beginning: HookPointId[]; middle: HookPointId[]; end: HookPointId[] };
   endingShapes: EndingShape[];
   beatMap: Record<ScriptScope, string[]>;
+  proBeats: ProBeat[];
 };
 
 export const HOOK_POINT_IDS: HookPointId[] = [
@@ -159,6 +167,14 @@ export const SCRIPT_PRESETS: ScriptPreset[] = [
         'Never repeat the previous ending shape.',
       ],
     },
+    proBeats: [
+      { key: 'hook-0-5s', label: '0–5s Hook', timing: '0–5s', role: 'Sound-off conflict first image. No establishing walk.' },
+      { key: 'escalation', label: 'Escalation', role: 'Raise the cost of staying still.' },
+      { key: 'turn-60', label: '~60% Turn', timing: '~60%', role: 'Character choice that recasts the open.' },
+      { key: 'fallout', label: 'Fallout', role: 'Show the immediate cost of that choice.' },
+      { key: 'cliffhanger', label: 'Cliffhanger', timing: 'last 5s', role: 'World-action cliff. Cut before the reaction.' },
+      { key: 'next-ep-open', label: 'Next-Ep Open', role: 'Optional pair note: the next episode opens on the unpaid reaction.' },
+    ],
   },
   {
     id: 'in-media-res-thriller',
@@ -189,6 +205,13 @@ export const SCRIPT_PRESETS: ScriptPreset[] = [
         'Rotate revelation / reversal / deadline / intrusion.',
       ],
     },
+    proBeats: [
+      { key: 'mid-danger-open', label: 'Mid-Danger Open', role: 'Start inside the threat with a withheld fact.' },
+      { key: 'false-safety', label: 'False Safety', role: 'A brief calm that the viewer should not trust.' },
+      { key: 'trust-erosion', label: 'Trust Erosion', role: 'Allies, evidence, or memory start to slip.' },
+      { key: 'mini-reversal', label: 'Mini-Reversal', role: 'A smaller turn that raises the price of being wrong.' },
+      { key: 'fair-play-reveal', label: 'Fair-Play Reveal', role: 'Reframe evidence the viewer already saw.' },
+    ],
   },
   {
     id: 'prestige-pilot-arc',
@@ -219,6 +242,13 @@ export const SCRIPT_PRESETS: ScriptPreset[] = [
         'Rotate ending shapes; no consecutive repeats.',
       ],
     },
+    proBeats: [
+      { key: 'inciting-image', label: 'Inciting Image', role: 'Stakes-first theme image the season can return to.' },
+      { key: 'act-1-turn', label: 'Act 1 Turn', role: 'The irreversible step out of the ordinary world.' },
+      { key: 'midpoint-reversal', label: 'Midpoint Reversal', role: 'The plan flips; cost becomes personal.' },
+      { key: 'all-is-lost', label: 'All-Is-Lost', role: 'The lowest point before the season question lands.' },
+      { key: 'season-question', label: 'Season Question', role: 'Leave the larger question live and specific.' },
+    ],
   },
   {
     id: 'sitcom-comedy-engine',
@@ -249,6 +279,13 @@ export const SCRIPT_PRESETS: ScriptPreset[] = [
         'Rotate tag / button / reversal / payoff endings.',
       ],
     },
+    proBeats: [
+      { key: 'cold-open-gag', label: 'Cold Open Gag', role: 'State the comic premise in one playable gag.' },
+      { key: 'a-plot-launch', label: 'A-Plot Launch', role: 'The main want collides with the premise.' },
+      { key: 'b-plot-cross-cut', label: 'B-Plot Cross-Cut', role: 'A parallel comic track that will collide later.' },
+      { key: 'midpoint-crunch', label: 'Midpoint Crunch', role: 'Both plots tighten; the lie gets harder to hold.' },
+      { key: 'convergence-tag', label: 'Convergence & Tag', role: 'Plots collide, then a tag or button lands the joke.' },
+    ],
   },
   {
     id: 'short-form-story',
@@ -279,6 +316,13 @@ export const SCRIPT_PRESETS: ScriptPreset[] = [
         'Rotate payoff / revelation / button / cta.',
       ],
     },
+    proBeats: [
+      { key: 'interrupt-0-3s', label: '0–3s Interrupt', timing: '0–3s', role: 'Pattern interrupt or curiosity gap in the first seconds.' },
+      { key: 'promise-confirm', label: 'Promise Confirm', role: 'Name the promise the viewer just accepted.' },
+      { key: 'open-loop', label: 'Open Loop', role: 'Hold a question the payoff must close.' },
+      { key: 're-hook-turn', label: 'Re-Hook Turn', role: 'A mid-piece turn that reopens attention.' },
+      { key: 'payoff-tease', label: 'Payoff & Tease', role: 'Close the loop; optional next-watch tease.' },
+    ],
   },
   {
     id: 'brand-commercial',
@@ -309,6 +353,13 @@ export const SCRIPT_PRESETS: ScriptPreset[] = [
         'Rotate cta / payoff / button endings.',
       ],
     },
+    proBeats: [
+      { key: 'hook-0-2s', label: 'Hook (0–2s)', timing: '0–2s', role: 'Pattern interrupt and pre-qualify the viewer.' },
+      { key: 'problem-2-7s', label: 'Problem (2–7s)', timing: '2–7s', role: 'Name the problem in the viewer’s words.' },
+      { key: 'demo-proof-7-22s', label: 'Demo / Proof (7–22s)', timing: '7–22s', role: 'Show proof on camera. Skip unsupported claims.' },
+      { key: 'payoff-22-27s', label: 'Payoff (22–27s)', timing: '22–27s', role: 'A specific, visible result.' },
+      { key: 'soft-cta-27-30s', label: 'Soft CTA (27–30s)', timing: '27–30s', role: 'Invite the next step without a hard sell.' },
+    ],
   },
   {
     id: 'launch-trailer',
@@ -339,6 +390,14 @@ export const SCRIPT_PRESETS: ScriptPreset[] = [
         'Rotate button / revelation / payoff before the title.',
       ],
     },
+    proBeats: [
+      { key: 'cold-image', label: 'Cold Image', role: 'Arresting first image plus a promise line.' },
+      { key: 'world', label: 'World', role: 'Show the world in a few readable shots.' },
+      { key: 'conflict', label: 'Conflict', role: 'The inciting clash, still unexplained.' },
+      { key: 'montage', label: 'Montage', role: 'Accelerating conflict. Do not explain the plot.' },
+      { key: 'hard-stop', label: 'Hard Stop', role: 'Cut to silence before the button.' },
+      { key: 'button', label: 'Button', role: 'Joke, scare, or reveal, then the title card.' },
+    ],
   },
   {
     id: 'emotional-drama',
@@ -369,6 +428,13 @@ export const SCRIPT_PRESETS: ScriptPreset[] = [
         'Rotate payoff / revelation / reversal / deadline.',
       ],
     },
+    proBeats: [
+      { key: 'quiet-stakes', label: 'Quiet Stakes', role: 'A quiet contradiction the viewer can feel.' },
+      { key: 'near-miss', label: 'Near-Miss', role: 'Almost-connection or almost-truth, then withdrawal.' },
+      { key: 'rising-cost', label: 'Rising Cost', role: 'The emotional price climbs without melodrama.' },
+      { key: 'breaking-point', label: 'Breaking Point', role: 'The held feeling can no longer stay private.' },
+      { key: 'suspended-truth', label: 'Suspended Truth', role: 'Land the truth or hold the decision in the air.' },
+    ],
   },
   {
     id: 'custom',
@@ -399,6 +465,11 @@ export const SCRIPT_PRESETS: ScriptPreset[] = [
         'Rotate ending shapes; no consecutive repeats.',
       ],
     },
+    proBeats: [
+      { key: 'opening', label: 'Opening', role: 'Follow the director note for the opening image.' },
+      { key: 'middle', label: 'Middle', role: 'Build a clear middle turn from that note.' },
+      { key: 'ending', label: 'Ending', role: 'Land the ending the note names. Labels may be renamed.' },
+    ],
   },
 ];
 
@@ -482,4 +553,8 @@ export function matchPreset(
 export function firedHookPoints(presetId: ScriptPresetId): HookPointId[] {
   const preset = getScriptPreset(presetId);
   return [...preset.hooks.beginning, ...preset.hooks.middle, ...preset.hooks.end];
+}
+
+export function getProBeats(presetId: ScriptPresetId): ProBeat[] {
+  return getScriptPreset(presetId).proBeats.map((beat) => ({ ...beat }));
 }

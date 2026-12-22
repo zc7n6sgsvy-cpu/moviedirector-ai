@@ -9,9 +9,11 @@ import {
   type ScriptPresetId,
 } from '../lib/script-presets';
 import {
+  auditCliffhangerChain,
   diffBoxes,
   draftToTeleplay,
   emptyDraft,
+  enforceBeatLocks,
   enforceMatchLocks,
   parseScriptDraft,
   rotateSeasonEndingShapes,
@@ -79,6 +81,29 @@ describe('script presets v1', () => {
         assert.ok(preset.beatMap[scope]?.length > 0, `${preset.id} ${scope}`);
       }
     }
+  });
+
+  it('3b. every preset has non-empty proBeats with key, label, and role', () => {
+    for (const preset of SCRIPT_PRESETS) {
+      assert.ok(preset.proBeats.length > 0, preset.id);
+      for (const beat of preset.proBeats) {
+        assert.ok(beat.key, preset.id);
+        assert.ok(beat.label, preset.id);
+        assert.ok(beat.role, preset.id);
+      }
+    }
+    const micro = SCRIPT_PRESETS.find((preset) => preset.id === 'micro-drama-cliffhanger');
+    assert.deepEqual(
+      micro?.proBeats.map((beat) => beat.label),
+      ['0–5s Hook', 'Escalation', '~60% Turn', 'Fallout', 'Cliffhanger', 'Next-Ep Open']
+    );
+    const trailer = SCRIPT_PRESETS.find((preset) => preset.id === 'launch-trailer');
+    assert.equal(trailer?.proBeats.length, 6);
+    const custom = SCRIPT_PRESETS.find((preset) => preset.id === 'custom');
+    assert.deepEqual(
+      custom?.proBeats.map((beat) => beat.label),
+      ['Opening', 'Middle', 'Ending']
+    );
   });
 
   it('4. parseScriptDraft handles fenced JSON, missing boxes, and over-long truncation', () => {
@@ -211,6 +236,72 @@ describe('script presets v1', () => {
     assert.equal(refine.ok, false);
   });
 
+  it('11. enforceBeatLocks preserves locked individual Pro Beats verbatim', () => {
+    const prev = sampleDraft({
+      proBeatDrafts: [
+        { key: 'mid-danger-open', label: 'Mid-Danger Open', text: 'USER LOCKED BEAT', lockedByUser: true },
+        { key: 'false-safety', label: 'False Safety', text: 'Keep walking.' },
+      ],
+    });
+    const next = sampleDraft({
+      proBeatDrafts: [
+        { key: 'mid-danger-open', label: 'Mid-Danger Open', text: 'MODEL REWROTE THE BEAT' },
+        { key: 'false-safety', label: 'False Safety', text: 'MODEL NEW SAFETY' },
+      ],
+    });
+    const locked = enforceBeatLocks(prev, next, ['mid-danger-open']);
+    assert.equal(locked.proBeatDrafts?.[0].text, 'USER LOCKED BEAT');
+    assert.equal(locked.proBeatDrafts?.[0].lockedByUser, true);
+    assert.equal(locked.proBeatDrafts?.[1].text, 'MODEL NEW SAFETY');
+  });
+
+  it('12. auditCliffhangerChain flags unearned twists and orphaned seeds', () => {
+    const orphaned = sampleDraft({
+      cliffhangerChain: {
+        shape: 'revelation',
+        seed: 'A red badge under the pillow.',
+        misread: 'The nurse thinks it is a spare key.',
+        snap: '',
+      },
+    });
+    const orphanAudit = auditCliffhangerChain(orphaned);
+    assert.equal(orphanAudit.orphanedSeed, true);
+    assert.equal(orphanAudit.unearnedTwist, false);
+    assert.ok(orphanAudit.warnings.length > 0);
+
+    const unearned = sampleDraft({
+      boxes: {
+        beginning: { text: 'Open on the locked ward door.', hookPoints: ['in-media-res'] },
+        middle: { text: 'The nurse tests the badge reader.', hookPoints: ['mini-reversal'] },
+        end: { text: 'The patient says her childhood nickname.', hookPoints: ['cut-before-reaction'] },
+      },
+      cliffhangerChain: {
+        shape: 'reversal',
+        seed: '',
+        misread: '',
+        snap: 'The helicopter is the killer.',
+      },
+    });
+    const twistAudit = auditCliffhangerChain(unearned);
+    assert.equal(twistAudit.unearnedTwist, true);
+    assert.equal(twistAudit.orphanedSeed, false);
+    assert.ok(twistAudit.warnings.some((warning) => /seed/i.test(warning)));
+  });
+
+  it('13. draftToTeleplay emits Pro Beat headers when those cards have content', () => {
+    const draft = sampleDraft({
+      title: 'Night Ward',
+      proBeatDrafts: [
+        { key: 'mid-danger-open', label: 'Mid-Danger Open', text: 'Door light cuts across the badge.' },
+        { key: 'fair-play-reveal', label: 'Fair-Play Reveal', text: 'The nickname was on the chart.' },
+      ],
+    });
+    const teleplay = draftToTeleplay(draft);
+    assert.match(teleplay, /^MID-DANGER OPEN$/m);
+    assert.match(teleplay, /^FAIR-PLAY REVEAL$/m);
+    assert.doesNotMatch(teleplay, /^BEGINNING$/m);
+  });
+
   it('10. route imports nothing from billing and guarded files stay clean', () => {
     const route = readFileSync(join(ROOT, 'app/api/generate/script/route.ts'), 'utf8');
     assert.equal(route.includes('@/lib/billing'), false);
@@ -219,8 +310,11 @@ describe('script presets v1', () => {
     const guarded = [
       'lib/script-presets.ts',
       'lib/script-draft.ts',
+      'lib/studio-pulse.ts',
       'app/api/generate/script/route.ts',
       'components/ScriptBuilderPanel.tsx',
+      'components/StudioPulseNode.tsx',
+      'components/FirstADBar.tsx',
       'components/IdeaLabShowcase.tsx',
       'components/ConceptLaboratory.tsx',
       'app/page.tsx',

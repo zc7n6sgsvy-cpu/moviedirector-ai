@@ -15,7 +15,9 @@ import {
 } from '@/lib/script-presets';
 import {
   BOX_KEYS,
+  auditCliffhangerChain,
   draftToTeleplay,
+  emptyProBeatDrafts,
   type BoxKey,
   type RefineMode,
   type ScriptDraft,
@@ -81,6 +83,8 @@ export default function ScriptBuilderPanel({
   const [refineText, setRefineText] = useState('');
   const [refineMode, setRefineMode] = useState<RefineMode>('match');
   const [beatsOpen, setBeatsOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'boxes' | 'pro'>('boxes');
+  const [chainOpen, setChainOpen] = useState(true);
 
   const autoId = useMemo(
     () => matchPreset(sentence, scope, project?.type),
@@ -137,11 +141,20 @@ export default function ScriptBuilderPanel({
             action === 'refine' && draft
               ? BOX_KEYS.filter((key) => draft.boxes[key].lockedByUser)
               : undefined,
+          editedBeatKeys:
+            action === 'refine' && draft
+              ? (draft.proBeatDrafts || []).filter((beat) => beat.lockedByUser).map((beat) => beat.key)
+              : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error((data as { error?: string }).error || 'Script writing failed');
       const next = (data as { draft: ScriptDraft }).draft;
+      if (!next.proBeatDrafts?.length) {
+        next.proBeatDrafts = emptyProBeatDrafts(
+          (data as { presetMatched?: ScriptPresetId }).presetMatched || activePresetId
+        );
+      }
       setDraft(next);
       setBaseline(next);
       setPresetMatched((data as { presetMatched: ScriptPresetId }).presetMatched);
@@ -190,6 +203,82 @@ export default function ScriptBuilderPanel({
           ...prev.boxes,
           [key]: { ...baseline.boxes[key], lockedByUser: false },
         },
+      };
+    });
+  }
+
+  function ensureBeats(prev: ScriptDraft): ScriptDraft {
+    if (prev.proBeatDrafts?.length) return prev;
+    return { ...prev, proBeatDrafts: emptyProBeatDrafts(prev.presetId) };
+  }
+
+  function editBeat(key: string, text: string) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const ready = ensureBeats(prev);
+      return {
+        ...ready,
+        proBeatDrafts: (ready.proBeatDrafts || []).map((beat) =>
+          beat.key === key ? { ...beat, text, lockedByUser: true } : beat
+        ),
+      };
+    });
+  }
+
+  function renameBeat(key: string, label: string) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const ready = ensureBeats(prev);
+      return {
+        ...ready,
+        proBeatDrafts: (ready.proBeatDrafts || []).map((beat) =>
+          beat.key === key ? { ...beat, label } : beat
+        ),
+      };
+    });
+  }
+
+  function toggleBeatLock(key: string) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const ready = ensureBeats(prev);
+      return {
+        ...ready,
+        proBeatDrafts: (ready.proBeatDrafts || []).map((beat) =>
+          beat.key === key ? { ...beat, lockedByUser: !beat.lockedByUser } : beat
+        ),
+      };
+    });
+  }
+
+  function editChainField(field: 'seed' | 'misread' | 'snap' | 'nextEpHook', value: string) {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const current = prev.cliffhangerChain || {
+        shape: activePreset.endingShapes[0] || 'revelation',
+        seed: '',
+        misread: '',
+        snap: '',
+      };
+      return {
+        ...prev,
+        cliffhangerChain: { ...current, [field]: value },
+      };
+    });
+  }
+
+  function toggleChainLock() {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      const current = prev.cliffhangerChain || {
+        shape: activePreset.endingShapes[0] || 'revelation',
+        seed: '',
+        misread: '',
+        snap: '',
+      };
+      return {
+        ...prev,
+        cliffhangerChain: { ...current, locked: !current.locked },
       };
     });
   }
@@ -328,7 +417,28 @@ export default function ScriptBuilderPanel({
 
       {draft && (
         <>
-          <div className="mt-6 grid gap-3 lg:grid-cols-3">
+          <div className="mt-6 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setViewMode('boxes')}
+              className={`rounded-full px-3 py-1.5 text-xs ${viewMode === 'boxes' ? 'btn-gold text-black' : 'btn-outline'}`}
+            >
+              3-Box
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setViewMode('pro');
+                setDraft((prev) => (prev ? ensureBeats(prev) : prev));
+              }}
+              className={`rounded-full px-3 py-1.5 text-xs ${viewMode === 'pro' ? 'btn-gold text-black' : 'btn-outline'}`}
+            >
+              Pro Beats
+            </button>
+          </div>
+
+          {viewMode === 'boxes' && (
+          <div className="mt-4 grid gap-3 lg:grid-cols-3">
             {BOX_KEYS.map((key) => {
               const box = draft.boxes[key];
               return (
@@ -373,6 +483,132 @@ export default function ScriptBuilderPanel({
               );
             })}
           </div>
+          )}
+
+          {viewMode === 'pro' && (
+            <div className="mt-4 grid gap-3 md:grid-cols-2">
+              {(draft.proBeatDrafts?.length ? draft.proBeatDrafts : emptyProBeatDrafts(draft.presetId)).map((beat) => {
+                const meta = activePreset.proBeats.find((item) => item.key === beat.key);
+                return (
+                  <div key={beat.key} className="rounded-2xl border border-white/10 bg-black/40 p-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        {activePresetId === 'custom' ? (
+                          <input
+                            className="w-full rounded-lg border border-white/10 bg-black px-2 py-1 text-sm text-white outline-none focus:border-[var(--gold)]/50"
+                            value={beat.label}
+                            maxLength={80}
+                            onChange={(e) => renameBeat(beat.key, e.target.value)}
+                          />
+                        ) : (
+                          <div className="text-sm text-white/90">{beat.label}</div>
+                        )}
+                        <div className="text-[11px] text-white/40">
+                          {meta?.timing ? `${meta.timing} · ` : ''}
+                          {meta?.role || 'Director beat'}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className={`rounded-full border px-2 py-0.5 text-[10px] uppercase tracking-wide ${
+                          beat.lockedByUser
+                            ? 'border-[var(--gold)]/50 text-[var(--gold)]'
+                            : 'border-white/15 text-white/55'
+                        }`}
+                        onClick={() => toggleBeatLock(beat.key)}
+                        aria-pressed={Boolean(beat.lockedByUser)}
+                      >
+                        {beat.lockedByUser ? 'Pinned' : 'Pin'}
+                      </button>
+                    </div>
+                    <textarea
+                      className="mt-3 min-h-[120px] w-full rounded-xl border border-white/10 bg-black px-3 py-2 text-sm leading-relaxed text-white outline-none focus:border-[var(--gold)]/50"
+                      value={beat.text}
+                      maxLength={4000}
+                      onChange={(e) => editBeat(beat.key, e.target.value)}
+                    />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {(() => {
+            const audit = auditCliffhangerChain(draft);
+            const chain = draft.cliffhangerChain;
+            const warn = audit.unearnedTwist || audit.orphanedSeed;
+            return (
+              <div className="mt-4 rounded-2xl border border-white/10">
+                <button
+                  type="button"
+                  className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left text-sm text-white/80"
+                  onClick={() => setChainOpen((open) => !open)}
+                >
+                  <span className="flex flex-wrap items-center gap-2">
+                    Cliffhanger Thread
+                    {chain?.shape && (
+                      <span className="rounded-full border border-[var(--gold)]/30 px-2 py-0.5 text-[10px] uppercase tracking-wide text-[var(--gold)]">
+                        {chain.shape}
+                      </span>
+                    )}
+                    {warn && (
+                      <span className="rounded-full border border-amber-400/40 px-2 py-0.5 text-[10px] uppercase tracking-wide text-amber-200">
+                        {audit.unearnedTwist ? 'Unearned' : 'Orphaned seed'}
+                      </span>
+                    )}
+                  </span>
+                  <span className="text-xs text-white/40">{chainOpen ? 'Hide' : 'Show'}</span>
+                </button>
+                {chainOpen && (
+                  <div className="space-y-2 border-t border-white/10 px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] uppercase tracking-wide text-white/45">
+                      <span>Seed → Misread → Snap</span>
+                      <button
+                        type="button"
+                        className={`rounded-full border px-2 py-0.5 text-[10px] ${
+                          chain?.locked ? 'border-[var(--gold)]/50 text-[var(--gold)]' : 'border-white/15 text-white/55'
+                        }`}
+                        onClick={toggleChainLock}
+                      >
+                        {chain?.locked ? 'Pinned' : 'Pin'}
+                      </button>
+                    </div>
+                    <div className="grid gap-2 md:grid-cols-3">
+                      {(['seed', 'misread', 'snap'] as const).map((field) => (
+                        <label key={field} className="block">
+                          <div className="mb-1 text-[10px] uppercase tracking-wide text-white/40">{field}</div>
+                          <textarea
+                            className="min-h-[72px] w-full rounded-xl border border-white/10 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[var(--gold)]/50"
+                            value={chain?.[field] || ''}
+                            maxLength={800}
+                            onChange={(e) => editChainField(field, e.target.value)}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                    {(scope === 'episode' || scope === 'season') && (
+                      <label className="block">
+                        <div className="mb-1 text-[10px] uppercase tracking-wide text-white/40">Next-ep hook</div>
+                        <input
+                          className="w-full rounded-xl border border-white/10 bg-black px-3 py-2 text-xs text-white outline-none focus:border-[var(--gold)]/50"
+                          value={chain?.nextEpHook || ''}
+                          maxLength={800}
+                          onChange={(e) => editChainField('nextEpHook', e.target.value)}
+                        />
+                      </label>
+                    )}
+                    {audit.warnings.length > 0 && (
+                      <ul className="space-y-1 text-xs text-amber-200/80">
+                        {audit.warnings.map((warning) => (
+                          <li key={warning}>{warning}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {(scope === 'episode' || scope === 'scene') && (draft.sceneBeats?.length || 0) > 0 && (
             <div className="mt-4 rounded-2xl border border-white/10">

@@ -16,8 +16,11 @@ import {
   BOX_KEYS,
   compactProjectContext,
   diffBoxes,
+  enforceBeatLocks,
+  enforceCliffhangerLock,
   enforceMatchLocks,
   instructionAsksToRewriteLocks,
+  lockedBeatKeys,
   lockedBoxKeys,
   normalizeClientDraft,
   parseScriptDraft,
@@ -37,10 +40,12 @@ const JSON_CONTRACT = `Return ONLY JSON with this shape:
     "middle": { "text": string, "hookPoints": string[] },
     "end": { "text": string, "hookPoints": string[] }
   },
+  "proBeatDrafts": [{ "key": string, "label": string, "text": string }],
+  "cliffhangerChain": { "shape": string, "seed": string, "misread": string, "snap": string, "nextEpHook": string },
   "sceneBeats": [{ "number": number, "title": string, "summary": string, "box": "beginning"|"middle"|"end" }],
   "episodes": [{ "number": number, "title": string, "logline": string, "movement": string, "endingShape": string, "beginning": string, "middle": string, "end": string }]
 }
-Use hookPoints from the provided list only. Keep each box under 4000 characters.`;
+Use hookPoints from the provided list only. Keep each box and pro beat under 4000 characters. Keep 3-box beginning/middle/end filled even when proBeatDrafts are present.`;
 
 function hookDefinitions(ids: HookPointId[]): string {
   return ids.map((id) => `- ${id}: ${HOOK_POINT_LABELS[id]}`).join('\n');
@@ -50,6 +55,9 @@ function buildSystemPrompt(presetId: ScriptPresetId, scope: ScriptDraft['scope']
   const preset = getScriptPreset(presetId);
   const beats = preset.beatMap[scope].map((line, idx) => `${idx + 1}. ${line}`).join('\n');
   const fired = [...preset.hooks.beginning, ...preset.hooks.middle, ...preset.hooks.end];
+  const proBeats = preset.proBeats
+    .map((beat) => `- ${beat.key}: ${beat.label}${beat.timing ? ` (${beat.timing})` : ''} — ${beat.role}`)
+    .join('\n');
   return [
     'You are the showrunner for MovieDirector.ai, The Studio For Movie Directors.',
     'Write a director-ready teleplay draft: playable action, spoken lines, and a clear turn.',
@@ -57,16 +65,49 @@ function buildSystemPrompt(presetId: ScriptPresetId, scope: ScriptDraft['scope']
     `Scope: ${scope}.`,
     'Beat map:',
     beats,
+    'Pro Beats (fill every key):',
+    proBeats,
     'Beginning hooks: ' + preset.hooks.beginning.join(', '),
     'Middle hooks: ' + preset.hooks.middle.join(', '),
     'End hooks: ' + preset.hooks.end.join(', '),
     'Hook-point definitions:',
     hookDefinitions(fired),
+    'Cliffhanger chain: design the Snap first, then plant a concrete visual or verbal Seed backwards into the opening (0–5s) and a Misread into the middle (~60% turn). Cut before the reaction.',
+    scope === 'season' || scope === 'episode'
+      ? 'Include nextEpHook for this serialized scope: the next open that pays the unpaid reaction.'
+      : 'nextEpHook is optional for a standalone scene.',
+    `Ending shapes for this preset: ${preset.endingShapes.join(', ')}.`,
     scope === 'season'
       ? `Season ending shapes rotate in this order: ${preset.endingShapes.join(', ')}. No two consecutive episodes may share the same endingShape. Cap at 12 episodes. Movements for a prestige season: hook, setup, escalation, collapse, payoff.`
       : 'Include sceneBeats when scope is episode or scene.',
     JSON_CONTRACT,
   ].join('\n');
+}
+
+function chainBlock(draft: ScriptDraft, locked: boolean): string {
+  const chain = draft.cliffhangerChain;
+  if (!chain) return 'Cliffhanger chain: none yet.';
+  return [
+    `Cliffhanger chain${locked ? ' [LOCKED — keep word-for-word]' : ''}:`,
+    `shape: ${chain.shape}`,
+    `seed: ${chain.seed}`,
+    `misread: ${chain.misread}`,
+    `snap: ${chain.snap}`,
+    chain.nextEpHook ? `nextEpHook: ${chain.nextEpHook}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+function proBeatBlock(draft: ScriptDraft, lockedKeys: string[]): string {
+  const beats = draft.proBeatDrafts || [];
+  if (!beats.length) return '';
+  return beats
+    .map((beat) => {
+      const locked = lockedKeys.includes(beat.key);
+      return `${beat.label} (${beat.key})${locked ? ' [LOCKED — keep word-for-word]' : ''}:\n${beat.text}`;
+    })
+    .join('\n\n');
 }
 
 function boxBlock(label: string, draft: ScriptDraft, key: BoxKey, locked: boolean): string {
@@ -167,19 +208,27 @@ export async function POST(req: NextRequest) {
       `Preset: ${preset.label}`,
       input.customNote ? `Director note: ${input.customNote}` : '',
       projectContext ? `Project context:\n${projectContext}` : '',
-      'Write the full draft now.',
+      'On generate: design the Cliffhanger Snap first, then plant the Seed backwards into the opening and the Misread into the middle. Cut before the reaction.',
+      'Write the full draft now, including boxes, proBeatDrafts, and cliffhangerChain.',
     ]
       .filter(Boolean)
       .join('\n');
   } else {
     const draft = input.draft!;
     const locked = lockedBoxKeys(draft, input.editedBoxes);
+    const lockedBeats = lockedBeatKeys(draft, input.editedBeatKeys);
+    const chainLocked = Boolean(draft.cliffhangerChain?.locked);
+    const endingLocked = locked.includes('end');
     if (input.refineMode === 'match') {
       const baselineRaw = body && typeof body === 'object' ? (body as { baseline?: unknown }).baseline : undefined;
       const baseline = baselineRaw
         ? normalizeClientDraft(baselineRaw, ctx)
         : null;
       const diffs = baseline ? diffBoxes(baseline, draft) : {};
+      const openingChanged = Boolean(
+        (baseline && baseline.boxes.beginning.text !== draft.boxes.beginning.text) ||
+          diffs.beginning
+      );
       const diffLines = BOX_KEYS.filter((key) => diffs[key]).map((key) => {
         const change = diffs[key]!;
         return `${key} diff:\nBEFORE:\n${change.before}\nAFTER:\n${change.after}`;
@@ -188,8 +237,16 @@ export async function POST(req: NextRequest) {
         `Sentence: ${input.sentence}`,
         `Scope: ${input.scope}`,
         `Preset: ${preset.label}`,
-        'Mode: match. Keep every locked box word-for-word. Rebuild unlocked boxes so pacing and hook points serve the director edits.',
+        'Mode: match. Keep every locked box and locked Pro Beat word-for-word. Rebuild unlocked boxes and beats so pacing and hook points serve the director edits.',
+        openingChanged
+          ? 'The Opening changed. Sharpen snap so it pays off the new seed.'
+          : '',
+        chainLocked || endingLocked
+          ? 'Cliffhanger chain or Ending is locked. Plant clues backwards into unlocked Opening and Middle beats. Do not rewrite a locked chain or locked ending.'
+          : 'If the chain is unlocked, you may retune seed, misread, and snap together.',
         ...locked.map((key) => boxBlock(key.toUpperCase(), draft, key, true)),
+        proBeatBlock(draft, lockedBeats),
+        chainBlock(draft, chainLocked),
         diffLines.length ? `Compact diffs:\n${diffLines.join('\n\n')}` : 'No box diffs.',
         input.instruction ? `Instruction: ${input.instruction}` : '',
         projectContext ? `Project context:\n${projectContext}` : '',
@@ -206,7 +263,12 @@ export async function POST(req: NextRequest) {
         locked.length && !instructionAsksToRewriteLocks(input.instruction)
           ? 'Preserve locked boxes unless the instruction asks to rewrite them.'
           : 'You may revise any box the instruction names.',
+        chainLocked && !instructionAsksToRewriteLocks(input.instruction)
+          ? 'Preserve the locked cliffhanger chain word-for-word.'
+          : '',
         ...BOX_KEYS.map((key) => boxBlock(key.toUpperCase(), draft, key, locked.includes(key))),
+        proBeatBlock(draft, lockedBeats),
+        chainBlock(draft, chainLocked),
         input.instruction ? `Instruction: ${input.instruction}` : 'Instruction: offer a tighter variation.',
         projectContext ? `Project context:\n${projectContext}` : '',
         JSON_CONTRACT,
@@ -222,9 +284,15 @@ export async function POST(req: NextRequest) {
     if (input.action === 'refine' && input.draft) {
       if (input.refineMode === 'match') {
         next = enforceMatchLocks(input.draft, next, input.editedBoxes);
+        next = enforceBeatLocks(input.draft, next, input.editedBeatKeys);
+        next = enforceCliffhangerLock(input.draft, next);
       } else if (!instructionAsksToRewriteLocks(input.instruction)) {
         next = enforceMatchLocks(input.draft, next, input.editedBoxes);
+        next = enforceBeatLocks(input.draft, next, input.editedBeatKeys);
+        next = enforceCliffhangerLock(input.draft, next);
       }
+    } else if (input.draft) {
+      next = enforceCliffhangerLock(input.draft, next);
     }
     return NextResponse.json({
       draft: next,
