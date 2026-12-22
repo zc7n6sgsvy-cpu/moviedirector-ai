@@ -1,3 +1,4 @@
+import { engineSpec } from '@/lib/video/engines';
 import { buildSeedanceInput } from '@/lib/video/seedance-payload';
 import type { VideoGenerateRequest, VideoGenerateResult, VideoProvider } from '@/lib/video/types';
 
@@ -31,7 +32,10 @@ async function pollPrediction(id: string, timeoutMs = 10 * 60 * 1000) {
 export const replicateVideoProvider: VideoProvider = {
   id: 'replicate',
   supports(model) {
-    return Boolean(model && model.includes('seedance'));
+    if (!model) return false;
+    const spec = engineSpec(model);
+    if (spec) return spec.provider === 'replicate';
+    return model.startsWith('bytedance/') && model.includes('seedance');
   },
   async generate(input: VideoGenerateRequest): Promise<VideoGenerateResult> {
     const model = input.model || 'bytedance/seedance-2.5';

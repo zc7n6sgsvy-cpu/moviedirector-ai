@@ -36,12 +36,32 @@ export type VideoGenerateResult = {
   duration?: number;
   model?: string;
   provider: string;
+  droppedControls?: string[];
 };
 
 export interface VideoProvider {
   id: string;
   supports(model?: string): boolean;
   generate(input: VideoGenerateRequest): Promise<VideoGenerateResult>;
+}
+
+export class ProviderError extends Error {
+  provider: string;
+  status: number;
+  retryable: boolean;
+
+  constructor(message: string, opts: { provider: string; status: number; retryable: boolean }) {
+    super(message);
+    this.name = 'ProviderError';
+    this.provider = opts.provider;
+    this.status = opts.status;
+    this.retryable = opts.retryable;
+  }
+}
+
+export class EngineConstraintError extends Error {
+  code = 'ENGINE_CONSTRAINT' as const;
+  status = 400 as const;
 }
 
 export const XAI_VIDEO_MODEL_FINAL = 'grok-imagine-video-1.5';

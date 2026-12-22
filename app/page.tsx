@@ -46,6 +46,7 @@ import { expandFourShotCoverage } from '@/lib/coverage';
 import type { StudioTab } from '@/lib/studio-flow';
 import { writeSession } from '@/lib/session';
 import { hasPaidGenerationAccess } from '@/lib/trial-tokens';
+import { engineSpec } from '@/lib/video/engines';
 import { PRODUCT_TOUR_STEPS } from '@/lib/product-tour';
 import { isValidObjectId } from '@/lib/ids';
 import type { ProjectType, Shot, Character, StyleTemplate, Channel, Project } from '@/lib/types';
@@ -1675,12 +1676,13 @@ export default function MovieDirector() {
       return;
     }
 
-    if (videoEngine.includes('seedance')) {
+    const selectedEngine = engineSpec(videoEngine);
+    if (selectedEngine && !selectedEngine.caps.pinsWithRefs) {
       const hasPin = Boolean(seedImage || shot.imageUrl || scenePayload?.lastFrameUrl);
       const hasRefs = Boolean((referenceImageUrls.length ? referenceImageUrls : scenePayload?.referenceImageUrls || []).length);
       if (hasPin && hasRefs) {
-        toast.error('Seedance cannot combine first/last frame pins with reference images', {
-          description: 'Use Grok Imagine Video 1.5 for Continuity Lock, or clear one of the two Seedance modes.',
+        toast.error('This engine cannot combine first/last frame pins with reference images', {
+          description: 'Use Grok Imagine Video 1.5 for Continuity Lock, or clear one of the two modes.',
         });
         return;
       }
@@ -1709,10 +1711,11 @@ export default function MovieDirector() {
       return;
     }
 
+    const engineLabel = selectedEngine?.label || 'Grok Imagine Video 1.5';
     toast.loading(
       isTransitionShot(shot)
         ? `Generating continuity bridge (−${cost} cr)…`
-        : `Generating ${genQuality} clip on Video 1.5 (−${cost} cr)…`,
+        : `Generating ${genQuality} clip on ${engineLabel} (−${cost} cr)…`,
       { id: `gen-vid-${shotId}` }
     );
     try {
@@ -1772,6 +1775,17 @@ export default function MovieDirector() {
             : 'Video clip ready',
         { id: `gen-vid-${shotId}` }
       );
+      if (data.engine?.fallback) {
+        const usedLabel = engineSpec(data.engine.used)?.label || data.engine.used || 'Grok Imagine';
+        toast.message(`Fell back to ${usedLabel}`, {
+          description:
+            data.engine.fallback.reason === 'not_configured'
+              ? 'The selected engine is coming soon, so this clip used Grok Imagine.'
+              : data.engine.fallback.reason === 'unknown_engine'
+                ? 'The selected engine was not recognized, so this clip used Grok Imagine.'
+                : 'The selected engine failed, so this clip retried on Grok Imagine.',
+        });
+      }
       if (
         data.freeSample &&
         (data.firstCut?.freeVideosRemaining ?? 1) === 0
@@ -4467,7 +4481,8 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   paidAccess={hasPaidGenerationAccess({ plan: userPlan, creditBalance })}
                   trialTokensRemaining={trialTokensRemaining}
                   seedanceConflict={Boolean(
-                    videoEngine.includes('seedance') &&
+                    engineSpec(videoEngine) &&
+                    !engineSpec(videoEngine)?.caps.pinsWithRefs &&
                     selectedProject.shots.some((s) => s.imageUrl) &&
                     ((selectedProject.assetRig?.plates || []).length > 0)
                   )}
@@ -4943,8 +4958,20 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     <div>Create project with title, logline, type, concept. Returns projectId.</div>
                   </div>
                   <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/generate/engines</div>
+                    <div>List Grok Imagine, Seedance, and additional video engines with capability chips. Unconfigured engines stay disabled as Coming soon.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/generate/video</div>
+                    <div>Generate one shot. Pass model as a catalog id such as grok-imagine-video-1.5, bytedance/seedance-2.5, runway/gen-4.5, runway/seedance-2.5, minimax/h3, ltx/2.5-fast, pixverse/v7, or wan/2.7. Response includes engine.requested, engine.used, and engine.fallback. Unknown or unconfigured engines fall back to Grok Imagine. Pin and reference conflicts stay 400.</div>
+                  </div>
+                  <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/generate/batch</div>
                     <div>Queue Grok video generation for multiple shots. Polling via /api/generate/jobs/:id</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/health</div>
+                    <div>Launch readiness probe. Includes videoEngines booleans for each provider and the list of enabled engine ids.</div>
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/publish</div>

@@ -1,69 +1,65 @@
+import {
+  ENGINE_SPECS,
+  engineConfigured,
+  engineSpec,
+  type EngineCaps,
+  type EngineProviderId,
+  type EngineSpec,
+} from '@/lib/video/engines';
+
 export type VideoEngineId =
   | 'grok-imagine-video-1.5-lite'
   | 'grok-imagine-video-1.5'
   | 'bytedance/seedance-2.5'
-  | 'bytedance/seedance-2.6';
+  | 'bytedance/seedance-2.6'
+  | 'runway/gen-4.5'
+  | 'runway/seedance-2.5'
+  | 'minimax/h3'
+  | 'ltx/2.5-fast'
+  | 'pixverse/v7'
+  | 'wan/2.7';
 
 export type VideoEngineInfo = {
   id: VideoEngineId;
-  provider: 'xai' | 'replicate';
+  provider: EngineProviderId;
   label: string;
   tier: 'trial' | 'pro';
   maxDurationSec: number;
   enabled: boolean;
   disabledReason?: string;
   notes: string;
+  caps: EngineCaps;
 };
 
 export function replicateConfigured(): boolean {
   return Boolean(process.env.REPLICATE_API_TOKEN);
 }
 
+function toEngineInfo(spec: EngineSpec): VideoEngineInfo {
+  const enabled = engineConfigured(spec);
+  return {
+    id: spec.id as VideoEngineId,
+    provider: spec.provider,
+    label: spec.label,
+    tier: spec.tier,
+    maxDurationSec: spec.maxDurationSec,
+    enabled,
+    disabledReason: enabled ? undefined : 'Coming soon',
+    notes: spec.bestFor,
+    caps: spec.caps,
+  };
+}
+
 export function listVideoEngines(): VideoEngineInfo[] {
-  const replicateOn = replicateConfigured();
-  const seedanceReason = replicateOn ? undefined : 'Connect REPLICATE_API_TOKEN to enable';
-  return [
-    {
-      id: 'grok-imagine-video-1.5-lite',
-      provider: 'xai',
-      label: 'Grok Imagine Video 1.5 Lite',
-      tier: 'trial',
-      maxDurationSec: 8,
-      enabled: true,
-      notes: 'Fast drafts and starter trial tokens at 480p.',
-    },
-    {
-      id: 'grok-imagine-video-1.5',
-      provider: 'xai',
-      label: 'Grok Imagine Video 1.5',
-      tier: 'pro',
-      maxDurationSec: 15,
-      enabled: true,
-      notes: 'Continuity Lock: 14 image refs, 3 voices, first/last frame, 4 keyframes.',
-    },
-    {
-      id: 'bytedance/seedance-2.5',
-      provider: 'replicate',
-      label: 'Seedance 2.5',
-      tier: 'pro',
-      maxDurationSec: 30,
-      enabled: replicateOn,
-      disabledReason: seedanceReason,
-      notes: 'Multi-shot dialogue scenes up to 30s. Cannot combine first/last frame pins with reference images.',
-    },
-    {
-      id: 'bytedance/seedance-2.6',
-      provider: 'replicate',
-      label: 'Seedance 2.6',
-      tier: 'pro',
-      maxDurationSec: 30,
-      enabled: replicateOn,
-      disabledReason: seedanceReason,
-      notes: 'Newer Seedance dialogue engine, up to 30s. Same first/last vs reference constraint.',
-    },
-  ];
+  return ENGINE_SPECS.map(toEngineInfo);
 }
 
 export function isSeedanceModel(model?: string | null): boolean {
-  return Boolean(model && model.includes('seedance'));
+  if (!model) return false;
+  const spec = engineSpec(model);
+  if (spec) return spec.provider === 'replicate' && spec.id.includes('seedance');
+  return model.startsWith('bytedance/') && model.includes('seedance');
 }
+
+export { engineSpec };
+export type { EngineSpec, EngineCaps, EngineProviderId };

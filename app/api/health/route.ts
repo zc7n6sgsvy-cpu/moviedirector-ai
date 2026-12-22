@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isStripeConfigured } from '@/lib/stripe';
+import { ENGINE_SPECS, engineConfigured } from '@/lib/video/engines';
 
 /**
  * Launch readiness probe — safe to call publicly.
@@ -40,11 +41,23 @@ export async function GET() {
 
   const status = coreReady ? (paymentsReady ? 'ready' : 'core_ready') : 'not_ready';
 
+  const videoEngines = {
+    xai: Boolean(process.env.XAI_API_KEY),
+    replicate: Boolean(process.env.REPLICATE_API_TOKEN),
+    runway: Boolean(process.env.RUNWAYML_API_SECRET),
+    minimax: Boolean(process.env.MINIMAX_API_KEY),
+    ltx: Boolean(process.env.LTX_API_KEY),
+    pixverse: Boolean(process.env.PIXVERSE_API_KEY),
+    dashscope: Boolean(process.env.DASHSCOPE_API_KEY),
+    enabled: ENGINE_SPECS.filter((spec) => engineConfigured(spec)).map((spec) => spec.id),
+  };
+
   return NextResponse.json({
     ok: coreReady,
     status,
     service: 'moviedirector',
     checks,
+    videoEngines,
     messages: {
       core: coreReady
         ? 'Auth + DB + Grok + Blob configured — generation can run.'
