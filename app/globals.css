@@ -354,13 +354,15 @@ textarea.director-input {
 }
 
 .example-preview-badge {
-  border: 1px solid rgba(125, 211, 199, 0.45);
-  background: rgba(125, 211, 199, 0.12);
-  color: var(--cyan);
+  border: 1px solid rgba(125, 211, 199, 0.7);
+  background: rgba(7, 6, 10, 0.82);
+  color: #d7fff8;
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
 }
 
 .studio-sample-badge {
-  border: 1px solid rgba(212, 180, 131, 0.45);
-  background: rgba(212, 180, 131, 0.12);
-  color: var(--gold);
+  border: 1px solid rgba(212, 180, 131, 0.75);
+  background: rgba(7, 6, 10, 0.82);
+  color: #f3e2c0;
+  box-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
 }

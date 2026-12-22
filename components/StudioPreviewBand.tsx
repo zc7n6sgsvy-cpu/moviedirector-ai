@@ -33,7 +33,7 @@ export default function StudioPreviewBand() {
         ))}
       </ol>
 
-      <div className="grid gap-5 lg:grid-cols-[1.2fr_0.8fr]">
+      <div className="grid items-start gap-5 lg:grid-cols-[1.2fr_0.8fr]">
         <div className="director-card rounded-3xl p-5">
           <div className="mb-3 flex items-center justify-between">
             <div className="text-xs uppercase tracking-widest text-white/45">Storyboard strip</div>
