@@ -75,7 +75,7 @@ export function episodePromiseForPrice(planUsd: number): EpisodePromise {
         : planUsd < 50
           ? `~${edited}–${hybrid} min sitcom cut / mo (hybrid + discipline)`
           : planUsd < 150
-            ? `~1× 15-min episode class / mo with retake room`
+            ? `~1× 15-min episode / mo with retake room`
             : `~2–3× 15-min episodes / mo`,
     honestNote:
       'Minutes assume Grok video COGS ~$0.05/s. Continuous 25-min pure AI video cannot fit in $39. ' +

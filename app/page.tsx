@@ -2198,17 +2198,17 @@ export default function MovieDirector() {
     });
   }
 
-  /** External Grok Imagine path — $0 MD credits: copy prompt, paste asset URL. */
+  /** External Grok Imagine path — 0 credits: copy prompt, paste asset URL. */
   function attachExternalAsset(shotId: string, url: string) {
     const val = url.trim();
     if (!val) return;
     const isVid = /\.mp4($|\?)/i.test(val) || /\/video/i.test(val);
     if (isVid) {
       updateShot(shotId, { videoUrl: val });
-      toast.success('External clip attached (0 MD credits)');
+      toast.success('External clip attached (0 credits)');
     } else {
       updateShot(shotId, { imageUrl: val });
-      toast.success('External frame attached (0 MD credits)');
+      toast.success('External frame attached (0 credits)');
     }
   }
 
@@ -2525,9 +2525,9 @@ export default function MovieDirector() {
   function createSocialRelease(projectId: string, note?: string) {
     const proj = projects.find(p => p.id === projectId);
     if (!proj) return;
-    const releaseText = `Just dropped my new ${proj.type} "${proj.title}" as part of my personal brand. Made with Grok. Watch the full thing + more in my channel.`;
+    const releaseText = `Now screening "${proj.title}" on MovieDirector.ai. Made with Grok Imagine. Watch the full picture on the repertory feed.`;
     navigator.clipboard.writeText(releaseText + "\n\n" + proj.logline);
-    toast.success(`Social drop prepared for "${proj.title}"`, { description: "Caption copied. Use the Social Studio to export platform packs." });
+    toast.success(`Caption pack copied for "${proj.title}"`, { description: "Paste the caption, then download the master MP4 from Publish." });
     // Switch user to social view
     setCurrentView('social');
   }
@@ -2632,13 +2632,12 @@ export default function MovieDirector() {
         zip.file('README.txt', 
 `MovieDirector Export
 Project: ${project.title}
-To stitch into a single MP4 (requires ffmpeg):
+
+Master episode MP4 is the primary export. If this ZIP arrived, stitch locally with ffmpeg:
 
 1. Download all clips referenced in manifest.
 2. Put them in a folder.
 3. Run: ffmpeg -f concat -safe 0 -i clips.txt -c copy ${project.title.toLowerCase().replace(/\s+/g, '-')}.mp4
-
-Alternative: Set up Render worker for one-click server-side render.
 `);
         const content = await zip.generateAsync({ type: 'blob' });
         const url = URL.createObjectURL(content);
@@ -2967,7 +2966,7 @@ Alternative: Set up Render worker for one-click server-side render.
 
             <div className="inline-flex flex-wrap items-center justify-center gap-2 mb-4">
               <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full border border-white/20 text-xs tracking-[3px]">
-                GROK IMAGINE + VIDEO • UNCHAINED CREATIVE ENGINE
+                THE STUDIO FOR MOVIE DIRECTORS
               </div>
               <button
                 onClick={startProductTour}
@@ -2977,15 +2976,15 @@ Alternative: Set up Render worker for one-click server-side render.
               </button>
             </div>
 
-            <h1 className="font-display text-[72px] leading-[0.9] tracking-[-4px] font-medium mb-4">
-              MAKE THE<br />IMPOSSIBLE<br />WATCHABLE.
+            <h1 className="font-display text-[64px] md:text-[72px] leading-[0.9] tracking-[-4px] font-medium mb-4">
+              DIRECT THE<br />WHOLE PICTURE.
             </h1>
             
-            <p className="max-w-[620px] mx-auto text-2xl text-white/70 tracking-tight mb-12">
-              Create real films and sitcoms with Grok. Drop them as your personal brand content across every social platform. Your episodes become your feed.
+            <p className="max-w-[680px] mx-auto text-2xl text-white/70 tracking-tight mb-12">
+              Lock Continuity. Generate with Grok Imagine. Place sponsor breaks. Export the master episode MP4. Screen the cut on the repertory feed.
             </p>
 
-            <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
               <button
                 onClick={() => {
                   if (!currentUser) {
@@ -2996,42 +2995,54 @@ Alternative: Set up Render worker for one-click server-side render.
                 }}
                 className="btn-gold px-10 py-4 text-lg rounded-full flex items-center justify-center gap-3"
               >
-                CREATE YOUR FREE FIRST CUT <Wand2 className="w-5 h-5" />
+                DIRECT YOUR FREE FIRST CUT <Wand2 className="w-5 h-5" />
               </button>
-              {!currentUser && (
-                <button
-                  onClick={() => setShowAuthModal(true)}
-                  className="btn-outline px-9 py-4 text-lg rounded-full"
-                >
-                  JOIN FREE — NO CARD
-                </button>
-              )}
               <button 
                 onClick={() => {
-                  if (projects.length > 0) {
-                    openProject(projects[0]);
-                  } else if (currentUser) {
-                    setShowFirstCut(true);
+                  if (currentUser) {
+                    setCurrentView('dashboard');
+                    setSelectedProjectId(null);
                   } else {
                     setShowAuthModal(true);
                   }
                 }}
-                className="btn-outline px-9 py-4 text-lg rounded-full flex items-center justify-center gap-3"
+                className="text-sm text-white/60 hover:text-white underline-offset-4 hover:underline"
               >
-                ENTER THE VAULT
+                Open My Productions
               </button>
             </div>
             <p className="mt-6 text-sm text-white/45 max-w-xl mx-auto">
-              Free forever for planning. Free sample generations for a sitcom pilot, short film, commercial, or launch trailer.
-              Then a 7-day Creator trial → paid membership.
+              First Cut includes 5 free frames + 3 free clips. Plan for free, then start a 7-day Creator trial when you want full episode volume.
             </p>
 
-            <div className="mt-20 flex flex-wrap justify-center gap-x-12 gap-y-3 text-xs tracking-[2px] text-white/50">
-              <div>LAUNCH FILMS AS YOUR PERSONAL BRAND</div>
-              <div>SHARE EVERYWHERE — TIKTOK, REELS, X, LINKEDIN</div>
-              <div>SITCOMS AS THE NEW SOCIAL FEED</div>
-              <div>PRIVATE CHANNELS + PUBLIC DROPS</div>
-              <div>POWERED BY GROK VIDEO</div>
+            <div className="mt-16 flex flex-wrap justify-center gap-3">
+              <button
+                type="button"
+                onClick={() => setCurrentView('feed')}
+                className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
+              >
+                REPERTORY FEED
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrentView('messages')}
+                className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
+              >
+                DIRECTOR INBOX
+              </button>
+              <a
+                href="/commercials"
+                className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
+              >
+                SPONSOR BREAKS
+              </a>
+              <button
+                type="button"
+                onClick={() => setCurrentView('social')}
+                className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
+              >
+                SHARE EVERYWHERE — CAPTIONS + LINKS FOR TIKTOK, REELS, X, LINKEDIN
+              </button>
             </div>
           </div>
 
@@ -3040,9 +3051,9 @@ Alternative: Set up Render worker for one-click server-side render.
             <div className="relative z-10 w-full max-w-6xl mx-auto mt-24 mb-16 px-4 text-left">
               <div className="text-center mb-8">
                 <div className="uppercase tracking-[3px] text-xs text-[var(--gold)] mb-2">MEMBERSHIP + USAGE</div>
-                <div className="font-display text-4xl md:text-5xl tracking-tight">Plans built for big MRR</div>
+                <div className="font-display text-4xl md:text-5xl tracking-tight">Membership for the slate you direct</div>
                 <p className="text-white/50 mt-2 text-sm max-w-xl mx-auto">
-                  Monthly membership for base access. Credits for every frame and clip. Top up anytime — you control spend.
+                  Hold a monthly membership for studio access. Spend credits on every frame and clip. Top up anytime and keep spend visible.
                 </p>
               </div>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -3086,7 +3097,7 @@ Alternative: Set up Render worker for one-click server-side render.
 
           {/* Teaser strip */}
           <div className="relative z-10 text-[10px] text-white/40 tracking-[4px] mb-8">
-            YOUR FILMS ARE YOUR PERSONAL BRAND. SHARE EVERYWHERE.
+            PUBLISH TO THE REPERTORY. COPY CAPTIONS. SCREEN THE CUT.
           </div>
         </div>
       )}
@@ -3256,11 +3267,10 @@ Alternative: Set up Render worker for one-click server-side render.
         <div className="max-w-7xl mx-auto px-8 py-12">
           <div className="flex items-end justify-between mb-8">
             <div>
-              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">OPTIONAL · DIRECTOR&apos;S CLUB</div>
-              <div className="text-6xl font-display tracking-[-2.5px]">Your Channels</div>
+              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">SERIES HOME</div>
+              <div className="text-6xl font-display tracking-[-2.5px]">Your Series</div>
               <p className="text-white/60 text-sm mt-2 max-w-xl">
-                Public feed first — that&apos;s how you feel like a director. Channels are optional deep cuts
-                (full seasons, extras) when you&apos;re ready. Beta: free; payments later.
+                Publish to the repertory feed first. Open a series when you want a home for full seasons, extras, and returning viewers.
               </p>
             </div>
             <button onClick={() => setShowChannelModal(true)} className="btn-gold px-8 py-3 rounded-full flex items-center gap-2">
@@ -3288,11 +3298,11 @@ Alternative: Set up Render worker for one-click server-side render.
           {channels.length === 0 ? (
             <div className="p-16 text-center border border-white/10 rounded-3xl">
               <Globe className="mx-auto mb-4 opacity-40" />
-              <p className="text-xl">No club yet — and that&apos;s fine.</p>
+              <p className="text-xl">No series yet. Direct the first episode.</p>
               <p className="text-white/50 text-sm mt-2 max-w-md mx-auto">
-                Publish to the public repertory first. Open a Director&apos;s Club only if you want a home for full seasons or extras.
+                Publish to the repertory first. Open a series when you want a home for full seasons or extras.
               </p>
-              <button onClick={() => setShowChannelModal(true)} className="mt-6 btn-outline px-6 py-2 rounded-2xl">Optional: start a series club</button>
+              <button onClick={() => setShowChannelModal(true)} className="mt-6 btn-outline px-6 py-2 rounded-2xl">Start a series</button>
               <button onClick={() => setCurrentView('feed')} className="mt-3 block mx-auto text-sm text-[var(--gold)] hover:underline">See the public feed →</button>
             </div>
           ) : (
@@ -3304,7 +3314,7 @@ Alternative: Set up Render worker for one-click server-side render.
                     <div className="flex justify-between">
                       <div>
                         <div className="font-display text-4xl tracking-tight">{ch.name}</div>
-                        <div className="text-white/60 mt-1">Beta • ${ch.price ?? 9}/mo • {ch.projectIds.length} episodes • {ch.subscriberCount ?? 0} subscribers</div>
+                        <div className="text-white/60 mt-1">{ch.projectIds.length} episodes • {ch.subscriberCount ?? 0} subscribers</div>
                       </div>
                       <div className="text-right text-xs text-white/50">PRIVATE</div>
                     </div>
@@ -3332,7 +3342,7 @@ Alternative: Set up Render worker for one-click server-side render.
                     </div>
 
                     <div className="mt-6 pt-4 border-t border-white/10 text-xs text-white/50 flex justify-between items-center">
-                      <div>{ch.subscriberCount ?? 0} subscribers • $${ch.price ?? 9}/mo (beta)</div>
+                      <div>{ch.subscriberCount ?? 0} subscribers</div>
                       <button
                         onClick={() => {
                           if (!currentUser) return;
@@ -3416,22 +3426,22 @@ Alternative: Set up Render worker for one-click server-side render.
         <div className="max-w-7xl mx-auto px-8 py-12">
           {!currentUser && (
             <div className="mb-8 p-5 rounded-2xl border border-[var(--gold)]/30 bg-[#111] text-center">
-              <p className="text-white/70 mb-3">Sign in to share your production series across TikTok, Reels, X, LinkedIn, and more.</p>
+              <p className="text-white/70 mb-3">Sign in to download master MP4s and copy caption packs for TikTok, Reels, Shorts, X, LinkedIn, and YouTube.</p>
               <button onClick={() => setShowAuthModal(true)} className="btn-gold px-8 py-2 rounded-full text-sm text-black">Join free</button>
             </div>
           )}
           <div className="flex items-end justify-between mb-8">
             <div>
-              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">PERSONAL BRAND CINEMA</div>
+              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">SHARE THE CUT</div>
               <div className="text-6xl font-display tracking-[-2.5px]">Social Studio</div>
-              <p className="text-xl text-white/70 mt-2 max-w-xl">Turn your films into personal brand content. Drop episodes, teasers, and full movies across every platform.</p>
+              <p className="text-xl text-white/70 mt-2 max-w-xl">Download the master MP4. Copy ready-made caption packs. Open X and LinkedIn share windows. Publish lives on the MovieDirector feed.</p>
             </div>
             <button onClick={() => setCurrentView('dashboard')} className="btn-outline px-6 py-3 rounded-full">Browse your films</button>
           </div>
 
           {/* Quick Launch from existing projects */}
           <div className="mb-12">
-            <div className="uppercase tracking-[3px] text-xs text-white/50 mb-3">LAUNCH A FILM AS YOUR PERSONAL BRAND</div>
+            <div className="uppercase tracking-[3px] text-xs text-white/50 mb-3">OPEN A FILM AND PREPARE THE SHARE PACK</div>
             <div className="grid md:grid-cols-3 gap-4">
               {projects.length > 0 ? projects.slice(0,6).map(proj => (
                 <div key={proj.id} onClick={() => { setSelectedProjectId(proj.id); setCurrentView('workspace'); setActiveTab('publish'); }} 
@@ -3439,15 +3449,15 @@ Alternative: Set up Render worker for one-click server-side render.
                   <div className={`type-pill ${TYPE_STYLES[proj.type]} mb-3`}>{proj.type.toUpperCase()}</div>
                   <div className="font-display text-3xl tracking-tight group-hover:text-[var(--gold)]">{proj.title}</div>
                   <div className="text-sm text-white/60 mt-2 line-clamp-2">{proj.logline}</div>
-                  <div className="mt-4 text-[var(--gold)] text-sm flex items-center gap-2">Launch to social →</div>
+                  <div className="mt-4 text-[var(--gold)] text-sm flex items-center gap-2">Open publish desk →</div>
                 </div>
-              )) : <div className="text-white/50">Create a project first to launch it socially.</div>}
+              )) : <div className="text-white/50">Create a production first, then copy the caption pack.</div>}
             </div>
           </div>
 
           {/* Social Cuts + Platform Tools */}
           <div className="mb-12">
-            <div className="font-display text-4xl tracking-tight mb-4">Platform-Optimized Cuts</div>
+            <div className="font-display text-4xl tracking-tight mb-4">Cut for each platform</div>
             <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
               {PLATFORMS.map(p => (
                 <div key={p.id} className="director-card p-6 rounded-3xl">
@@ -3459,7 +3469,7 @@ Alternative: Set up Render worker for one-click server-side render.
                     <div className="text-xs px-3 py-1 border border-white/20 rounded">{p.desc}</div>
                   </div>
                   <div className="mt-6 text-sm text-white/70">
-                    Vertical/social cuts are made <strong className="text-white/90">inside MovieDirector</strong> with the same Grok engine — never leave the site.
+                    Generate the cut <strong className="text-white/90">inside MovieDirector</strong> with Grok Imagine, then download the MP4 and copy the caption.
                   </div>
                   <button
                     onClick={() => {
@@ -3478,7 +3488,7 @@ Alternative: Set up Render worker for one-click server-side render.
                       setCurrentView('workspace');
                       setActiveTab('clips');
                       toast.success(`${p.label} cut — generate in MovieDirector`, {
-                        description: `9:16 / short-hook energy. Use GENERATE FRAME then GENERATE VIDEO on your best shot. Everything runs on MD (Grok API under the hood).`,
+                        description: `9:16 / short-hook energy. Use GENERATE FRAME then GENERATE VIDEO on your best shot, then download the MP4.`,
                       });
                     }}
                     className="mt-4 btn-gold text-black px-5 py-1.5 text-sm rounded-2xl"
@@ -3492,8 +3502,8 @@ Alternative: Set up Render worker for one-click server-side render.
 
           {/* Personal Brand Pack + Captions */}
           <div>
-            <div className="font-display text-4xl tracking-tight mb-4">Personal Brand Pack Generator</div>
-            <p className="text-white/70 mb-6">Instant ready-to-post packages. Pick a film and get hooks, full captions, thumbnails, and CTAs for every platform.</p>
+            <div className="font-display text-4xl tracking-tight mb-4">Caption pack</div>
+            <p className="text-white/70 mb-6">Copy hooks, captions, thumbnail prompts, and CTAs. Paste them yourself on TikTok, Reels, Shorts, and YouTube. X and LinkedIn open a share window.</p>
 
             {projects[0] && (
               <div className="director-card p-8 rounded-3xl">
@@ -3519,28 +3529,28 @@ Alternative: Set up Render worker for one-click server-side render.
                       onClick={() => {
                         const proj = projects[0];
                         if (!proj || !token || !isValidObjectId(proj.id)) {
-                          toast.error('Need a cloud-saved project to generate thumbnails on MD');
+                          toast.error('Need a cloud-saved project to generate thumbnails in the studio');
                           return;
                         }
                         setSelectedProjectId(proj.id);
                         setCurrentView('workspace');
                         setActiveTab('clips');
-                        toast.success('Thumbnail = Generate Frame on MD', {
+                        toast.success('Thumbnail = Generate Frame in the studio', {
                           description: 'Use GENERATE FRAME on a key shot. No external Grok site required.',
                         });
                       }}
                       className="btn-outline w-full mb-4 py-3 text-left px-5 rounded-2xl"
                     >
-                      Generate scroll-stopping thumbnail on MD
+                      Generate a thumbnail frame in the studio
                     </button>
 
                     <div className="uppercase text-xs tracking-widest mb-2 text-white/50">ONE-CLICK ACTIONS</div>
                     <div className="flex flex-wrap gap-3">
-                      <button onClick={() => createSocialRelease(projects[0].id)} className="btn-gold text-black px-6 py-2 rounded-2xl text-sm">LAUNCH AS PERSONAL BRAND DROP</button>
+                      <button onClick={() => createSocialRelease(projects[0].id)} className="btn-gold text-black px-6 py-2 rounded-2xl text-sm">COPY CAPTION PACK</button>
                       <button onClick={() => { const cuts = generateSocialCuts(projects[0]); navigator.clipboard.writeText(JSON.stringify(cuts, null, 2)); toast("Social cut plan copied"); }} className="btn-outline px-5 py-2 rounded-2xl text-sm">Export Cut Plan</button>
                     </div>
 
-                    <div className="mt-6 text-xs text-white/50">People will discover your films through your personal brand on TikTok, Reels, X, LinkedIn, etc. Each drop points back to your channel for the full series.</div>
+                    <div className="mt-6 text-xs text-white/50">Download the master MP4 from Publish, paste the caption, and point viewers back to the repertory feed for the full series.</div>
                   </div>
                 </div>
               </div>
@@ -3549,7 +3559,7 @@ Alternative: Set up Render worker for one-click server-side render.
 
           {/* Vision callout */}
           <div className="mt-12 text-center text-white/60 text-sm">
-            This is how creators will build audiences in 2026. One film at a time. Your episodes become your content feed.
+            Screen the cut on the repertory feed. Copy captions. Keep directing the next episode.
           </div>
         </div>
       )}
@@ -3559,24 +3569,23 @@ Alternative: Set up Render worker for one-click server-side render.
         <div className="max-w-6xl mx-auto px-8 py-12">
           <div className="flex flex-wrap items-end justify-between gap-4 mb-4">
             <div>
-              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">THE SOCIAL FEED</div>
-              <div className="text-6xl font-display tracking-[-2.5px]">Everyone&apos;s Films</div>
+              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">REPERTORY FEED</div>
+              <div className="text-6xl font-display tracking-[-2.5px]">Now Screening</div>
             </div>
             <div className="text-sm text-white/60 max-w-xs text-right">
-              Revolving repertory — if people still watch it, it can return to the marquee.
+              Screen the work. Rate the craft. Message the director.
             </div>
           </div>
-          <p className="text-[11px] text-white/40 mb-8 max-w-2xl leading-relaxed">
-            Not a death-timeline. A year-old film that still gets watched can pop up again.
-            Ranked by craft, <em>still playing</em> (recent watches/rewatches), second screenings for under-seen work,
-            and a light premiere spotlight — never a penalty for age.
+          <p className="text-sm text-white/55 mb-8 max-w-2xl leading-relaxed">
+            A repertory for directors. Premieres take the marquee, still-playing titles return, and strong work stays in rotation.
+            Sign in to rate, discuss, and open the Director Inbox.
           </p>
 
           {!currentUser && (
             <div className="mb-6 p-6 bg-[#111] rounded-2xl text-center border border-[var(--gold)]/20">
-              <p className="text-white/80 mb-3">Join like any social platform — rate films, discuss, message creators, and share your series.</p>
+              <p className="text-white/80 mb-3">Join the repertory. Rate films, discuss the cut, and message directors in the Inbox.</p>
               <button onClick={() => setShowAuthModal(true)} className="btn-gold px-8 py-2 rounded-full text-sm text-black">
-                Create free account
+                Direct your free First Cut
               </button>
             </div>
           )}
@@ -3589,11 +3598,9 @@ Alternative: Set up Render worker for one-click server-side render.
 
           {feed.length === 0 ? (
             <div className="text-center py-20 border border-white/10 rounded-3xl px-6">
-              <p className="text-white/60 mb-2">{feedDegraded ? 'No titles available while the archive reconnects.' : 'No films in the feed yet.'}</p>
+              <p className="text-white/60 mb-2">{feedDegraded ? 'No titles available while the archive reconnects.' : 'The repertory is waiting for its first premiere.'}</p>
               <p className="text-sm text-white/40 mb-6 max-w-md mx-auto">
-                Path: create a cloud project → generate at least one frame or clip → workspace{' '}
-                <strong className="text-white/60">LAUNCH</strong> tab →{' '}
-                <strong className="text-white/60">Publish to Main Public Feed</strong>.
+                Direct a picture, generate a frame or clip, then publish to the repertory feed.
               </p>
               {currentUser ? (
                 <button
@@ -3729,8 +3736,7 @@ Alternative: Set up Render worker for one-click server-side render.
           )}
 
           <div className="mt-12 text-xs text-white/50 text-center max-w-lg mx-auto leading-relaxed">
-            Social heart of the studio: publish once, stay in the repertory. Great work keeps circulating —
-            it does not expire because the algorithm got bored.
+            Publish once. Stay in the repertory. Strong work keeps screening.
           </div>
         </div>
       )}
@@ -3738,13 +3744,14 @@ Alternative: Set up Render worker for one-click server-side render.
       {/* MESSAGES — Direct messaging system between users/creators */}
       {currentView === 'messages' && (
         <div className="max-w-5xl mx-auto px-8 py-12">
-          <div className="font-display text-5xl tracking-[-2px] mb-2">Messages</div>
-          <p className="text-white/60 text-sm mb-8">Connect with creators. Discuss films. Build your audience.</p>
+          <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">SIGNED-IN DIRECTORS</div>
+          <div className="font-display text-5xl tracking-[-2px] mb-2">Director Inbox</div>
+          <p className="text-white/60 text-sm mb-8">Message directors 1:1. Open a thread from a film, keep unread counts in view, and answer the people who screened your work.</p>
           
           {!currentUser ? (
             <div className="director-card p-8 rounded-3xl text-center">
-              <p className="text-white/70 mb-4">Messaging works like any social app — sign in to chat with filmmakers.</p>
-              <button onClick={() => setShowAuthModal(true)} className="btn-gold px-8 py-2 rounded-full text-sm text-black">Create account</button>
+              <p className="text-white/70 mb-4">Sign in to open the Director Inbox and message filmmakers directly.</p>
+              <button onClick={() => setShowAuthModal(true)} className="btn-gold px-8 py-2 rounded-full text-sm text-black">Open the Inbox</button>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -3777,7 +3784,7 @@ Alternative: Set up Render worker for one-click server-side render.
                   </div>
                 )}
                 {conversations.length === 0 ? (
-                  <div className="text-sm text-white/60">No conversations yet. Open a film in the Feed and message the creator.</div>
+                  <div className="text-sm text-white/60">No threads yet. Open a film on the repertory feed and message the director.</div>
                 ) : (
                   conversations.map((c: { userId: string; username: string; displayName?: string; lastMessage: string; unread: number }) => (
                     <div 
@@ -4432,7 +4439,7 @@ Alternative: Set up Render worker for one-click server-side render.
 
                           <div className="mt-2 p-2 rounded-xl border border-white/10 bg-black/50 space-y-1">
                             <div className="text-[9px] uppercase tracking-wider text-white/40">
-                              External Grok Imagine · 0 MD credits
+                              External Grok Imagine · 0 credits
                             </div>
                             <input
                               placeholder="Paste frame or .mp4 URL from grok.com / Imagine"
@@ -4448,7 +4455,7 @@ Alternative: Set up Render worker for one-click server-side render.
                               }}
                             />
                             <div className="text-[9px] text-white/35 leading-snug">
-                              MD credits = in-app Grok + TTS. Free: plan, cast, bridges, paste Imagine assets, then
+                              Credits power in-app Grok and voice. Free: plan, cast, bridges, paste Imagine assets, then
                               assemble.
                             </div>
                           </div>
@@ -4893,13 +4900,13 @@ Alternative: Set up Render worker for one-click server-side render.
                     </div>
                   )}
                   <div className="text-5xl font-display tracking-tight mb-3">Publish &amp; Monetize</div>
-                <p className="text-white/70">Turn finished projects into private subscription series.</p>
+                <p className="text-white/70">Publish to the repertory feed, place sponsor breaks, and add the picture to your series.</p>
 
                 <div className="mt-9">
                   <div className="uppercase text-xs tracking-widest mb-3">YOUR CHANNELS</div>
                   {channels.length > 0 ? channels.map(ch => (
                     <div key={ch.id} className="flex items-center justify-between bg-[#111] p-4 rounded-2xl mb-3">
-                      <div>{ch.name} — Beta, free</div>
+                      <div>{ch.name}</div>
                       <button onClick={() => addProjectToChannel(ch.id, selectedProject.id)} className="btn-gold text-xs px-5 py-1.5 rounded-xl text-black">ADD THIS PROJECT TO CHANNEL</button>
                     </div>
                   )) : <div className="text-white/50">Create a channel from the top nav.</div>}
@@ -4993,7 +5000,7 @@ Alternative: Set up Render worker for one-click server-side render.
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/render</div>
-                    <div>Bake a master episode MP4 (masterEpisode, episodeId) or queue the stitch worker. Poll GET /api/render/:id.</div>
+                    <div>Bake a master episode MP4 (masterEpisode, episodeId). Poll GET /api/render/:id. ZIP package is the fallback export.</div>
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">Channels &amp; Social</div>
@@ -5002,7 +5009,7 @@ Alternative: Set up Render worker for one-click server-side render.
                 </div>
 
                 <div className="mt-6 p-4 border border-white/10 rounded-2xl text-xs text-white/60">
-                  Current auth: Bearer JWT (from login). Dedicated API keys coming in this phase.
+                  Authenticate with the Bearer JWT from login.
                 </div>
 
                 <div className="mt-4 text-xs">
@@ -5017,15 +5024,15 @@ curl -X POST /api/generate/batch \\
                 </div>
 
                 <button onClick={copyApiExample} className="btn-gold mt-6 px-8 py-3 rounded-2xl text-sm text-black">COPY CURL EXAMPLE</button>
-                <div className="text-[10px] mt-2 text-white/40">These routes are production-ready. Next: proper API keys + /v1 surface.</div>
+                <div className="text-[10px] mt-2 text-white/40">Use these routes with your signed-in session token.</div>
               </div>
             )}
           </div>
 
           {/* Footer bar for the workspace */}
           <div className="border-t border-white/10 py-4 text-xs text-white/40 px-8 flex items-center justify-between max-w-7xl mx-auto w-full">
-            <div>Every episode becomes social currency. One day posts will feel small.</div>
-            <div>POWERED BY GROK • BERSERKER EDITION</div>
+            <div>Publish to the repertory. Credit your sponsors. Keep directing.</div>
+            <div>POWERED BY GROK IMAGINE</div>
           </div>
         </div>
       )}
@@ -5218,10 +5225,9 @@ curl -X POST /api/generate/batch \\
         {showChannelModal && (
           <div className="fixed inset-0 bg-black/90 z-[110] flex items-center justify-center p-6">
             <motion.div initial={{opacity:0, y:20}} animate={{opacity:1,y:0}} className="bg-[#0a0a0a] border border-white/10 rounded-3xl max-w-md w-full p-8">
-              <div className="font-display text-4xl tracking-tight mb-2">Director&apos;s Club</div>
+              <div className="font-display text-4xl tracking-tight mb-2">Your Series</div>
               <p className="text-sm text-white/60 mb-8">
-                Optional series home — not required to be a director. Keep your best work free on the public feed;
-                stash full seasons or extras here when you want. Beta: free while we build payments.
+                Open a series home for full seasons and extras. Keep premieres on the repertory feed, then add titles here when the slate grows.
               </p>
 
               <input value={newChannel.name} onChange={e => setNewChannel({...newChannel, name: e.target.value})} placeholder="Series name e.g. Night Shift at the Museum" className="director-input w-full px-5 py-3 text-xl rounded-2xl mb-4" />
@@ -5229,7 +5235,7 @@ curl -X POST /api/generate/batch \\
 
               <div className="flex gap-3">
                 <button onClick={() => setShowChannelModal(false)} className="flex-1 py-3 text-white/70">Cancel</button>
-                <button onClick={createChannel} className="flex-1 btn-gold py-3 rounded-2xl text-black">CREATE CLUB</button>
+                <button onClick={createChannel} className="flex-1 btn-gold py-3 rounded-2xl text-black">CREATE SERIES</button>
               </div>
             </motion.div>
           </div>
@@ -5273,7 +5279,7 @@ curl -X POST /api/generate/batch \\
           await refreshBilling(data.token);
           const bal = (data.user as { creditBalance?: number }).creditBalance;
           toast.success(`Welcome, Director @${data.user.username}`, {
-            description: 'Create your free First Cut sample — no card required.',
+            description: 'Direct your free First Cut — 5 free frames + 3 free clips. Join the repertory feed and the Director Inbox.',
           });
 
           // New directors → First Cut walkthrough (genius free path)

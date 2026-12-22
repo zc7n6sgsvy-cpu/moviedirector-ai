@@ -7,12 +7,25 @@ import { Menu, X } from 'lucide-react';
 import { clearSession, readSession, rememberReturnTo, type SessionUser } from '@/lib/session';
 
 const NAV = [
-  { href: '/?view=feed', label: 'Feed', match: (path: string, view: string | null) => path === '/' && (view === 'feed' || view === 'landing' || !view) },
+  { href: '/?view=feed', label: 'Feed', match: (path: string, view: string | null) => path === '/' && view === 'feed' },
   { href: '/studio', label: 'Studio', match: (path: string) => path.startsWith('/studio') || path.startsWith('/?view=dashboard') },
-  { href: '/commercials', label: 'Commercials', match: (path: string) => path.startsWith('/commercials') },
+  { href: '/commercials', label: 'Sponsors', match: (path: string) => path.startsWith('/commercials') },
   { href: '/?view=channels', label: 'Channels', match: (path: string, view: string | null) => path === '/' && view === 'channels' },
-  { href: '/?view=messages', label: 'Messages', match: (path: string, view: string | null) => path === '/' && view === 'messages' },
+  { href: '/?view=messages', label: 'Inbox', match: (path: string, view: string | null) => path === '/' && view === 'messages' },
 ];
+
+function NavLabel({ label, unreadCount }: { label: string; unreadCount: number }) {
+  return (
+    <span className="inline-flex items-center gap-1.5">
+      {label}
+      {label === 'Inbox' && unreadCount > 0 && (
+        <span className="inline-flex min-w-[1.15rem] items-center justify-center rounded-full bg-[var(--gold)] px-1 text-[10px] font-semibold leading-4 text-black">
+          {unreadCount > 99 ? '99+' : unreadCount}
+        </span>
+      )}
+    </span>
+  );
+}
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -22,6 +35,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [trialTokens, setTrialTokens] = useState<number | null>(null);
   const [trialStills, setTrialStills] = useState<number | null>(null);
   const [credits, setCredits] = useState<number | null>(null);
+  const [unreadCount, setUnreadCount] = useState(0);
 
   useEffect(() => {
     const sync = () => {
@@ -54,6 +68,30 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     };
   }, [pathname]);
 
+  useEffect(() => {
+    const session = readSession();
+    if (!session.token) {
+      setUnreadCount(0);
+      return;
+    }
+    let cancelled = false;
+    const loadUnread = () => {
+      fetch('/api/messages', { headers: { Authorization: `Bearer ${session.token}` } })
+        .then((r) => (r.ok ? r.json() : []))
+        .then((rows) => {
+          if (cancelled || !Array.isArray(rows)) return;
+          setUnreadCount(rows.reduce((sum: number, row: { unread?: number }) => sum + (row.unread || 0), 0));
+        })
+        .catch(() => {});
+    };
+    loadUnread();
+    const id = window.setInterval(loadUnread, 30000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [user?.id, pathname, view]);
+
   const profileHref = user ? `/u/${user.username}` : '/login';
 
   return (
@@ -75,7 +113,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 href={item.href}
                 className={`studio-nav-link ${item.match(pathname, view) ? 'active' : ''}`}
               >
-                {item.label}
+                <NavLabel label={item.label} unreadCount={unreadCount} />
               </Link>
             ))}
             <Link href={profileHref} className={`studio-nav-link ${pathname.startsWith('/u/') ? 'active' : ''}`}>
@@ -133,7 +171,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <div className="flex flex-col gap-1">
               {NAV.map((item) => (
                 <Link key={item.href} href={item.href} onClick={() => setOpen(false)} className="studio-nav-link">
-                  {item.label}
+                  <NavLabel label={item.label} unreadCount={unreadCount} />
                 </Link>
               ))}
               <Link href={profileHref} onClick={() => setOpen(false)} className="studio-nav-link">

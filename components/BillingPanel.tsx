@@ -131,8 +131,8 @@ export default function BillingPanel({
       const data = await res.json();
       if (!res.ok) {
         if (data.code === 'STRIPE_NOT_CONFIGURED' || data.code === 'PRICE_NOT_CONFIGURED') {
-          toast.error(data.error || 'Payments not configured yet', {
-            description: 'Set Stripe keys + price IDs in env, then retry.',
+          toast.error(data.error || 'Checkout is not live yet', {
+            description: 'Plans still display. Try again once payments are connected.',
           });
         } else {
           toast.error(data.error || 'Checkout failed');
@@ -197,11 +197,11 @@ export default function BillingPanel({
     <div className="max-w-6xl mx-auto px-6 py-10">
       <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
         <div>
-          <div className="uppercase tracking-[3px] text-xs text-[var(--gold)] mb-1">REVENUE ENGINE</div>
+          <div className="uppercase tracking-[3px] text-xs text-[var(--gold)] mb-1">MEMBERSHIP</div>
           <h1 className="font-display text-5xl tracking-tight">Membership & Credits</h1>
           <p className="text-white/60 mt-2 max-w-xl">
-            Monthly plan for predictable access. Credits for every frame and clip. Top up anytime —
-            pay only for what you generate.
+            Hold a monthly membership for studio access. Spend credits on every frame and clip. Top up
+            anytime and pay for what you generate.
           </p>
         </div>
         {onClose && (
@@ -309,14 +309,14 @@ export default function BillingPanel({
             </p>
             <p className="text-white/50">
               {(account.costs as { episodeNote?: string }).episodeNote ||
-                'Grok video costs real money per second. Allotment is a monthly budget, not a bank vault.'}
+                'Grok video is billed by the second. Treat the monthly allotment as a production budget for this cut.'}
             </p>
             {account.costs.newcomerHint && <p className="text-white/50">{account.costs.newcomerHint}</p>}
           </div>
           {!account.paymentsReady && (
             <div className="mt-4 text-xs text-amber-400/90 border border-amber-400/30 rounded-xl px-3 py-2">
-              Stripe not fully configured on this deployment. Plans & packs show correctly; checkout
-              activates when STRIPE_* env vars are set.
+              Checkout is not live on this deployment yet. Plans and packs still display; upgrades open
+              when payments are connected.
             </div>
           )}
         </div>

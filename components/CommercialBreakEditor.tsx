@@ -36,14 +36,14 @@ export default function CommercialBreakEditor({
   return (
     <div className="mt-8 rounded-3xl border border-[var(--gold)]/25 bg-[#0e0c12] p-5">
       <div className="marquee-kicker mb-2">Sponsor inserts</div>
-      <h3 className="font-display text-2xl">Commercial breaks</h3>
+      <h3 className="font-display text-2xl">Sponsor Breaks</h3>
       <p className="mt-1 text-sm text-white/60">
-        Attach pre-roll, mid-roll, or post-roll spots. Mid-rolls play after the chosen shot.
+        Place pre-roll, mid-roll, or post-roll sponsor spots. Mid-rolls play after the chosen shot. Credit each sponsor on the watch page.
       </p>
 
       {spots.length === 0 ? (
         <p className="mt-4 text-sm text-white/45">
-          No spots yet. Create commercials in the Commercials desk, then attach them here.
+          No spots yet. Create sponsor spots on the Sponsor desk, then attach them here.
         </p>
       ) : (
         <div className="mt-4 flex flex-wrap gap-2">

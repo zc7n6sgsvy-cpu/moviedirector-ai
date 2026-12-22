@@ -82,7 +82,7 @@ export default function CommercialsPage() {
       setTagline('');
       setCtaUrl('');
       setVideoUrl('');
-      toast.success('Commercial spot saved');
+      toast.success('Sponsor spot saved');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Save failed');
     } finally {
@@ -102,8 +102,8 @@ export default function CommercialsPage() {
   if (!token && !loading) {
     return (
       <div className="mx-auto max-w-3xl px-6 py-20 text-center">
-        <div className="marquee-kicker mb-3">Commercials / Sponsors</div>
-        <h1 className="font-display text-4xl">Sign in to manage sponsor spots</h1>
+        <div className="marquee-kicker mb-3">Sponsor Breaks</div>
+        <h1 className="font-display text-4xl">Sign in to place and credit sponsor spots</h1>
         <Link href="/login" className="btn-gold mt-6 inline-flex rounded-full px-6 py-2">Sign in</Link>
       </div>
     );
@@ -111,15 +111,15 @@ export default function CommercialsPage() {
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8">
-      <div className="marquee-kicker mb-2">Commercials / Sponsors</div>
+      <div className="marquee-kicker mb-2">Sponsor Breaks</div>
       <h1 className="font-display text-5xl tracking-tight">Sponsor desk</h1>
       <p className="mt-3 max-w-2xl text-white/65">
-        Create spots by upload, public URL, or a generated commercial project. Attach them as pre-roll, mid-roll, or post-roll from any show or movie Launch tab.
+        Place pre-roll, mid-roll, and post-roll sponsor spots on your shows and movies. Credit each sponsor on the watch page and keep your Partner Roster current. Upload a spot, paste a public URL, or generate one in the studio.
       </p>
 
       {degraded && (
         <div className="degraded-banner mt-6 rounded-2xl px-4 py-3 text-sm">
-          Commercial archive is temporarily unreachable. Existing playback on published titles is unchanged.
+          Sponsor archive is temporarily unreachable. Existing playback on published titles is unchanged.
         </div>
       )}
 
@@ -146,7 +146,7 @@ export default function CommercialsPage() {
         <div className="space-y-3">
           {loading && <div className="text-white/50">Loading spots…</div>}
           {!loading && spots.length === 0 && (
-            <div className="empty-stage rounded-3xl p-8 text-center text-white/45">No commercial spots yet.</div>
+            <div className="empty-stage rounded-3xl p-8 text-center text-white/45">No sponsor spots yet. Place your first pre-roll, mid-roll, or post-roll.</div>
           )}
           {spots.map((spot) => (
             <div key={spot.id} className="director-card overflow-hidden rounded-3xl">

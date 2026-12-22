@@ -72,8 +72,9 @@ export default function ContinuityLockPanel({
         <div className="marquee-kicker mb-2">Continuity Lock</div>
         <h2 className="font-display text-4xl tracking-tight">Multi-Plate Asset Rig</h2>
         <p className="mt-2 max-w-2xl text-white/65">
-          Lock up to 14 reference images for grok-imagine-video-1.5. Cast, wardrobe, sets, detail sheets, and hand-drawn plates travel with every shot.
-          Drafts without locks can use grok-imagine-video-1.5-lite.
+          Your cast, locked across every scene. Lock up to 14 reference images for Grok Imagine Video 1.5.
+          Cast, wardrobe, sets, detail sheets, and hand-drawn plates travel with every shot.
+          Drafts without locks can use Grok Imagine Video 1.5 Lite.
         </p>
       </div>
 
