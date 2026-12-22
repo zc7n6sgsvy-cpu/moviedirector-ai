@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import FeedItem from '@/models/FeedItem';
 import Project from '@/models/Project';
+import User from '@/models/User';
+import { normalizeBrandWatermark } from '@/lib/brand-watermark';
 import { serializeFeedItem } from '@/lib/serialize';
 import { buildWatchPlaylist, sponsorCreditsFromBreaks } from '@/lib/commercials';
 import { commercialIdsFromBreaks, loadOwnedCommercialSpots } from '@/lib/commercial-spots';
@@ -39,6 +41,8 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
       (project as { userId?: unknown } | null)?.userId || item.creatorId,
       commercialIdsFromBreaks(breaks)
     );
+    const creator = await User.findById(item.creatorId).select('brandWatermark');
+    const brandWatermark = normalizeBrandWatermark(creator?.brandWatermark);
 
     return NextResponse.json({
       ...serializeFeedItem(item.toObject()),
@@ -53,6 +57,7 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ id:
         .find(Boolean) || null,
       masterRenders: (project as { masterRenders?: unknown[] } | null)?.masterRenders || [],
       aspectRatio: ((project as { generationSettings?: { aspectRatio?: string } } | null)?.generationSettings?.aspectRatio) || '16:9',
+      brandWatermark,
       playlist: buildWatchPlaylist({
         title: item.title,
         shots,

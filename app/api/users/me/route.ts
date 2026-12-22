@@ -6,6 +6,7 @@ import FeedItem from '@/models/FeedItem';
 import { requireAuth } from '@/lib/auth';
 import { sanitizeOwnerPartners } from '@/lib/studio-profile';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
+import { mergeBrandWatermark, normalizeBrandWatermark } from '@/lib/brand-watermark';
 import { RETURN_AFTER } from '@/lib/mongo-options';
 
 export async function GET(req: NextRequest) {
@@ -27,6 +28,7 @@ export async function GET(req: NextRequest) {
     bio: user.bio || '',
     avatarUrl: user.avatarUrl,
     bannerUrl: user.bannerUrl,
+    brandWatermark: normalizeBrandWatermark(user.brandWatermark),
     crew: user.crew || [],
     partners: user.partners || [],
     partnerRosterPublic: Boolean(user.partnerRosterPublic),
@@ -78,6 +80,9 @@ export async function PATCH(req: NextRequest) {
   }
   if (body.partnerRosterPublic !== undefined) updates.partnerRosterPublic = Boolean(body.partnerRosterPublic);
   if (body.trainingDataOptOut !== undefined) updates.trainingDataOptOut = Boolean(body.trainingDataOptOut);
+  if (body.brandWatermark !== undefined) {
+    updates.brandWatermark = mergeBrandWatermark(current.brandWatermark, body.brandWatermark);
+  }
   if (body.crew !== undefined) {
     updates.crew = Array.isArray(body.crew)
       ? body.crew
@@ -105,6 +110,7 @@ export async function PATCH(req: NextRequest) {
     bio: user.bio || '',
     avatarUrl: user.avatarUrl,
     bannerUrl: user.bannerUrl,
+    brandWatermark: normalizeBrandWatermark(user.brandWatermark),
     crew: user.crew || [],
     partners: user.partners || [],
     partnerRosterPublic: Boolean(user.partnerRosterPublic),

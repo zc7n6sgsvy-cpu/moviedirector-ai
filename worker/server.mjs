@@ -38,6 +38,77 @@ async function stitchClips(clipUrls, outputPath, workDir) {
   await execFileAsync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', outputPath]);
 }
 
+function clamp(value, min, max, fallback) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function shouldApplyWatermark(settings, override) {
+  if (override === 'off' || override === false) return false;
+  if (!settings?.imageUrl || typeof settings.imageUrl !== 'string' || !settings.imageUrl.startsWith('https://')) {
+    return false;
+  }
+  if (override === 'on' || override === true) return true;
+  return settings.enabled !== false;
+}
+
+function watermarkFilter(settings, width, height) {
+  const scale = clamp(settings.scale, 0.08, 0.3, 0.15);
+  const opacity = clamp(settings.opacity, 0.15, 1, 0.75);
+  const position = ['top-left', 'top-right', 'bottom-left', 'bottom-right'].includes(settings.position)
+    ? settings.position
+    : 'bottom-right';
+  const markWidth = Math.max(8, Math.round(width * scale));
+  const margin = Math.max(16, Math.round(Math.min(width, height) * 0.03));
+  const x = position.endsWith('right') ? `W-w-${margin}` : String(margin);
+  const y = position.startsWith('bottom') ? `H-h-${margin}` : String(margin);
+  return `[1:v]scale=${markWidth}:-1,format=rgba,colorchannelmixer=aa=${opacity.toFixed(2)}[wm];[0:v][wm]overlay=${x}:${y}:format=auto`;
+}
+
+async function applyBrandWatermark(workDir, inputPath, settings, override, plan) {
+  const snapshot = { watermarkApplied: false };
+  if (!shouldApplyWatermark(settings, override)) {
+    return { outputPath: inputPath, snapshot };
+  }
+  const width = Number(plan?.width) || 1920;
+  const height = Number(plan?.height) || 1080;
+  const watermarkPath = path.join(workDir, 'brand-watermark');
+  const markedPath = path.join(workDir, 'final-watermarked.mp4');
+  try {
+    await downloadFile(settings.imageUrl, watermarkPath);
+    await execFileAsync('ffmpeg', [
+      '-y',
+      '-i',
+      inputPath,
+      '-i',
+      watermarkPath,
+      '-filter_complex',
+      watermarkFilter(settings, width, height),
+      '-c:v',
+      'libx264',
+      '-pix_fmt',
+      'yuv420p',
+      '-c:a',
+      'copy',
+      markedPath,
+    ]);
+    return {
+      outputPath: markedPath,
+      snapshot: {
+        watermarkApplied: true,
+        watermarkPosition: settings.position || 'bottom-right',
+        watermarkImageUrl: settings.imageUrl,
+        watermarkOpacity: clamp(settings.opacity, 0.15, 1, 0.75),
+        watermarkScale: clamp(settings.scale, 0.08, 0.3, 0.15),
+      },
+    };
+  } catch (err) {
+    console.warn('Brand watermark overlay skipped; finishing the episode render without the mark.', err?.message || err);
+    return { outputPath: inputPath, snapshot };
+  }
+}
+
 async function updateJob(jobId, payload) {
   const api = process.env.MOVIEDIRECTOR_API_URL;
   if (!api) return;
@@ -75,7 +146,8 @@ const server = http.createServer(async (req, res) => {
   req.on('data', (chunk) => { body += chunk; });
   req.on('end', async () => {
     try {
-      const { jobId, clipUrls, projectTitle } = JSON.parse(body);
+      const parsed = JSON.parse(body);
+      const { jobId, clipUrls, projectTitle, brandWatermark, watermark, assemblyPlan, masterEpisode } = parsed;
       if (!jobId || !clipUrls?.length) throw new Error('jobId and clipUrls required');
 
       await updateJob(jobId, { status: 'processing', progress: 10 });
@@ -86,17 +158,26 @@ const server = http.createServer(async (req, res) => {
       await stitchClips(clipUrls, outputPath, workDir);
       await updateJob(jobId, { status: 'processing', progress: 80 });
 
-      const file = await fs.readFile(outputPath);
+      const marked = masterEpisode
+        ? await applyBrandWatermark(workDir, outputPath, brandWatermark, watermark, assemblyPlan)
+        : { outputPath, snapshot: { watermarkApplied: false } };
+
+      const file = await fs.readFile(marked.outputPath);
       const blob = await put(`renders/${jobId}.mp4`, file, {
         access: 'public',
         contentType: 'video/mp4',
         addRandomSuffix: true,
       });
 
-      await updateJob(jobId, { status: 'done', progress: 100, outputUrl: blob.url });
+      await updateJob(jobId, {
+        status: 'done',
+        progress: 100,
+        outputUrl: blob.url,
+        ...marked.snapshot,
+      });
 
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ success: true, outputUrl: blob.url, projectTitle }));
+      res.end(JSON.stringify({ success: true, outputUrl: blob.url, projectTitle, ...marked.snapshot }));
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Render failed';
       try {

@@ -7,6 +7,15 @@ import { canvasSize, projectAspectRatio } from '@/lib/aspect-ratio';
 import { shotsForEpisode } from '@/lib/episode-hierarchy';
 import { buildWatchPlaylist, type CommercialSpot } from '@/lib/commercials';
 import { isHttpsUrl } from '@/lib/safe-url';
+import {
+  buildBrandWatermarkFfmpegArgs,
+  normalizeBrandWatermark,
+  shouldApplyBrandWatermark,
+  watermarkSnapshot,
+  type BrandWatermarkOverride,
+  type BrandWatermarkSettings,
+  type BrandWatermarkSnapshot,
+} from '@/lib/brand-watermark';
 
 export type MasterSegment = {
   id: string;
@@ -231,7 +240,53 @@ async function normalizeClip(
   return renderTitleCard(workDir, index, plan, segment.title, segment.durationSec);
 }
 
-export async function renderMasterEpisodeFile(plan: MasterEpisodePlan): Promise<Buffer> {
+export type MasterRenderResult = {
+  buffer: Buffer;
+  watermark: BrandWatermarkSnapshot;
+};
+
+export async function applyBrandWatermarkToFile(opts: {
+  workDir: string;
+  inputPath: string;
+  plan: MasterEpisodePlan;
+  settings?: BrandWatermarkSettings | null;
+  override?: BrandWatermarkOverride;
+}): Promise<{ outputPath: string; snapshot: BrandWatermarkSnapshot }> {
+  const settings = normalizeBrandWatermark(opts.settings);
+  const skipped = { outputPath: opts.inputPath, snapshot: watermarkSnapshot(settings, false) };
+  if (!shouldApplyBrandWatermark(settings, opts.override) || !settings.imageUrl) {
+    return skipped;
+  }
+
+  const watermarkPath = path.join(opts.workDir, 'brand-watermark');
+  const markedPath = path.join(opts.workDir, 'master-watermarked.mp4');
+  try {
+    await downloadHttps(settings.imageUrl, watermarkPath);
+    const args = buildBrandWatermarkFfmpegArgs({
+      inputPath: opts.inputPath,
+      watermarkPath,
+      outputPath: markedPath,
+      videoWidth: opts.plan.width,
+      videoHeight: opts.plan.height,
+      settings,
+      override: opts.override,
+    });
+    if (!args) return skipped;
+    await runFfmpeg(args);
+    return { outputPath: markedPath, snapshot: watermarkSnapshot(settings, true) };
+  } catch (err) {
+    console.warn(
+      'Brand watermark overlay skipped; finishing the episode render without the mark.',
+      err instanceof Error ? err.message : err
+    );
+    return skipped;
+  }
+}
+
+export async function renderMasterEpisodeFile(
+  plan: MasterEpisodePlan,
+  watermark?: { settings?: BrandWatermarkSettings | null; override?: BrandWatermarkOverride }
+): Promise<MasterRenderResult> {
   if (!planHasProgramMedia(plan)) {
     throw new Error('Need at least one episode shot with a frame or clip before rendering.');
   }
@@ -250,7 +305,14 @@ export async function renderMasterEpisodeFile(plan: MasterEpisodePlan): Promise<
     await writeFile(listPath, parts.map((file) => `file '${file.replace(/'/g, "'\\''")}'`).join('\n'));
     const outputPath = path.join(workDir, 'master.mp4');
     await runFfmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', outputPath]);
-    return await readFile(outputPath);
+    const marked = await applyBrandWatermarkToFile({
+      workDir,
+      inputPath: outputPath,
+      plan,
+      settings: watermark?.settings,
+      override: watermark?.override,
+    });
+    return { buffer: await readFile(/*turbopackIgnore: true*/ marked.outputPath), watermark: marked.snapshot };
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
@@ -274,7 +336,15 @@ export function masterUrlForEpisode(project: Project, episodeId?: string | null)
 
 export function upsertMasterRender(
   project: Project,
-  entry: { episodeId?: string; url: string; renderedAt: string; aspectRatio: string }
+  entry: {
+    episodeId?: string;
+    url: string;
+    renderedAt: string;
+    aspectRatio: string;
+    watermarkApplied?: boolean;
+    watermarkPosition?: string;
+    watermarkImageUrl?: string;
+  }
 ): Project {
   const rest = (project.masterRenders || []).filter((row) => (row.episodeId || '') !== (entry.episodeId || ''));
   return { ...project, masterRenders: [...rest, entry] };

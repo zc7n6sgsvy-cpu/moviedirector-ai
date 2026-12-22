@@ -286,6 +286,11 @@ export interface MasterRenderRecord {
   url: string;
   renderedAt: string;
   aspectRatio: string;
+  watermarkApplied?: boolean;
+  watermarkPosition?: string;
+  watermarkImageUrl?: string;
+  watermarkOpacity?: number;
+  watermarkScale?: number;
 }
 
 export interface WorldBible {

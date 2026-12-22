@@ -1,8 +1,17 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
+import type { BrandWatermarkPosition } from '@/lib/brand-watermark';
 
 export type PlanId = 'free' | 'creator' | 'pro' | 'studio';
 export type PlanStatus = 'active' | 'past_due' | 'canceled' | 'trialing' | 'incomplete';
 export type FirstCutStatus = 'not_started' | 'in_progress' | 'completed' | 'skipped';
+
+export interface IBrandWatermark {
+  enabled: boolean;
+  imageUrl?: string;
+  position: BrandWatermarkPosition;
+  opacity: number;
+  scale: number;
+}
 
 export interface IUser extends Document {
   username: string;
@@ -11,6 +20,7 @@ export interface IUser extends Document {
   bio?: string;
   avatarUrl?: string;
   bannerUrl?: string;
+  brandWatermark?: IBrandWatermark;
   email?: string;
   crew?: Array<{ name: string; role: string; username?: string }>;
   partners?: Array<{
@@ -68,6 +78,17 @@ const UserSchema: Schema = new Schema({
   bio: { type: String, maxlength: 600 },
   avatarUrl: { type: String },
   bannerUrl: { type: String },
+  brandWatermark: {
+    enabled: { type: Boolean, default: false },
+    imageUrl: { type: String },
+    position: {
+      type: String,
+      enum: ['top-left', 'top-right', 'bottom-left', 'bottom-right'],
+      default: 'bottom-right',
+    },
+    opacity: { type: Number, default: 0.75, min: 0.15, max: 1 },
+    scale: { type: Number, default: 0.15, min: 0.08, max: 0.3 },
+  },
   crew: { type: [Schema.Types.Mixed], default: [] },
   partners: { type: [Schema.Types.Mixed], default: [] },
   partnerRosterPublic: { type: Boolean, default: false },

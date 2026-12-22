@@ -6,6 +6,7 @@ import CinemaPlayer from '@/components/CinemaPlayer';
 import type { ProgramClip } from '@/lib/commercials';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
 import AuthorshipTrailDrawer from '@/components/AuthorshipTrailDrawer';
+import type { BrandWatermarkSettings } from '@/lib/brand-watermark';
 
 type WatchPayload = {
   id?: string;
@@ -19,6 +20,7 @@ type WatchPayload = {
   format?: string;
   masterEpisodeUrl?: string | null;
   aspectRatio?: string;
+  brandWatermark?: BrandWatermarkSettings | null;
 };
 
 export default function WatchPage({ params }: { params: Promise<{ id: string }> }) {
@@ -74,7 +76,12 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
             <video src={data.masterEpisodeUrl} controls playsInline className="w-full" />
           </div>
         ) : (
-          <CinemaPlayer playlist={data.playlist || []} title={data.title} aspectRatio={data.aspectRatio} />
+          <CinemaPlayer
+            playlist={data.playlist || []}
+            title={data.title}
+            aspectRatio={data.aspectRatio}
+            brandWatermark={data.brandWatermark}
+          />
         )}
       </div>
 

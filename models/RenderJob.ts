@@ -12,6 +12,11 @@ export interface IRenderJob extends Document {
   masterEpisode?: boolean;
   aspectRatio?: string;
   assemblyPlan?: Record<string, unknown>;
+  watermarkApplied?: boolean;
+  watermarkPosition?: string;
+  watermarkImageUrl?: string;
+  watermarkOpacity?: number;
+  watermarkScale?: number;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -28,6 +33,11 @@ const RenderJobSchema = new Schema<IRenderJob>({
   masterEpisode: { type: Boolean, default: false },
   aspectRatio: String,
   assemblyPlan: Schema.Types.Mixed,
+  watermarkApplied: { type: Boolean, default: false },
+  watermarkPosition: String,
+  watermarkImageUrl: String,
+  watermarkOpacity: Number,
+  watermarkScale: Number,
 }, { timestamps: true });
 
 const RenderJob: Model<IRenderJob> =

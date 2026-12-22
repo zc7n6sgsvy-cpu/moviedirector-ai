@@ -53,6 +53,12 @@ import { hasPaidGenerationAccess } from '@/lib/trial-tokens';
 import { engineSpec } from '@/lib/video/engines';
 import { PRODUCT_TOUR_STEPS } from '@/lib/product-tour';
 import { isValidObjectId } from '@/lib/ids';
+import BrandWatermarkOverlay from '@/components/BrandWatermarkOverlay';
+import {
+  DEFAULT_BRAND_WATERMARK,
+  normalizeBrandWatermark,
+  type BrandWatermarkSettings,
+} from '@/lib/brand-watermark';
 import type { ProjectType, Shot, Character, StyleTemplate, Channel, Project } from '@/lib/types';
 import { PROJECT_TYPES as SHARED_PROJECT_TYPES } from '@/lib/types';
 import {
@@ -282,6 +288,9 @@ export default function MovieDirector() {
   const [editingShotId, setEditingShotId] = useState<string | null>(null);
   const [showMovieRender, setShowMovieRender] = useState(false);
   const [movieRenderProgress, setMovieRenderProgress] = useState(0);
+  const [movieRenderPhase, setMovieRenderPhase] = useState<'preview' | 'running'>('preview');
+  const [brandWatermark, setBrandWatermark] = useState<BrandWatermarkSettings>(DEFAULT_BRAND_WATERMARK);
+  const [renderWatermarkOn, setRenderWatermarkOn] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [resetToken, setResetToken] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
@@ -723,6 +732,22 @@ export default function MovieDirector() {
       loadConversations(token).then(setConversations);
     }
   }, [currentUser, token, currentView]);
+
+  useEffect(() => {
+    if (!token) {
+      setBrandWatermark(DEFAULT_BRAND_WATERMARK);
+      setRenderWatermarkOn(false);
+      return;
+    }
+    fetch('/api/users/me', { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((me) => {
+        const next = normalizeBrandWatermark(me?.brandWatermark);
+        setBrandWatermark(next);
+        setRenderWatermarkOn(Boolean(next.enabled && next.imageUrl));
+      })
+      .catch(() => {});
+  }, [token]);
 
   function requireAuth(action: string): boolean {
     if (currentUser && token) return true;
@@ -2582,6 +2607,26 @@ export default function MovieDirector() {
     }));
   }
 
+  function openMasterRenderPreview(project: Project) {
+    const clips = project.shots.map(s => s.videoUrl).filter(Boolean) as string[];
+    const stills = project.shots.filter((s) => s.imageUrl).length;
+
+    if (clips.length < 1 && stills < 1) {
+      toast.error('Need at least one generated frame or clip to render a master episode.');
+      return;
+    }
+
+    if (!token) {
+      toast.error('Sign in to render your film');
+      setShowAuthModal(true);
+      return;
+    }
+
+    setMovieRenderPhase('preview');
+    setMovieRenderProgress(0);
+    setShowMovieRender(true);
+  }
+
   async function renderFullMovie(project: Project) {
     const clips = project.shots.map(s => s.videoUrl).filter(Boolean) as string[];
     const stills = project.shots.filter((s) => s.imageUrl).length;
@@ -2598,6 +2643,7 @@ export default function MovieDirector() {
     }
 
     setShowMovieRender(true);
+    setMovieRenderPhase('running');
     setMovieRenderProgress(5);
 
     try {
@@ -2612,6 +2658,7 @@ export default function MovieDirector() {
           episodeId: selectedEpisodeId || project.episodes?.[0]?.id,
           includeOpener: true,
           includeCredits: true,
+          watermark: renderWatermarkOn ? 'on' : 'off',
         }),
       });
       const data = await res.json();
@@ -2627,12 +2674,15 @@ export default function MovieDirector() {
               url: data.outputUrl,
               renderedAt: new Date().toISOString(),
               aspectRatio: projectAspectRatio(p),
+              watermarkApplied: Boolean(data.watermarkApplied),
+              watermarkPosition: data.watermarkPosition,
+              watermarkImageUrl: data.watermarkImageUrl,
             },
           ],
         }));
         setMovieRenderProgress(100);
         toast.success('Master episode MP4 is ready');
-        setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); }, 1200);
+        setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); setMovieRenderPhase('preview'); }, 1200);
         return;
       }
 
@@ -2673,7 +2723,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
         a.click();
         setMovieRenderProgress(100);
         toast.success('Export package ready (includes ffmpeg instructions)');
-        setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); }, 1200);
+        setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); setMovieRenderPhase('preview'); }, 1200);
         return;
       }
 
@@ -2697,6 +2747,9 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                 url: job.outputUrl,
                 renderedAt: new Date().toISOString(),
                 aspectRatio: projectAspectRatio(p),
+                watermarkApplied: Boolean(job.watermarkApplied),
+                watermarkPosition: job.watermarkPosition,
+                watermarkImageUrl: job.watermarkImageUrl,
               },
             ],
           }));
@@ -2705,18 +2758,20 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
           a.download = `${project.title.toLowerCase().replace(/\s+/g, '-')}.mp4`;
           a.click();
           toast.success('Full movie rendered!');
-          setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); }, 1200);
+          setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); setMovieRenderPhase('preview'); }, 1200);
         } else if (job.status === 'failed') {
           clearInterval(poll);
           toast.error(job.error || 'Render failed');
           setShowMovieRender(false);
           setMovieRenderProgress(0);
+          setMovieRenderPhase('preview');
         }
       }, 5000);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Render failed');
       setShowMovieRender(false);
       setMovieRenderProgress(0);
+      setMovieRenderPhase('preview');
     }
   }
 
@@ -4868,8 +4923,18 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     >
                       {activeGenJob ? `GENERATING ${activeGenJob.progress}%` : 'BATCH GENERATE ALL CLIPS'}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setRenderWatermarkOn((v) => !v)}
+                      className={`rounded-2xl px-4 py-2 text-xs uppercase tracking-widest ${
+                        renderWatermarkOn ? 'bg-[var(--gold)] text-black' : 'btn-outline'
+                      }`}
+                      title="Flip Brand Watermark off for a clean master"
+                    >
+                      Brand Watermark: {renderWatermarkOn ? 'On' : 'Off'}
+                    </button>
                     <button 
-                      onClick={() => renderFullMovie(selectedProject)} 
+                      onClick={() => openMasterRenderPreview(selectedProject)} 
                       disabled={selectedProject.shots.filter(s => s.videoUrl || s.imageUrl).length < 1}
                       className="btn-gold px-8 py-2 rounded-2xl text-sm text-black flex items-center gap-2 disabled:opacity-40"
                       title="Bake a master episode MP4 with opener, commercials, and loudness normalize"
@@ -4878,6 +4943,15 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     </button>
                   </div>
                 </div>
+
+                {!brandWatermark.imageUrl && currentUser && (
+                  <div className="mb-4 text-xs text-white/50">
+                    No Brand Watermark yet.{' '}
+                    <button type="button" className="text-[var(--gold)] underline" onClick={() => openProfile(currentUser.username)}>
+                      Upload a logo in Studio Profile
+                    </button>
+                  </div>
+                )}
 
                 <div className="mb-4 p-4 rounded-2xl border border-[var(--gold)]/25 bg-[var(--gold)]/5 text-sm text-white/65 max-w-3xl">
                   <strong className="text-[var(--gold)]">AI render</strong> stitches your live clips in
@@ -4925,6 +4999,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                       {selectedProject.shots[currentShotIndex].voiceoverScript && (
                         <div className="absolute bottom-8 left-1/2 -translate-x-1/2 bg-black/80 px-6 py-2 max-w-[80%] text-center italic text-sm">{selectedProject.shots[currentShotIndex].voiceoverScript}</div>
                       )}
+                      <BrandWatermarkOverlay settings={brandWatermark} enabled={renderWatermarkOn} />
                     </div>
                   ) : null}
                 </div>
@@ -5082,7 +5157,11 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/render</div>
-                    <div>Bake a master episode MP4 (masterEpisode, episodeId). Poll GET /api/render/:id. ZIP package is the fallback export.</div>
+                    <div>Bake a master episode MP4 (masterEpisode, episodeId). Pass watermark on|off to stamp or skip the Brand Watermark. Poll GET /api/render/:id. ZIP package is the fallback export.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET/PATCH /api/users/me · POST/DELETE /api/users/me/watermark</div>
+                    <div>Read and update Brand Watermark settings. Upload a PNG, WebP, or JPEG logo up to 2MB, or remove the current mark.</div>
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">Channels &amp; Social</div>
@@ -5289,14 +5368,58 @@ curl -X POST /api/generate/batch \\
       {/* Movie Render Progress Modal (realistic orchestration UX) */}
       <AnimatePresence>
         {showMovieRender && (
-          <div className="fixed inset-0 bg-black/95 z-[200] flex items-center justify-center">
-            <div className="text-center max-w-md">
-              <div className="text-2xl mb-4">Rendering Full Film...</div>
-              <div className="h-2 bg-white/10 rounded mb-3 overflow-hidden">
-                <div className="h-2 bg-[var(--gold)] transition-all" style={{width: `${movieRenderProgress}%`}} />
-              </div>
-              <div className="text-sm text-white/60">{movieRenderProgress}% — Stitching {selectedProject?.shots.filter(s=>s.videoUrl).length || 0} clips into one coherent movie</div>
-              <div className="mt-6 text-xs text-white/40">This is the magic: Grok Imagine generates the footage. We orchestrate the film.</div>
+          <div className="fixed inset-0 bg-black/95 z-[200] flex items-center justify-center p-6">
+            <div className="w-full max-w-lg text-center">
+              {movieRenderPhase === 'preview' ? (
+                <>
+                  <div className="text-2xl mb-4">Review master episode</div>
+                  <div className="relative mb-4 overflow-hidden rounded-2xl border border-white/10 bg-black aspect-video">
+                    {selectedProject?.shots[currentShotIndex]?.videoUrl ? (
+                      <video src={selectedProject.shots[currentShotIndex].videoUrl} className="h-full w-full object-contain" muted playsInline />
+                    ) : selectedProject?.shots[currentShotIndex]?.imageUrl ? (
+                      <img src={selectedProject.shots[currentShotIndex].imageUrl} alt="" className="h-full w-full object-contain" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-white/40">Episode preview</div>
+                    )}
+                    <BrandWatermarkOverlay settings={brandWatermark} enabled={renderWatermarkOn} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRenderWatermarkOn((v) => !v)}
+                    className={`mb-4 rounded-full px-4 py-1.5 text-xs uppercase tracking-widest ${
+                      renderWatermarkOn ? 'bg-[var(--gold)] text-black' : 'border border-white/20 text-white/70'
+                    }`}
+                  >
+                    Brand Watermark: {renderWatermarkOn ? 'On' : 'Off'}
+                  </button>
+                  {!brandWatermark.imageUrl && currentUser && (
+                    <div className="mb-4 text-xs text-white/50">
+                      <button type="button" className="text-[var(--gold)] underline" onClick={() => { setShowMovieRender(false); openProfile(currentUser.username); }}>
+                        Upload a Brand Watermark in Studio Profile
+                      </button>
+                    </div>
+                  )}
+                  <div className="flex justify-center gap-3">
+                    <button type="button" onClick={() => setShowMovieRender(false)} className="btn-outline rounded-xl px-5 py-2 text-sm">Cancel</button>
+                    <button
+                      type="button"
+                      onClick={() => selectedProject && renderFullMovie(selectedProject)}
+                      className="btn-gold rounded-xl px-5 py-2 text-sm text-black"
+                    >
+                      Render Master Episode
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="text-2xl mb-4">Rendering Full Film...</div>
+                  <div className="h-2 bg-white/10 rounded mb-3 overflow-hidden">
+                    <div className="h-2 bg-[var(--gold)] transition-all" style={{width: `${movieRenderProgress}%`}} />
+                  </div>
+                  <div className="text-sm text-white/60">{movieRenderProgress}% — Stitching {selectedProject?.shots.filter(s=>s.videoUrl).length || 0} clips into one coherent movie</div>
+                  <div className="mt-6 text-xs text-white/40">This is the magic: Grok Imagine generates the footage. We orchestrate the film.</div>
+                </>
+              )}
             </div>
           </div>
         )}

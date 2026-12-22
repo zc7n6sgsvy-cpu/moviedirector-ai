@@ -6,9 +6,11 @@ import { MessageCircle, Share2, Film, Users, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import StarRating from './StarRating';
 import SharePanel from './SharePanel';
+import BrandWatermarkCard from './BrandWatermarkCard';
 import type { FeedFilm } from './FilmDetailModal';
 import type { CrewCredit, PartnerRecord } from '@/lib/studio-profile';
 import { cssUrlValue, sanitizeHttpsUrl } from '@/lib/safe-url';
+import { normalizeBrandWatermark, type BrandWatermarkSettings } from '@/lib/brand-watermark';
 
 export type ProfileData = {
   id: string;
@@ -74,6 +76,8 @@ export default function UserProfile({
   const [partnerKind, setPartnerKind] = useState<PartnerRecord['kind']>('sponsor');
   const [crewName, setCrewName] = useState('');
   const [crewRole, setCrewRole] = useState('');
+  const [brandWatermark, setBrandWatermark] = useState<BrandWatermarkSettings>(normalizeBrandWatermark(null));
+  const [watermarkReady, setWatermarkReady] = useState(false);
 
   useEffect(() => {
     queueMicrotask(() => setLoading(true));
@@ -98,8 +102,12 @@ export default function UserProfile({
               if (me && typeof me.trainingDataOptOut === 'boolean') {
                 setTrainingDataOptOut(me.trainingDataOptOut);
               }
+              if (me?.brandWatermark) setBrandWatermark(normalizeBrandWatermark(me.brandWatermark));
             })
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => setWatermarkReady(true));
+        } else {
+          setWatermarkReady(false);
         }
       })
       .catch(() => toast.error('Studio profile unavailable'))
@@ -251,6 +259,10 @@ export default function UserProfile({
             </div>
           ) : (
             profile.bio && <p className="mt-5 max-w-2xl text-white/70">{profile.bio}</p>
+          )}
+
+          {profile.isOwnProfile && token && watermarkReady && (
+            <BrandWatermarkCard token={token} initial={brandWatermark} onChange={setBrandWatermark} />
           )}
 
           {profile.isOwnProfile && (

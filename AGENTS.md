@@ -13,6 +13,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - The product must feel like a professional director's console, not a toy.
 - MovieDirector.ai is The Studio For Movie Directors: shows and movies are produced, watched, sponsored, and credited.
 - Every production keeps a timestamped Authorship Trail with a deterministic SHA-256 fingerprint.
+- Directors can upload a Brand Watermark and stamp it onto full-episode renders, with an On/Off switch for a clean master.
 - Directing-agent interactions (First AD, Script Presets, Pro Beats, Narrative Engine) log sanitized training events that directors can opt out of, with admin JSONL unload for a later in-house agent.
 - New studios on `/studio` get a guided 1-click starter show instead of a blank slate.
 - `/studio` and the workspace follow one linear rail: 1. Concept & Script → 2. Cast, Sets & Props → 3. Episode Shots → 4. Sponsor Breaks → 5. Render & Publish.

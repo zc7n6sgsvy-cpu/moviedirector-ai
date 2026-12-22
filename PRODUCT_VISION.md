@@ -78,6 +78,7 @@ Differentiation:
 6. **Assemble & Export**
    - Play full sequence.
    - One-click **Render Master Episode** bakes ordered shots, transitions, sponsor breaks, optional opener/credits, and loudness-normalized audio into a Blob MP4.
+   - Directors can upload a Brand Watermark on the studio profile and stamp it onto full-episode renders, with a one-click On/Off switch for a clean master.
    - `/watch/[id]` plays the master when it exists, otherwise the clip playlist.
 
 7. **Launch (Distribution)**
@@ -115,6 +116,7 @@ Differentiation:
 - Starter trial tokens grant new users lite 480p generations, with a daily spend guardrail.
 - Authorship Trail certificates are live for studio export and public watch pages.
 - Directing-agent training events (First AD, Script Presets, Pro Beats, Narrative Engine) log to a portable JSONL unload path, with sanitization, opt-out, and admin export.
+- Brand Watermark upload and automatic full-episode overlay, with a per-render On/Off switch.
 
 ## Success Metrics for v1 Onboarding
 - New user creates project → generates at least 3 clips → publishes → shares profile link in < 15 minutes.
