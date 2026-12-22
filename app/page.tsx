@@ -3016,33 +3016,30 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             </p>
 
             <div className="mt-16 flex flex-wrap justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => setCurrentView('feed')}
+              <a
+                href="/?view=feed"
                 className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
               >
                 REPERTORY FEED
-              </button>
-              <button
-                type="button"
-                onClick={() => setCurrentView('messages')}
+              </a>
+              <a
+                href="/?view=messages"
                 className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
               >
                 DIRECTOR INBOX
-              </button>
+              </a>
               <a
                 href="/commercials"
                 className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
               >
                 SPONSOR BREAKS
               </a>
-              <button
-                type="button"
-                onClick={() => setCurrentView('social')}
+              <a
+                href="/?view=social"
                 className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
               >
                 SHARE EVERYWHERE — CAPTIONS + LINKS FOR TIKTOK, REELS, X, LINKEDIN
-              </button>
+              </a>
             </div>
           </div>
 
