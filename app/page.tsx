@@ -3461,6 +3461,20 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
       {/* IDEA LAB — Full AI for turning ideas into sitcoms, movies, commercials */}
       {currentView === 'ideas' && (
         <IdeaLabShowcase
+          signedIn={Boolean(currentUser)}
+          token={token}
+          onAuthRequired={() => setShowAuthModal(true)}
+          onCreatedProject={(raw) => {
+            const project = normalizeProject(raw);
+            if (!isValidObjectId(project.id)) {
+              toast.error('Server returned an invalid project id. Try again.');
+              return;
+            }
+            setProjects((prev) => [project, ...prev.filter((p) => !String(p.id).startsWith('demo-'))]);
+            setSelectedProjectId(project.id);
+            setCurrentView('workspace');
+            setActiveTab('treatment');
+          }}
           onFirstCut={() => {
             if (!currentUser) {
               setShowAuthModal(true);
@@ -4968,6 +4982,10 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/generate/batch</div>
                     <div>Queue Grok video generation for multiple shots. Polling via /api/generate/jobs/:id</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/generate/script</div>
+                    <div>Write or refine a free script draft from one sentence. Body: action generate|refine, sentence, scope scene|episode|season, presetId auto or a preset id. Returns draft, presetMatched, presetAuto.</div>
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">GET /api/health</div>

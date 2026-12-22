@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import ScriptBuilderPanel from '@/components/ScriptBuilderPanel';
 
 type SparkId = 'sitcom' | 'film' | 'commercial' | 'trailer';
 
@@ -55,9 +56,21 @@ type IdeaLabShowcaseProps = {
   onFirstCut: () => void;
   onViewPricing: () => void;
   onStartFree: () => void;
+  signedIn?: boolean;
+  token?: string | null;
+  onAuthRequired?: () => void;
+  onCreatedProject?: (project: Record<string, unknown>) => void;
 };
 
-export default function IdeaLabShowcase({ onFirstCut, onViewPricing, onStartFree }: IdeaLabShowcaseProps) {
+export default function IdeaLabShowcase({
+  onFirstCut,
+  onViewPricing,
+  onStartFree,
+  signedIn,
+  token,
+  onAuthRequired,
+  onCreatedProject,
+}: IdeaLabShowcaseProps) {
   const [sparkId, setSparkId] = useState<SparkId>('sitcom');
   const spark = SPARKS.find((item) => item.id === sparkId) || SPARKS[0];
 
@@ -85,6 +98,16 @@ export default function IdeaLabShowcase({ onFirstCut, onViewPricing, onStartFree
             </div>
           ))}
         </div>
+        {signedIn && (
+          <div className="mt-8">
+            <ScriptBuilderPanel
+              signedIn={signedIn}
+              token={token}
+              onAuthRequired={onAuthRequired}
+              onCreatedProject={onCreatedProject}
+            />
+          </div>
+        )}
       </section>
 
       <section className="mb-12">
