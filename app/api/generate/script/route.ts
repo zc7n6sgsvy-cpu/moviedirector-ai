@@ -33,6 +33,7 @@ import {
   isDemoTrainingSession,
   logTrainingEvent,
 } from '@/lib/training-data';
+import { buildRuntimeApiPayload } from '@/lib/runtime-formats';
 
 export const maxDuration = 120;
 
@@ -137,9 +138,12 @@ async function loadProjectContext(userId: string, projectId: string) {
     type: (doc as { type?: string }).type,
     castNames: characters.map((c) => c.name || '').filter(Boolean),
   });
+  const generationSettings = (doc as { generationSettings?: { runtimeMinutes?: unknown } }).generationSettings;
   return {
     ok: true as const,
     type: String((doc as { type?: string }).type || ''),
+    format: String((doc as { format?: string }).format || ''),
+    runtimeMinutes: generationSettings?.runtimeMinutes,
     context,
   };
 }
@@ -176,6 +180,8 @@ export async function POST(req: NextRequest) {
   const input = validated.value;
   let projectType: string | undefined;
   let projectContext = '';
+  let projectRuntime: unknown;
+  let projectFormat: string | undefined;
 
   if (input.projectId) {
     try {
@@ -185,6 +191,8 @@ export async function POST(req: NextRequest) {
       }
       projectType = loaded.type;
       projectContext = loaded.context;
+      projectRuntime = loaded.runtimeMinutes;
+      projectFormat = loaded.format;
     } catch {
       return NextResponse.json({ error: 'Could not load project' }, { status: 500 });
     }
@@ -203,7 +211,12 @@ export async function POST(req: NextRequest) {
     customNote: input.customNote,
   };
 
-  const system = buildSystemPrompt(presetMatched, input.scope);
+  const runtimePayload = buildRuntimeApiPayload({
+    runtimeMinutes: input.runtimeMinutes ?? projectRuntime,
+    projectType,
+    productionFormat: projectFormat,
+  });
+  const system = `${buildSystemPrompt(presetMatched, input.scope)}\n\n${runtimePayload.promptBlock}`;
   let userMsg = '';
 
   if (input.action === 'generate') {
@@ -211,6 +224,8 @@ export async function POST(req: NextRequest) {
       `Sentence: ${input.sentence}`,
       `Scope: ${input.scope}`,
       `Preset: ${preset.label}`,
+      `runtimeMinutes: ${runtimePayload.runtimeMinutes}`,
+      runtimePayload.promptBlock,
       input.customNote ? `Director note: ${input.customNote}` : '',
       projectContext ? `Project context:\n${projectContext}` : '',
       'On generate: design the Cliffhanger Snap first, then plant the Seed backwards into the opening and the Misread into the middle. Cut before the reaction.',
@@ -242,6 +257,8 @@ export async function POST(req: NextRequest) {
         `Sentence: ${input.sentence}`,
         `Scope: ${input.scope}`,
         `Preset: ${preset.label}`,
+        `runtimeMinutes: ${runtimePayload.runtimeMinutes}`,
+        runtimePayload.promptBlock,
         'Mode: match. Keep every locked box and locked Pro Beat word-for-word. Rebuild unlocked boxes and beats so pacing and hook points serve the director edits.',
         openingChanged
           ? 'The Opening changed. Sharpen snap so it pays off the new seed.'
@@ -264,6 +281,8 @@ export async function POST(req: NextRequest) {
         `Sentence: ${input.sentence}`,
         `Scope: ${input.scope}`,
         `Preset: ${preset.label}`,
+        `runtimeMinutes: ${runtimePayload.runtimeMinutes}`,
+        runtimePayload.promptBlock,
         'Mode: custom. Write a fresh variation from the current boxes and the instruction.',
         locked.length && !instructionAsksToRewriteLocks(input.instruction)
           ? 'Preserve locked boxes unless the instruction asks to rewrite them.'
@@ -324,6 +343,8 @@ export async function POST(req: NextRequest) {
       draft: next,
       presetMatched,
       presetAuto,
+      runtimeMinutes: runtimePayload.runtimeMinutes,
+      structure: runtimePayload.structure,
     });
   } catch {
     return NextResponse.json({ error: 'Script writing failed' }, { status: 500 });

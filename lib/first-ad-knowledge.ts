@@ -1,0 +1,184 @@
+/**
+ * Preloaded First AD product knowledge for MovieDirector.ai.
+ * Answers are derived from the real studio UI. Planning and Q&A only.
+ */
+
+export type FirstAdKnowledgeTopic = {
+  id: string;
+  title: string;
+  keywords: string[];
+  answer: string;
+};
+
+export type FirstAdAskContext = {
+  projectTitle?: string;
+  projectType?: string;
+  viewLabel?: string;
+  stationLabel?: string;
+  shotLabel?: string;
+  runtimeMinutes?: number;
+  format?: string;
+};
+
+export const FIRST_AD_STARTER_QUESTIONS = [
+  'What does 4-Shot Coverage do?',
+  'Where do my animated clips go?',
+  'How does Brand Watermark work?',
+] as const;
+
+export const FIRST_AD_KNOWLEDGE: FirstAdKnowledgeTopic[] = [
+  {
+    id: 'nav',
+    title: 'Top nav and views',
+    keywords: ['feed', 'studio', 'sponsors', 'commercials', 'channels', 'inbox', 'profile', 'produce', 'demo', 'nav', 'preview'],
+    answer:
+      'Top nav: Feed screens published films. Studio opens the production slate at /studio. Sponsors is /commercials. Channels holds series subscriptions. Inbox is 1:1 director messages. Studio Profile edits your studio, Brand Watermark, and training opt-out. Produce jumps back to /studio. Signed-out Studio and workspace show the Demo Director preview (Example Preview of the five-step console).',
+  },
+  {
+    id: 'action-rail',
+    title: 'Production Area and 3-Step Action Rail',
+    keywords: ['brief', 'first ad', 'lock beats', 'render whole episode', 'action rail', 'production area', '3-step'],
+    answer:
+      'In the Production Area, the 3-Step Action Rail is: 1) Brief → First AD AI sends premise, format, runtime, and tone to build beats and a shot list. 2) Lock Beats & Shots freezes 3-Box / Pro Beat pins before spend. 3) Render Whole Episode opens the master render review. Video never starts until you confirm that review.',
+  },
+  {
+    id: 'runtime',
+    title: 'Runtime length, adaptive formats, and live quote',
+    keywords: ['runtime', '5m', '7m', '12m', '18m', '22m', 'budget', 'quote', 'token', '480p', '720p', '1080p', 'half-hour'],
+    answer:
+      'Runtime pills are 5m, 7m, 12m, 18m, and 22m. Sitcom defaults to 12m. Structures adapt: 5m Mini-Episode Short, 7m Web Episode, 12m Half-Block Episode, 18m Streaming Half-Hour, 22m Full Broadcast Half-Hour. The live Estimated Budget Range shows First AD text cost, target shot count, and 480p Draft vs 720p/1080p Hero ranges. Quotes are estimates so you can size runtime before generating.',
+  },
+  {
+    id: 'script-presets',
+    title: 'Script Presets and Idea Lab',
+    keywords: ['script', 'preset', 'idea lab', '3-box', 'pro beats', 'lock pin', 'cliffhanger', 'seed', 'misread', 'snap', 'match my edits', 'custom rewrite', 'season'],
+    answer:
+      'Idea Lab and Script Control can write from one sentence into Scene, Episode, or Season. Presets: Micro-drama cliffhanger, In-media-res thriller, Prestige pilot arc, Sitcom comedy engine, Short-form story, Brand commercial, Launch trailer, Emotional drama, plus Custom. Toggle 3-Box (Beginning / Middle / End) or Pro Beats. Pin Lock on a box or beat to keep it. Cliffhanger Chain plants Seed, then Misread, then Snap. Refine with Match my edits or Custom rewrite.',
+  },
+  {
+    id: 'storyboard-clips',
+    title: 'Storyboard and Clips buttons',
+    keywords: ['generate frame', 'retake frame', '4-shot', 'coverage', 'animate', 'continuity bridge', 'watch', 'download', 'copy video prompt', 're-breakdown', 'play sequence', 'clips'],
+    answer:
+      'Storyboard: GENERATE FRAME / RETAKE FRAME makes the still. 4-SHOT COVERAGE expands one locked still into wide, over-the-shoulder, close-up, and insert. ANIMATE TO VIDEO (or Retake Clip) makes motion. + Continuity bridge → next shot inserts an image-edit bridge between neighbor A and B frames. After a clip exists, the card shows an inline player, Watch in Screening Room, Download Clip, and Retake Clip. COPY VIDEO PROMPT copies the motion prompt. RE-BREAKDOWN rebuilds synopsis and shot list. PLAY SEQUENCE jumps to the Screening Room preview player.',
+  },
+  {
+    id: 'ensemble',
+    title: 'Ensemble Atelier and continuity tools',
+    keywords: ['ensemble', 'style dna', 'persona forge', 'company', 'voice lab', 'identity banks', 'continuity lock', 'narrative engine', 'commercial break'],
+    answer:
+      'Ensemble Atelier holds Style DNA, Persona Forge character design, The Company reusable cast, and Voice Lab. Identity Banks store cast, sets, and props. Continuity Lock keeps faces and places from drifting. Narrative Engine proposes stronger hooks and turns. Commercial Break Editor places pre-roll, mid-roll, and post-roll sponsor spots.',
+  },
+  {
+    id: 'engines',
+    title: 'Video engines',
+    keywords: ['engine', 'grok', 'runway', 'seedance', 'minimax', 'ltx', 'pixverse', 'wan', 'coming soon', 'audio'],
+    answer:
+      'Clip Lab engine picker: Grok Imagine Video 1.5 is the default hero engine with synced audio; 1.5 Lite is the draft/trial path. Also listed: Runway Gen-4.5, Seedance 2.5, MiniMax H3, LTX 2.5 Fast, PixVerse V7, and Alibaba Wan 2.7. Coming soon means that engine is in the catalog but its API key is not configured, so it stays disabled and Grok Imagine remains available.',
+  },
+  {
+    id: 'profile-export',
+    title: 'Studio Profile, watermark, render, and publish',
+    keywords: ['watermark', 'brand watermark', 'opt out', 'training', 'render', 'publish', 'master', 'export'],
+    answer:
+      'Studio Profile can upload a Brand Watermark with a 16:9 preview. Full-episode masters stamp it automatically; the Assemble / render review has an On/Off toggle for a clean master. The same profile has Opt out of directing-agent training data. Render Whole Episode / Render Master Episode bakes the cut. Publish sends the film to the Feed and Channels.',
+  },
+];
+
+export const FIRST_AD_KNOWLEDGE_IDS = FIRST_AD_KNOWLEDGE.map((topic) => topic.id);
+
+function normalize(text: string): string {
+  return text.toLowerCase().replace(/[^a-z0-9+/\s-]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function matchFirstAdKnowledge(question: string): FirstAdKnowledgeTopic {
+  const q = normalize(question);
+  let best = FIRST_AD_KNOWLEDGE[0];
+  let bestScore = -1;
+  for (const topic of FIRST_AD_KNOWLEDGE) {
+    let score = 0;
+    for (const keyword of topic.keywords) {
+      if (q.includes(normalize(keyword))) score += keyword.length > 4 ? 3 : 2;
+    }
+    if (q.includes(normalize(topic.title))) score += 4;
+    if (score > bestScore) {
+      best = topic;
+      bestScore = score;
+    }
+  }
+  if (bestScore <= 0) {
+    return {
+      id: 'fallback',
+      title: 'Studio overview',
+      keywords: [],
+      answer:
+        'I can explain any MovieDirector.ai control: Feed, Studio, Production Area runtime and budget quote, Script Presets, Storyboard, Clips, Screening Room, Ensemble, engines, Brand Watermark, and Publish. Ask about a specific button or tab.',
+    };
+  }
+  return best;
+}
+
+export function formatFirstAdContext(context?: FirstAdAskContext | null): string {
+  if (!context) return 'No production context.';
+  return [
+    context.projectTitle ? `Project: ${context.projectTitle}` : '',
+    context.projectType ? `Type: ${context.projectType}` : '',
+    context.format ? `Format: ${context.format}` : '',
+    context.runtimeMinutes ? `Runtime: ${context.runtimeMinutes}m` : '',
+    context.viewLabel ? `View: ${context.viewLabel}` : '',
+    context.stationLabel ? `Station: ${context.stationLabel}` : '',
+    context.shotLabel ? `Shot: ${context.shotLabel}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ') || 'No production context.';
+}
+
+export function buildFirstAdAskSystemPrompt(): string {
+  const catalog = FIRST_AD_KNOWLEDGE.map(
+    (topic) => `${topic.title}: ${topic.answer}`
+  ).join('\n');
+  return [
+    'You are the First AD for MovieDirector.ai, The Studio For Movie Directors.',
+    'Answer only from this product knowledge. Do not invent buttons, tabs, or prices.',
+    'Keep answers concise, specific, and director-facing. Planning and Q&A spend no render credits.',
+    catalog,
+  ].join('\n\n');
+}
+
+export function fallbackFirstAdAnswer(question: string, context?: FirstAdAskContext | null): string {
+  const topic = matchFirstAdKnowledge(question);
+  const where = formatFirstAdContext(context);
+  return `${topic.answer} Current screen: ${where}.`;
+}
+
+export function knowledgeCoversRequiredSurfaces(): boolean {
+  const blob = FIRST_AD_KNOWLEDGE.map((topic) => `${topic.title} ${topic.answer} ${topic.keywords.join(' ')}`).join('\n').toLowerCase();
+  const required = [
+    'feed',
+    'studio',
+    'sponsors',
+    'channels',
+    'inbox',
+    'studio profile',
+    'produce',
+    'brief → first ad ai',
+    'lock beats',
+    'render whole episode',
+    '5m',
+    '22m',
+    '3-box',
+    'pro beats',
+    '4-shot coverage',
+    'continuity bridge',
+    'watch in screening room',
+    'play sequence',
+    'style dna',
+    'persona forge',
+    'voice lab',
+    'grok imagine video 1.5',
+    'coming soon',
+    'brand watermark',
+    'opt out',
+  ];
+  return required.every((item) => blob.includes(item));
+}

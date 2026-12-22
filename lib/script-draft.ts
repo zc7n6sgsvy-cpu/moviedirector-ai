@@ -103,6 +103,7 @@ export type ValidatedDraftInput = {
   draft?: ScriptDraft;
   editedBoxes: BoxKey[];
   editedBeatKeys: string[];
+  runtimeMinutes?: number;
 };
 
 export type ValidateDraftResult =
@@ -434,6 +435,13 @@ export function validateDraftInput(body: unknown): ValidateDraftResult {
 
   const refineMode: RefineMode = obj.refineMode === 'custom' ? 'custom' : 'match';
   const projectId = typeof obj.projectId === 'string' && obj.projectId.trim() ? obj.projectId.trim() : undefined;
+  const runtimeRaw = obj.runtimeMinutes;
+  const runtimeMinutes =
+    runtimeRaw == null || runtimeRaw === ''
+      ? undefined
+      : Number.isFinite(Number(runtimeRaw))
+        ? Number(runtimeRaw)
+        : undefined;
 
   const editedBoxes = Array.isArray(obj.editedBoxes)
     ? obj.editedBoxes.filter((key): key is BoxKey => key === 'beginning' || key === 'middle' || key === 'end')
@@ -485,6 +493,7 @@ export function validateDraftInput(body: unknown): ValidateDraftResult {
       draft,
       editedBoxes,
       editedBeatKeys,
+      runtimeMinutes,
     },
   };
 }

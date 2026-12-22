@@ -27,6 +27,7 @@ import {
   isDemoTrainingSession,
   logTrainingEvent,
 } from '@/lib/training-data';
+import { buildRuntimeApiPayload } from '@/lib/runtime-formats';
 
 export const maxDuration = 120;
 
@@ -66,6 +67,7 @@ export async function POST(req: NextRequest) {
     targets = [],
     selectedShotNumbers,
     scriptExcerpt,
+    runtimeMinutes,
   } = body as {
     projectId?: string;
     mode?: NarrativeMode;
@@ -73,6 +75,7 @@ export async function POST(req: NextRequest) {
     targets?: EmotionalTarget[];
     selectedShotNumbers?: number[];
     scriptExcerpt?: string;
+    runtimeMinutes?: number;
   };
 
   if (!projectId) {
@@ -100,6 +103,8 @@ export async function POST(req: NextRequest) {
     berserker: !!(doc as { berserker?: boolean }).berserker,
     createdAt: '',
     updatedAt: '',
+    format: (doc as { format?: ProjectT['format'] }).format,
+    generationSettings: (doc as { generationSettings?: ProjectT['generationSettings'] }).generationSettings,
   } as ProjectT;
 
   const genreResolved = resolveGenre(genre || 'auto', project);
@@ -114,6 +119,11 @@ export async function POST(req: NextRequest) {
   }
 
   const system = buildNarrativeSystemPrompt(genreResolved, modeResolved);
+  const runtimePayload = buildRuntimeApiPayload({
+    runtimeMinutes: runtimeMinutes ?? project.generationSettings?.runtimeMinutes,
+    projectType: project.type,
+    productionFormat: project.format,
+  });
   const userMsg = buildNarrativeUserPrompt({
     project,
     mode: modeResolved,
@@ -121,6 +131,7 @@ export async function POST(req: NextRequest) {
     targets: targetsResolved,
     selectedShotNumbers,
     scriptExcerpt,
+    runtimePrompt: runtimePayload.promptBlock,
   });
 
   let charged = 0;

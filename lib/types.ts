@@ -156,6 +156,10 @@ export interface GenerationSettings {
   videoResolution?: '480p' | '720p' | '1080p';
   /** Prefer multi-ref character/set lock on video when no still */
   preferMultiRefVideo?: boolean;
+  /** Target assembled runtime in minutes: 5, 7, 12, 18, or 22 */
+  runtimeMinutes?: 5 | 7 | 12 | 18 | 22;
+  /** Director locked beats/shots before spending render budget */
+  beatsLocked?: boolean;
 }
 
 export interface Character {
@@ -411,9 +415,9 @@ export interface FeedFilm {
 }
 
 export const PROJECT_TYPES: { value: ProjectType; label: string; desc: string }[] = [
-  { value: 'sitcom', label: 'SITCOM EPISODE', desc: '22-min serialized episode. Characters. Punchlines. Heart.' },
+  { value: 'sitcom', label: 'SITCOM EPISODE', desc: 'Serialized episode. Characters. Punchlines. Heart.' },
   { value: 'film', label: 'SHORT FILM', desc: 'Cinematic short. Mood, tension, payoff.' },
-  { value: 'commercial', label: 'COMMERCIAL', desc: '15-60s brand film. Sharp, emotional, memorable.' },
+  { value: 'commercial', label: 'COMMERCIAL', desc: 'Brand film. Sharp, emotional, memorable.' },
   { value: 'anime', label: 'ANIME SHORT', desc: 'Stylized. Expressive. Epic action or quiet beauty.' },
   { value: 'brand-fusion', label: 'BRAND FUSION', desc: 'Two brands. One story. Cultural collision.' },
 ];

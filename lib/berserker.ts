@@ -148,7 +148,7 @@ export function berserkerTreatment(
 
   const packs: Record<ProjectType, { synopsis: string; shots: ShotDraft[] }> = {
     sitcom: {
-      synopsis: `${title} — ${logline}\n\n${seal}\n\nNot a tidy 22. A myth wearing a sitcom skin. Cold open that feels like a prophecy misfiring. A/B plots that collide into cosmology. The tag is either the funniest or the scariest second of the episode. No creative seatbelts.`,
+      synopsis: `${title} — ${logline}\n\n${seal}\n\nNot a tidy half-hour. A myth wearing a sitcom skin. Cold open that feels like a prophecy misfiring. A/B plots that collide into cosmology. The tag is either the funniest or the scariest second of the episode. No creative seatbelts.`,
       shots: [
         shot(1, 'COLD OPEN / THE SUMMONING — Reality hiccups. A face that knows too much. Smash into chaos that still has joke architecture.', berserkerCameraCurse(title, 1), 16, { emotion: berserkerEmotion(title, 1), styleNotes: 'Berserker cold open — S-tier voltage' }),
         shot(2, 'TITLE CARD AS OMEN — Typography that feels cursed or divine. Ensemble tableau like a pantheon in office chairs.', 'Wide, locked, slightly wrong', 7),
@@ -214,7 +214,7 @@ export function standardTreatment(
 ): { synopsis: string; shots: ShotDraft[] } {
   const packs: Record<ProjectType, { synopsis: string; shots: ShotDraft[] }> = {
     sitcom: {
-      synopsis: `${title} — ${logline}\n\nA tight 22-minute episode. Cold open gag, A-plot/B-plot collision, tag. Emotional turn at minute 14. Killer button at the end.`,
+      synopsis: `${title} — ${logline}\n\nA tight half-hour episode. Cold open gag, A-plot/B-plot collision, tag. Emotional turn past the midpoint. Killer button at the end.`,
       shots: [
         shot(1, 'COLD OPEN — The inciting ridiculousness. Tight on character face, smash cut into chaos.', 'Close-up → Whip pan', 18),
         shot(2, 'TITLE CARD + THEME STING. The ensemble in absurd tableau.', 'Wide, locked off', 6),

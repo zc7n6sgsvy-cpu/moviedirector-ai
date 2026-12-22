@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import type { Project, ProjectType } from '@/lib/types';
 import {
@@ -23,6 +23,12 @@ import {
   type ScriptDraft,
 } from '@/lib/script-draft';
 import { fireTrainingFeedback } from '@/lib/training-feedback';
+import {
+  RUNTIME_MINUTES,
+  defaultRuntimeMinutes,
+  resolveRuntimeFormat,
+  type RuntimeMinutes,
+} from '@/lib/runtime-formats';
 
 type CreatedProject = Record<string, unknown>;
 
@@ -33,6 +39,12 @@ type Props = {
   onAuthRequired?: () => void;
   onApply?: (script: string, synopsis: string) => void;
   onCreatedProject?: (project: CreatedProject) => void;
+  onLockStatus?: (status: {
+    boxesLocked: number;
+    boxesTotal: number;
+    beatsLocked: number;
+    beatsTotal: number;
+  }) => void;
 };
 
 const BOX_META: Record<BoxKey, { title: string; hint: string }> = {
@@ -70,6 +82,7 @@ export default function ScriptBuilderPanel({
   onAuthRequired,
   onApply,
   onCreatedProject,
+  onLockStatus,
 }: Props) {
   const attached = Boolean(project?.id);
   const [sentence, setSentence] = useState(project?.logline || '');
@@ -86,6 +99,30 @@ export default function ScriptBuilderPanel({
   const [beatsOpen, setBeatsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'boxes' | 'pro'>('boxes');
   const [chainOpen, setChainOpen] = useState(true);
+  const [runtimeMinutes, setRuntimeMinutes] = useState<RuntimeMinutes>(
+    (project?.generationSettings?.runtimeMinutes as RuntimeMinutes | undefined) ||
+      defaultRuntimeMinutes(project?.type, project?.format)
+  );
+  const runtimeSpec = resolveRuntimeFormat(runtimeMinutes, project?.type, project?.format);
+
+  useEffect(() => {
+    const next =
+      (project?.generationSettings?.runtimeMinutes as RuntimeMinutes | undefined) ||
+      defaultRuntimeMinutes(project?.type, project?.format);
+    setRuntimeMinutes(next);
+  }, [project?.generationSettings?.runtimeMinutes, project?.type, project?.format]);
+
+  useEffect(() => {
+    if (!onLockStatus) return;
+    const boxesLocked = draft ? BOX_KEYS.filter((key) => draft.boxes[key].lockedByUser).length : 0;
+    const beats = draft?.proBeatDrafts || [];
+    onLockStatus({
+      boxesLocked,
+      boxesTotal: 3,
+      beatsLocked: beats.filter((beat) => beat.lockedByUser).length,
+      beatsTotal: beats.length,
+    });
+  }, [draft, onLockStatus]);
 
   const autoId = useMemo(
     () => matchPreset(sentence, scope, project?.type),
@@ -136,6 +173,7 @@ export default function ScriptBuilderPanel({
           instruction: action === 'refine' ? refineText : undefined,
           refineMode: action === 'refine' ? refineMode : undefined,
           projectId: project?.id,
+          runtimeMinutes,
           draft: action === 'refine' ? draft : undefined,
           baseline: action === 'refine' ? baseline : undefined,
           viewMode,
@@ -433,6 +471,27 @@ export default function ScriptBuilderPanel({
           placeholder="A night-shift nurse realizes the new patient already knows her name."
         />
       </label>
+
+      <div className="mt-4">
+        <div className="mb-1.5 text-[11px] uppercase tracking-wide text-white/45">Runtime length</div>
+        <div className="flex flex-wrap gap-2">
+          {RUNTIME_MINUTES.map((minutes) => (
+            <button
+              key={minutes}
+              type="button"
+              onClick={() => setRuntimeMinutes(minutes)}
+              className={`rounded-full px-4 py-2 text-sm ${
+                runtimeMinutes === minutes ? 'btn-gold text-black' : 'btn-outline'
+              }`}
+            >
+              {minutes}m
+            </button>
+          ))}
+        </div>
+        <p className="mt-2 text-xs text-white/45">
+          {runtimeSpec.formatName}: {runtimeSpec.structureLine}
+        </p>
+      </div>
 
       <div className="mt-4 flex flex-wrap gap-2">
         {(['scene', 'episode', 'season'] as ScriptScope[]).map((item) => (

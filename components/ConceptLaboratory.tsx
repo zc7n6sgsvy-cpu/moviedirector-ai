@@ -25,6 +25,13 @@ type Props = {
   onRunAutoBuild: () => void;
   onCreditBalance?: (n: number) => void;
   onAuthRequired?: () => void;
+  requestedStation?: LabStationId;
+  onBeatLockStatus?: (status: {
+    boxesLocked: number;
+    boxesTotal: number;
+    beatsLocked: number;
+    beatsTotal: number;
+  }) => void;
 };
 
 export default function ConceptLaboratory({
@@ -37,6 +44,8 @@ export default function ConceptLaboratory({
   onRunAutoBuild,
   onCreditBalance,
   onAuthRequired,
+  requestedStation,
+  onBeatLockStatus,
 }: Props) {
   const mode = project.generationSettings?.workflowMode || 'lab';
   const [station, setStation] = useState<LabStationId>(mode === 'auto' ? 'auto' : 'world');
@@ -46,6 +55,12 @@ export default function ConceptLaboratory({
   const readiness = useMemo(() => labReadiness(project), [project]);
   const mediaCount = (project.shots || []).filter((s) => s.imageUrl || s.videoUrl).length;
   const [scriptBuilderOpen, setScriptBuilderOpen] = useState(false);
+
+  React.useEffect(() => {
+    if (!requestedStation) return;
+    setStation(requestedStation);
+    if (requestedStation === 'script') setScriptBuilderOpen(true);
+  }, [requestedStation]);
 
   function setMode(workflowMode: 'auto' | 'lab') {
     onUpdate((p) => ({
@@ -369,6 +384,7 @@ export default function ConceptLaboratory({
                   token={token}
                   signedIn={Boolean(token)}
                   onAuthRequired={onAuthRequired}
+                  onLockStatus={onBeatLockStatus}
                   onApply={(script, synopsis) =>
                     onUpdate((p) => ({
                       ...p,

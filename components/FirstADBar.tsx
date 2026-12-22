@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from 'react';
 import type { ProjectIndexRow, PulseBucket } from '@/lib/studio-pulse';
 import { fireFirstAdPulse, fireTrainingFeedback } from '@/lib/training-feedback';
+import { FIRST_AD_STARTER_QUESTIONS } from '@/lib/first-ad-knowledge';
 
 export type FirstADMode = 'focused' | 'all';
 
@@ -13,6 +14,8 @@ export type FirstADContext = {
   stationLabel?: string;
   shotLabel?: string;
   draftSummary?: string;
+  runtimeMinutes?: number;
+  format?: string;
 };
 
 type Props = {
@@ -47,6 +50,9 @@ export default function FirstADBar({
   onJumpProject,
 }: Props) {
   const [bucketFilter, setBucketFilter] = useState<PulseBucket | 'all'>('all');
+  const [question, setQuestion] = useState('');
+  const [asking, setAsking] = useState(false);
+  const [thread, setThread] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
   const closest = useMemo(() => {
     return [...index].sort((a, b) => b.progressPct - a.progressPct)[0] || null;
   }, [index]);
@@ -77,6 +83,43 @@ export default function FirstADBar({
       chosenOutput: label,
       afterText: label,
     });
+  }
+
+  async function askFirstAd(raw?: string) {
+    const nextQuestion = (raw ?? question).trim();
+    if (!nextQuestion || asking) return;
+    setAsking(true);
+    setQuestion('');
+    setThread((prev) => [...prev, { role: 'user', content: nextQuestion }]);
+    try {
+      const res = await fetch('/api/first-ad/ask', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify({
+          question: nextQuestion,
+          context,
+          history: thread.slice(-6),
+          projectId: projectId || undefined,
+          isDemo: demo,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      const answer =
+        typeof data.answer === 'string' && data.answer.trim()
+          ? data.answer.trim()
+          : data.error || 'First AD could not answer that just now.';
+      setThread((prev) => [...prev, { role: 'assistant', content: answer }]);
+    } catch {
+      setThread((prev) => [
+        ...prev,
+        { role: 'assistant', content: 'First AD could not answer that just now.' },
+      ]);
+    } finally {
+      setAsking(false);
+    }
   }
 
   if (!signedIn) return null;
@@ -120,6 +163,53 @@ export default function FirstADBar({
                 {context.draftSummary && (
                   <div className="mt-1 line-clamp-2 text-white/50">{context.draftSummary}</div>
                 )}
+              </div>
+              <div className="mb-3 space-y-2">
+                <div className="flex flex-wrap gap-1.5">
+                  {FIRST_AD_STARTER_QUESTIONS.map((chip) => (
+                    <button
+                      key={chip}
+                      type="button"
+                      className="rounded-full border border-white/10 px-2 py-1 text-[10px] text-white/70"
+                      onClick={() => void askFirstAd(chip)}
+                    >
+                      {chip}
+                    </button>
+                  ))}
+                </div>
+                {thread.length > 0 && (
+                  <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-white/10 bg-black/40 p-2">
+                    {thread.map((turn, idx) => (
+                      <div
+                        key={`${turn.role}-${idx}`}
+                        className={`text-[11px] leading-relaxed ${
+                          turn.role === 'user' ? 'text-[var(--gold)]' : 'text-white/75'
+                        }`}
+                      >
+                        {turn.content}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                <div className="flex gap-1.5">
+                  <input
+                    value={question}
+                    onChange={(e) => setQuestion(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') void askFirstAd();
+                    }}
+                    placeholder="Ask First AD anything…"
+                    className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black px-3 py-2 text-xs text-white outline-none"
+                  />
+                  <button
+                    type="button"
+                    disabled={asking}
+                    onClick={() => void askFirstAd()}
+                    className="btn-gold rounded-xl px-3 py-2 text-xs text-black disabled:opacity-50"
+                  >
+                    {asking ? '…' : 'Send'}
+                  </button>
+                </div>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <button
@@ -209,7 +299,7 @@ export default function FirstADBar({
               </div>
             </>
           )}
-          <p className="mt-2 text-[10px] text-white/35">Planning and navigation only. No generation spend.</p>
+          <p className="mt-2 text-[10px] text-white/35">Planning & Q&A — no render credits spent.</p>
         </div>
       )}
 

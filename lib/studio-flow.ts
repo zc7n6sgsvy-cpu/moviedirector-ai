@@ -9,6 +9,7 @@ export type StudioTab =
   | 'voice'
   | 'ads'
   | 'timeline'
+  | 'preview'
   | 'publish'
   | 'trail'
   | 'api';
@@ -69,7 +70,7 @@ export const STUDIO_STEPS: StudioStep[] = [
     short: 'Render',
     hint: 'Bake the master episode, then publish.',
     defaultTab: 'timeline',
-    tabs: ['timeline', 'publish', 'trail', 'api'],
+    tabs: ['timeline', 'preview', 'publish', 'trail', 'api'],
   },
 ];
 
@@ -84,6 +85,7 @@ export const STUDIO_TAB_LABELS: Record<StudioTab, string> = {
   voice: 'Voice',
   ads: 'Breaks',
   timeline: 'Assemble',
+  preview: 'Screening',
   publish: 'Publish',
   trail: 'Trail',
   api: 'API',

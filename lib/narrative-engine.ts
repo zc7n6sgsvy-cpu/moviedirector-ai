@@ -304,8 +304,9 @@ export function buildNarrativeUserPrompt(input: {
   targets: EmotionalTarget[];
   selectedShotNumbers?: number[];
   scriptExcerpt?: string;
+  runtimePrompt?: string;
 }): string {
-  const { project, mode, genre, targets, selectedShotNumbers, scriptExcerpt } = input;
+  const { project, mode, genre, targets, selectedShotNumbers, scriptExcerpt, runtimePrompt } = input;
   const shots = (project.shots || []).filter((s) => !isTransitionShot(s));
   const cast = (project.characters || [])
     .map((c) => `${c.name} (${c.role}): ${(c.description || '').slice(0, 100)}`)
@@ -341,6 +342,7 @@ export function buildNarrativeUserPrompt(input: {
     `Logline: ${project.logline || ''}`,
     project.concept ? `Concept: ${project.concept}` : '',
     `Genre grammar: ${genre}`,
+    runtimePrompt || '',
     `Emotional targets: ${targetLabels || 'raise stakes + keep them watching'}`,
     range,
     cast ? `CAST:\n${cast}` : 'CAST: invent carefully if missing; stay original',

@@ -54,6 +54,25 @@ import { engineSpec } from '@/lib/video/engines';
 import { PRODUCT_TOUR_STEPS } from '@/lib/product-tour';
 import { isValidObjectId } from '@/lib/ids';
 import BrandWatermarkOverlay from '@/components/BrandWatermarkOverlay';
+import ProductionControlDeck from '@/components/ProductionControlDeck';
+import ShotClipPreview, { downloadShotClip } from '@/components/ShotClipPreview';
+import ScreeningRoomPlayer from '@/components/ScreeningRoomPlayer';
+import {
+  applyRuntimeToSynopsis,
+  buildRuntimeApiPayload,
+  defaultRuntimeMinutes,
+  resolveRuntimeFormat,
+  type RuntimeMinutes,
+} from '@/lib/runtime-formats';
+import {
+  clipCount,
+  firstPlayableIndex,
+  nextPlayableIndex,
+  playSequenceLabel,
+  stillPlaybackMs,
+} from '@/lib/sequence-playback';
+import { fireFirstAdPulse } from '@/lib/training-feedback';
+import type { LabStationId } from '@/lib/concept-lab';
 import {
   DEFAULT_BRAND_WATERMARK,
   normalizeBrandWatermark,
@@ -280,11 +299,24 @@ export default function MovieDirector() {
     styleHint: '',         // Quick style
     berserker: false,
     aspectRatio: '16:9' as AspectRatio,
+    runtimeMinutes: 12 as RuntimeMinutes,
   });
 
   // Workspace state
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentShotIndex, setCurrentShotIndex] = useState(0);
+  const playbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isPlayingRef = useRef(false);
+  const currentShotIndexRef = useRef(0);
+  const [sendingBrief, setSendingBrief] = useState(false);
+  const [labStationRequest, setLabStationRequest] = useState<LabStationId | undefined>(undefined);
+  const [beatLockStatus, setBeatLockStatus] = useState({
+    boxesLocked: 0,
+    boxesTotal: 3,
+    beatsLocked: 0,
+    beatsTotal: 0,
+    episodeLocked: false,
+  });
   const [editingShotId, setEditingShotId] = useState<string | null>(null);
   const [showMovieRender, setShowMovieRender] = useState(false);
   const [movieRenderProgress, setMovieRenderProgress] = useState(0);
@@ -913,6 +945,31 @@ export default function MovieDirector() {
     return () => clearTimeout(timeout);
   }, [selectedProject, token]);
 
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  useEffect(() => {
+    currentShotIndexRef.current = currentShotIndex;
+  }, [currentShotIndex]);
+
+  useEffect(() => {
+    return () => {
+      if (playbackTimerRef.current) clearTimeout(playbackTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'preview' || activeTab === 'timeline') return;
+    stopPlayback();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  useEffect(() => {
+    stopPlayback();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProjectId]);
+
   function createDemoProject(): Project {
     const treatment = DEFAULT_TREATMENTS.sitcom(
       "THE LAST PITCH", 
@@ -970,8 +1027,10 @@ export default function MovieDirector() {
       logline: "A failing ad agency tries to win the biggest client of their lives by pitching a campaign entirely made with AI — then falls in love with the humanity they were trying to fake.",
       concept: "Cinematic office sitcom trailer in the style of 1970s-80s classic television with modern sharp wit. One consistent world, warm practical lighting, filmic.",
       style: { description: "35mm film, warm 1970s television aesthetic, slight film grain, rich color grading, horizontal 16:9" },
-      synopsis: treatment.synopsis,
+      synopsis: applyRuntimeToSynopsis(treatment.synopsis, resolveRuntimeFormat(12, 'sitcom', 'show')),
       berserker: false,
+      format: 'show',
+      generationSettings: { runtimeMinutes: 12, aspectRatio: '16:9' },
       shots: demoShots,
       characters: demoCharacters,
       createdAt: new Date(Date.now() - 1000 * 60 * 60 * 3).toISOString(),
@@ -991,11 +1050,17 @@ export default function MovieDirector() {
       return;
     }
 
+    const runtimeSpec = resolveRuntimeFormat(
+      newProject.runtimeMinutes,
+      newProject.type,
+      newProject.format
+    );
     const treatment = DEFAULT_TREATMENTS[newProject.type](
       newProject.title.trim(),
       newProject.logline.trim(),
       newProject.berserker
     );
+    treatment.synopsis = applyRuntimeToSynopsis(treatment.synopsis, runtimeSpec);
 
     const episodeId = generateId();
     const sceneId = generateId();
@@ -1020,6 +1085,7 @@ export default function MovieDirector() {
         workflowMode: 'auto' as const,
         defaultQuality: 'draft' as const,
         aspectRatio: newProject.aspectRatio || '16:9',
+        runtimeMinutes: runtimeSpec.minutes,
       },
       format: newProject.format,
       episodes: newProject.format === 'show' ? [{ id: episodeId, number: 1, title: 'Pilot', sceneIds: [sceneId] }] : [],
@@ -1053,7 +1119,7 @@ export default function MovieDirector() {
       setCurrentView('workspace');
       setActiveTab('treatment'); // LAB — Auto mode by default
       setShowNewModal(false);
-      setNewProject({ title: '', type: 'film', format: 'movie', concept: '', logline: '', styleHint: '', berserker: false, aspectRatio: '16:9' });
+      setNewProject({ title: '', type: 'film', format: 'movie', concept: '', logline: '', styleHint: '', berserker: false, aspectRatio: '16:9', runtimeMinutes: 12 });
 
       toast.success(`${project.title} is in pre-production.`, {
         id: 'create-project',
@@ -1175,6 +1241,11 @@ export default function MovieDirector() {
     );
     if (!ok) return;
 
+    const runtimeSpec = resolveRuntimeFormat(
+      selectedProject.generationSettings?.runtimeMinutes,
+      selectedProject.type,
+      selectedProject.format
+    );
     const treatment = DEFAULT_TREATMENTS[selectedProject.type](
       selectedProject.title,
       selectedProject.logline,
@@ -1184,7 +1255,7 @@ export default function MovieDirector() {
     const shots = preserveMediaOntoNewShots(selectedProject.shots, fresh);
     updateProject((p) => ({
       ...p,
-      synopsis: treatment.synopsis,
+      synopsis: applyRuntimeToSynopsis(treatment.synopsis, runtimeSpec),
       shots,
       // never clear lab / media vault fields
     }));
@@ -1242,8 +1313,12 @@ export default function MovieDirector() {
     );
     if (!ok) return;
 
-    const numShots =
-      selectedProject.type === 'commercial' ? 6 : selectedProject.type === 'sitcom' ? 8 : 12;
+    const runtimeSpec = resolveRuntimeFormat(
+      selectedProject.generationSettings?.runtimeMinutes,
+      selectedProject.type,
+      selectedProject.format
+    );
+    const numShots = runtimeSpec.targetShotCount;
 
     const baseShots = Array.from({ length: numShots }, (_, i) => {
       const num = i + 1;
@@ -1303,11 +1378,17 @@ export default function MovieDirector() {
     }
 
     const logline = selectedProject.logline?.trim() || selectedProject.concept || selectedProject.title;
+    const runtimeSpec = resolveRuntimeFormat(
+      selectedProject.generationSettings?.runtimeMinutes,
+      selectedProject.type,
+      selectedProject.format
+    );
     const treatment = DEFAULT_TREATMENTS[selectedProject.type](
       selectedProject.title,
       logline,
       selectedProject.berserker
     );
+    treatment.synopsis = applyRuntimeToSynopsis(treatment.synopsis, runtimeSpec);
     const fresh = createShotsFromTreatment(treatment.shots);
     const shots = preserveMediaOntoNewShots(selectedProject.shots, fresh);
     updateProject((p) => ({
@@ -1804,7 +1885,13 @@ export default function MovieDirector() {
           : data.creditsCharged
             ? `Clip ready (−${data.creditsCharged} cr${data.isRetake ? ', retake' : ''})`
             : 'Video clip ready',
-        { id: `gen-vid-${shotId}` }
+        {
+          id: `gen-vid-${shotId}`,
+          action: {
+            label: 'Watch Clip',
+            onClick: () => watchShotInScreeningRoom(shotId),
+          },
+        }
       );
       if (data.engine?.fallback) {
         const usedLabel = engineSpec(data.engine.used)?.label || data.engine.used || 'Grok Imagine';
@@ -2924,49 +3011,186 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
     reorderShots(idx, newIdx);
   }
 
+  function clearPlaybackTimer() {
+    if (playbackTimerRef.current) {
+      clearTimeout(playbackTimerRef.current);
+      playbackTimerRef.current = null;
+    }
+  }
+
+  function stopPlayback() {
+    clearPlaybackTimer();
+    isPlayingRef.current = false;
+    setIsPlaying(false);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  }
+
+  function speakShot(shot: Shot) {
+    const speakText = shot.voiceoverScript || shot.caption;
+    if (speakText && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(speakText);
+      utterance.rate = 0.92;
+      window.speechSynthesis.speak(utterance);
+    }
+  }
+
+  function scheduleStillAdvance(shot: Shot) {
+    clearPlaybackTimer();
+    if (shot.videoUrl) return;
+    playbackTimerRef.current = setTimeout(() => {
+      advanceShot();
+    }, stillPlaybackMs(shot.duration));
+  }
+
+  function playShotAt(index: number) {
+    if (!selectedProject) return;
+    const shot = selectedProject.shots[index];
+    if (!shot) {
+      stopPlayback();
+      return;
+    }
+    currentShotIndexRef.current = index;
+    setCurrentShotIndex(index);
+    speakShot(shot);
+    scheduleStillAdvance(shot);
+  }
+
+  function advanceShot() {
+    if (!selectedProject || !isPlayingRef.current) return;
+    const next = nextPlayableIndex(
+      selectedProject.shots,
+      currentShotIndexRef.current + 1,
+      selectedEpisodeId
+    );
+    if (next < 0) {
+      stopPlayback();
+      return;
+    }
+    playShotAt(next);
+  }
+
+  function watchShotInScreeningRoom(shotId: string) {
+    if (!selectedProject) return;
+    const idx = selectedProject.shots.findIndex((shot) => shot.id === shotId);
+    if (idx < 0) return;
+    stopPlayback();
+    setCurrentShotIndex(idx);
+    currentShotIndexRef.current = idx;
+    setActiveTab('preview');
+    setIsPlaying(true);
+    isPlayingRef.current = true;
+    window.setTimeout(() => {
+      document.getElementById('screening-room-player')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      playShotAt(idx);
+    }, 50);
+  }
+
   // Playback of sequence (uses videoUrls when available, otherwise images + captions + voiceovers)
   function togglePlayback() {
     if (!selectedProject || selectedProject.shots.length === 0) return;
-    
+
     if (isPlaying) {
-      setIsPlaying(false);
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      stopPlayback();
       return;
     }
-    
+
+    const start = firstPlayableIndex(selectedProject.shots, selectedEpisodeId);
+    if (start < 0) {
+      toast.error('Generate at least one frame or clip first to play a sequence');
+      return;
+    }
+
+    setActiveTab('preview');
+    isPlayingRef.current = true;
     setIsPlaying(true);
-    setCurrentShotIndex(0);
+    window.setTimeout(() => {
+      document.getElementById('screening-room-player')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      playShotAt(start);
+    }, 50);
+  }
 
-    let index = 0;
-    const playNext = () => {
-      if (index >= selectedProject.shots.length) {
-        setIsPlaying(false);
-        setCurrentShotIndex(0);
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-        return;
+  async function sendBriefToFirstAd() {
+    if (!selectedProject) return;
+    const premise = selectedProject.logline?.trim() || selectedProject.concept?.trim();
+    if (!premise) {
+      toast.error('Add a premise or logline before sending the brief to the First AD.');
+      return;
+    }
+    const payload = buildRuntimeApiPayload({
+      runtimeMinutes: selectedProject.generationSettings?.runtimeMinutes,
+      projectType: selectedProject.type,
+      productionFormat: selectedProject.format,
+    });
+    setSendingBrief(true);
+    setLabStationRequest('script');
+    fireFirstAdPulse(token, {
+      mode: 'focused',
+      action: 'send_brief',
+      projectId: selectedProject.id,
+      isDemo: String(selectedProject.id).startsWith('demo-'),
+      context: {
+        projectTitle: selectedProject.title,
+        projectType: selectedProject.type,
+        format: selectedProject.format,
+        runtimeMinutes: payload.runtimeMinutes,
+        structure: payload.structure,
+        premise,
+        tone: selectedProject.worldBible?.tone || selectedProject.generationSettings?.directorNotes,
+      },
+    });
+    try {
+      if (token) {
+        const res = await fetch('/api/generate/script', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            action: 'generate',
+            sentence: premise.slice(0, 400),
+            scope: selectedProject.format === 'show' ? 'episode' : 'episode',
+            presetId: 'auto',
+            projectId: selectedProject.id,
+            runtimeMinutes: payload.runtimeMinutes,
+            customNote: `${payload.structure.formatName}. ${payload.structure.structureLine}`.slice(0, 400),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.draft) {
+          const boxes = data.draft.boxes || {};
+          const teleplay = ['beginning', 'middle', 'end']
+            .map((key) => `${key.toUpperCase()}\n${boxes[key]?.text || ''}`)
+            .join('\n\n');
+          updateProject((p) => ({
+            ...p,
+            script: teleplay,
+            synopsis: applyRuntimeToSynopsis(data.draft.logline || p.synopsis || premise, payload.structure),
+          }));
+        }
       }
-
-      setCurrentShotIndex(index);
-
-      const shot = selectedProject.shots[index];
-      
-      // Speak voiceover or caption if present
-      const speakText = shot.voiceoverScript || shot.caption;
-      if (speakText && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(speakText);
-        u.rate = 0.92;
-        window.speechSynthesis.speak(u);
-      }
-
-      const delay = Math.max(700, (shot.duration || 4) * 650);
-      setTimeout(() => {
-        index++;
-        playNext();
-      }, delay);
-    };
-
-    playNext();
+      const numShots = payload.structure.targetShotCount;
+      const baseShots = Array.from({ length: numShots }, (_, i) => {
+        const act = payload.structure.acts[Math.min(payload.structure.acts.length - 1, Math.floor((i / numShots) * payload.structure.acts.length))];
+        return {
+          id: generateId(),
+          number: i + 1,
+          description: `Shot ${i + 1} · ${act.label}: ${premise.slice(0, 90)}`,
+          camera: i % 3 === 0 ? 'Wide establishing' : i % 2 === 0 ? 'Medium tracking' : 'Intimate close-up',
+          duration: payload.structure.avgShotSeconds,
+        };
+      });
+      updateProject((p) => ({
+        ...p,
+        shots: preserveMediaOntoNewShots(p.shots, baseShots),
+        generationSettings: { ...p.generationSettings, runtimeMinutes: payload.runtimeMinutes },
+      }));
+      toast.success('First AD brief sent', {
+        description: `${payload.structure.minutes}m ${payload.structure.formatName} · ${numShots} planned shots. Lock beats before rendering.`,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not send brief to First AD');
+    } finally {
+      setSendingBrief(false);
+    }
   }
 
   // Export functions (future real render)
@@ -3035,6 +3259,8 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
     stationLabel: currentView === 'workspace' ? STUDIO_TAB_LABELS[activeTab] : undefined,
     shotLabel: selectedShot ? `Shot ${selectedShot.number}` : undefined,
     draftSummary: (selectedProject?.logline || selectedProject?.concept || '').slice(0, 140) || undefined,
+    runtimeMinutes: selectedProject?.generationSettings?.runtimeMinutes,
+    format: selectedProject?.format,
   };
 
   function jumpToProject(projectId: string) {
@@ -3340,6 +3566,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                         styleHint: '',
                         berserker: false,
                         aspectRatio: '16:9',
+                        runtimeMinutes: defaultRuntimeMinutes(blueprint.type, blueprint.format),
                       });
                       setShowNewModal(true);
                     }}
@@ -3993,12 +4220,18 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                 </button>
                 <button onClick={togglePlayback} className="btn-gold flex items-center gap-2 px-7 py-2 rounded-full text-base">
                   {isPlaying ? <Pause className="w-4 h-4"/> : <Play className="w-4 h-4"/>} 
-                  PLAY SEQUENCE
+                  {playSequenceLabel(isPlaying, clipCount(selectedProject.shots, selectedEpisodeId))}
                 </button>
               </div>
             </div>
 
-            <StudioRail activeTab={activeTab} onTab={setActiveTab} />
+            <StudioRail
+              activeTab={activeTab}
+              onTab={(tab) => {
+                stopPlayback();
+                setActiveTab(tab);
+              }}
+            />
           </div>
 
           {/* TAB CONTENT */}
@@ -4006,6 +4239,59 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             {/* CONCEPT LABORATORY — pre-production stations */}
             {activeTab === 'treatment' && (
               <div>
+                <ProductionControlDeck
+                  project={selectedProject}
+                  videoEngine={videoEngine}
+                  genQuality={genQuality}
+                  watermarkOn={renderWatermarkOn}
+                  beatLockStatus={{
+                    ...beatLockStatus,
+                    episodeLocked: Boolean(selectedProject.generationSettings?.beatsLocked),
+                  }}
+                  sendingBrief={sendingBrief}
+                  onChangeType={(type) =>
+                    updateProject((p) => ({
+                      ...p,
+                      type,
+                      generationSettings: {
+                        ...p.generationSettings,
+                        runtimeMinutes: defaultRuntimeMinutes(type, p.format),
+                      },
+                    }))
+                  }
+                  onChangeFormat={(format) =>
+                    updateProject((p) => ({
+                      ...p,
+                      format,
+                      type: format === 'show' ? 'sitcom' : p.type,
+                      generationSettings: {
+                        ...p.generationSettings,
+                        runtimeMinutes: defaultRuntimeMinutes(format === 'show' ? 'sitcom' : p.type, format),
+                      },
+                    }))
+                  }
+                  onChangeRuntime={(minutes) =>
+                    updateProject((p) => {
+                      const spec = resolveRuntimeFormat(minutes, p.type, p.format);
+                      return {
+                        ...p,
+                        synopsis: applyRuntimeToSynopsis(p.synopsis || p.logline, spec),
+                        generationSettings: { ...p.generationSettings, runtimeMinutes: minutes },
+                      };
+                    })
+                  }
+                  onSendBrief={() => void sendBriefToFirstAd()}
+                  onLockBeats={() => {
+                    updateProject((p) => ({
+                      ...p,
+                      generationSettings: { ...p.generationSettings, beatsLocked: true },
+                    }));
+                    toast.success('Beats and shots locked', {
+                      description: 'Refine pins if needed, then render the whole episode when you are ready.',
+                    });
+                  }}
+                  onRenderEpisode={() => openMasterRenderPreview(selectedProject)}
+                />
                 <ShowMovieBoard
                   project={selectedProject}
                   selectedEpisodeId={selectedEpisodeId}
@@ -4033,6 +4319,10 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   onRunAutoBuild={runAutoBuild}
                   onCreditBalance={(n) => setCreditBalance(n)}
                   onAuthRequired={() => setShowAuthModal(true)}
+                  requestedStation={labStationRequest}
+                  onBeatLockStatus={(status) =>
+                    setBeatLockStatus((prev) => ({ ...prev, ...status }))
+                  }
                 />
 
                 <div className="max-w-5xl mt-10 pt-8 border-t border-white/10 space-y-6">
@@ -4221,8 +4511,13 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     {(selectedEpisodeId ? shotsForEpisode(selectedProject, selectedEpisodeId) : selectedProject.shots).map((shot) => (
                       <div id={`shot-card-${shot.id}`} key={shot.id} className={`shot-card rounded-2xl overflow-hidden flex flex-col ${shot.imageUrl ? 'has-image' : ''}`}>
                         <div className={`${aspectFrameClass(projectAspectRatio(selectedProject))} bg-black relative flex items-center justify-center overflow-hidden`}>
-                          {shot.imageUrl ? (
-                            <img src={shot.imageUrl} alt={shot.description} className="w-full h-full object-cover" />
+                          {shot.imageUrl || shot.videoUrl ? (
+                            <ShotClipPreview
+                              imageUrl={shot.imageUrl}
+                              videoUrl={shot.videoUrl}
+                              alt={shot.description}
+                              compact
+                            />
                           ) : (
                             <div className="text-center px-6">
                               <Film className="mx-auto mb-3 w-9 h-9 text-white/30" />
@@ -4503,9 +4798,27 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                                   ? 'RETAKE BRIDGE CLIP'
                                   : 'ANIMATE BRIDGE'
                                 : shot.videoUrl
-                                  ? 'RETAKE VIDEO'
+                                  ? 'Retake Clip'
                                   : 'ANIMATE TO VIDEO'}
                             </button>
+                            {shot.videoUrl && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => watchShotInScreeningRoom(shot.id)}
+                                  className="flex-1 btn-gold text-xs py-2 rounded-xl min-w-[40%] text-black"
+                                >
+                                  Watch in Screening Room
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => downloadShotClip(shot.videoUrl!, shot.number)}
+                                  className="flex-1 btn-outline text-xs py-2 rounded-xl min-w-[40%]"
+                                >
+                                  Download Clip
+                                </button>
+                              </>
+                            )}
                             <button onClick={() => deleteShot(shot.id)} className="btn-ghost p-2 text-white/50 hover:text-red-500"><Trash2 className="w-3.5 h-3.5"/></button>
                           </div>
                           {!isTransitionShot(shot) && (
@@ -4613,16 +4926,30 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                 <div className="space-y-4">
                   {(selectedEpisodeId ? shotsForEpisode(selectedProject, selectedEpisodeId) : selectedProject.shots).filter(s => s.imageUrl).map(shot => (
                     <div key={shot.id} className="director-card p-6 rounded-2xl flex gap-8 items-center">
-                      <div className={`w-64 flex-shrink-0 video-frame rounded-xl overflow-hidden ${aspectFrameClass(projectAspectRatio(selectedProject))}`}><img src={shot.imageUrl} className="w-full" alt="" /></div>
+                      <div className={`w-80 flex-shrink-0 video-frame rounded-xl overflow-hidden ${aspectFrameClass(projectAspectRatio(selectedProject))}`}>
+                        <ShotClipPreview imageUrl={shot.imageUrl} videoUrl={shot.videoUrl} alt={shot.description} />
+                      </div>
                       <div className="flex-1">
                         <div className="font-mono text-xs text-white/50">SHOT {shot.number}</div>
                         <div className="text-lg tracking-tight mb-1 line-clamp-2">{shot.description}</div>
                         <div className="text-sm text-white/60 mb-4">{shot.camera} • {shot.duration}s</div>
-                        <div className="flex gap-3">
-                          <button onClick={() => generateVideoClip(shot.id)} disabled={!!shot.videoUrl} className="btn-gold px-7 py-1.5 rounded-2xl text-sm text-black">GENERATE GROK VIDEO CLIP</button>
+                        <div className="flex flex-wrap gap-3">
+                          <button onClick={() => generateVideoClip(shot.id)} className="btn-gold px-7 py-1.5 rounded-2xl text-sm text-black">
+                            {shot.videoUrl ? 'Retake Clip' : 'GENERATE GROK VIDEO CLIP'}
+                          </button>
                           <button onClick={() => { navigator.clipboard.writeText(generateVideoPrompt(shot)); toast("Prompt copied"); }} className="btn-outline px-5 py-1.5 rounded-2xl text-sm">COPY VIDEO PROMPT</button>
+                          {shot.videoUrl && (
+                            <>
+                              <button type="button" onClick={() => watchShotInScreeningRoom(shot.id)} className="btn-outline px-5 py-1.5 rounded-2xl text-sm">
+                                Watch in Screening Room
+                              </button>
+                              <button type="button" onClick={() => downloadShotClip(shot.videoUrl!, shot.number)} className="btn-outline px-5 py-1.5 rounded-2xl text-sm">
+                                Download Clip
+                              </button>
+                            </>
+                          )}
                         </div>
-                        {shot.videoUrl && <div className="text-xs text-[var(--cyan)] mt-2">Clip ready — reusable media asset</div>}
+                        {shot.videoUrl && <div className="text-xs text-[var(--cyan)] mt-2">Clip ready — play it here, watch in the Screening Room, or download.</div>}
                       </div>
                     </div>
                   ))}
@@ -4987,32 +5314,45 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   </div>
                 </div>
 
-                <div className={`video-frame ${aspectFrameClass(projectAspectRatio(selectedProject))} rounded-3xl mb-6 overflow-hidden flex items-center justify-center bg-black max-h-[440px]`}>
-                  {selectedProject.shots[currentShotIndex] ? (
-                    <div className="relative w-full h-full flex items-center justify-center">
-                      {selectedProject.shots[currentShotIndex].videoUrl ? (
-                        <video src={selectedProject.shots[currentShotIndex].videoUrl} className="max-h-full" autoPlay={isPlaying} controls={!isPlaying} />
-                      ) : selectedProject.shots[currentShotIndex].imageUrl ? (
-                        <img src={selectedProject.shots[currentShotIndex].imageUrl} className="max-h-full object-contain" />
-                      ) : <div className="text-white/40">No media</div>}
+                <ScreeningRoomPlayer
+                  shot={selectedProject.shots[currentShotIndex]}
+                  shots={selectedProject.shots}
+                  currentShotIndex={currentShotIndex}
+                  isPlaying={isPlaying}
+                  aspectRatio={projectAspectRatio(selectedProject)}
+                  brandWatermark={brandWatermark}
+                  watermarkOn={renderWatermarkOn}
+                  onSelectShot={(idx) => {
+                    setCurrentShotIndex(idx);
+                    currentShotIndexRef.current = idx;
+                  }}
+                  onVideoEnded={advanceShot}
+                />
+              </div>
+            )}
 
-                      {selectedProject.shots[currentShotIndex].voiceoverScript && (
-                        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 bg-black/80 px-6 py-2 max-w-[80%] text-center italic text-sm">{selectedProject.shots[currentShotIndex].voiceoverScript}</div>
-                      )}
-                      <BrandWatermarkOverlay settings={brandWatermark} enabled={renderWatermarkOn} />
-                    </div>
-                  ) : null}
+            {activeTab === 'preview' && (
+              <div>
+                <div className="mb-6">
+                  <div className="text-[10px] uppercase tracking-[3px] text-[var(--gold)]">Screening Room</div>
+                  <div className="font-display text-4xl tracking-tight">Play the sequence</div>
+                  <p className="mt-2 text-sm text-white/55">Clips play to the end, then the sequence advances. Stills hold for the shot duration.</p>
                 </div>
-
-                <div className="timeline-strip p-4 rounded-3xl flex gap-2 overflow-x-auto">
-                  {selectedProject.shots.map((shot, idx) => (
-                    <div key={shot.id} onClick={() => { setCurrentShotIndex(idx); }} className={`timeline-shot min-w-[160px] p-3 rounded-xl text-xs ${idx===currentShotIndex ? 'ring ring-[var(--gold)]' : ''}`}>
-                      <div>SHOT {shot.number} • {shot.duration}s</div>
-                      <div className="line-clamp-2 text-white/70 mt-1">{shot.description}</div>
-                      {shot.voiceoverScript && <div className="text-[10px] text-[var(--violet)] mt-1">VO</div>}
-                    </div>
-                  ))}
-                </div>
+                <ScreeningRoomPlayer
+                  shot={selectedProject.shots[currentShotIndex]}
+                  shots={selectedProject.shots}
+                  currentShotIndex={currentShotIndex}
+                  isPlaying={isPlaying}
+                  aspectRatio={projectAspectRatio(selectedProject)}
+                  brandWatermark={brandWatermark}
+                  watermarkOn={renderWatermarkOn}
+                  onSelectShot={(idx) => {
+                    setCurrentShotIndex(idx);
+                    currentShotIndexRef.current = idx;
+                    if (isPlayingRef.current) playShotAt(idx);
+                  }}
+                  onVideoEnded={advanceShot}
+                />
               </div>
             )}
 
@@ -5278,7 +5618,10 @@ curl -X POST /api/generate/batch \\
                       <div className="mb-4 grid grid-cols-2 gap-3">
                         <button
                           type="button"
-                          onClick={() => setNewProject({ ...newProject, format: 'movie', type: newProject.type === 'sitcom' ? 'film' : newProject.type })}
+                          onClick={() => {
+                            const type = newProject.type === 'sitcom' ? 'film' : newProject.type;
+                            setNewProject({ ...newProject, format: 'movie', type, runtimeMinutes: defaultRuntimeMinutes(type, 'movie') });
+                          }}
                           className={`rounded-2xl border p-4 text-left ${newProject.format === 'movie' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
                         >
                           <div className="text-sm font-semibold tracking-wider">MOVIE</div>
@@ -5286,7 +5629,7 @@ curl -X POST /api/generate/batch \\
                         </button>
                         <button
                           type="button"
-                          onClick={() => setNewProject({ ...newProject, format: 'show', type: 'sitcom' })}
+                          onClick={() => setNewProject({ ...newProject, format: 'show', type: 'sitcom', runtimeMinutes: defaultRuntimeMinutes('sitcom', 'show') })}
                           className={`rounded-2xl border p-4 text-left ${newProject.format === 'show' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
                         >
                           <div className="text-sm font-semibold tracking-wider">SHOW</div>
@@ -5305,7 +5648,7 @@ curl -X POST /api/generate/batch \\
                           <button
                             key={t.value}
                             type="button"
-                            onClick={() => setNewProject({ ...newProject, type: t.value })}
+                            onClick={() => setNewProject({ ...newProject, type: t.value, runtimeMinutes: defaultRuntimeMinutes(t.value, newProject.format) })}
                             className={`rounded-2xl border p-4 text-left transition-all sm:p-5 ${
                               newProject.type === t.value
                                 ? 'border-[var(--gold)] bg-white/5'
@@ -5313,9 +5656,30 @@ curl -X POST /api/generate/batch \\
                             }`}
                           >
                             <div className="mb-1 text-sm font-semibold tracking-wider">{t.label}</div>
-                            <div className="text-sm text-white/60">{t.desc}</div>
+                            <div className="text-sm text-white/60">
+                              {t.value === newProject.type
+                                ? `${defaultRuntimeMinutes(t.value, newProject.format)}m default · ${t.desc}`
+                                : t.desc}
+                            </div>
                           </button>
                         ))}
+                      </div>
+                      <div className="mt-5">
+                        <div className="mb-2 text-xs tracking-widest text-white/50">RUNTIME LENGTH</div>
+                        <div className="flex flex-wrap gap-2">
+                          {([5, 7, 12, 18, 22] as RuntimeMinutes[]).map((minutes) => (
+                            <button
+                              key={minutes}
+                              type="button"
+                              onClick={() => setNewProject({ ...newProject, runtimeMinutes: minutes })}
+                              className={`rounded-full px-4 py-2 text-sm ${
+                                newProject.runtimeMinutes === minutes ? 'bg-[var(--gold)] text-black' : 'border border-white/15 text-white/70'
+                              }`}
+                            >
+                              {minutes}m
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
 

@@ -6,6 +6,7 @@ import {
   isDemoTrainingSession,
   logTrainingEvent,
 } from '@/lib/training-data';
+import { buildRuntimeApiPayload } from '@/lib/runtime-formats';
 
 /**
  * POST /api/first-ad
@@ -31,9 +32,17 @@ export async function POST(req: NextRequest) {
   const started = Date.now();
   const mode = typeof body.mode === 'string' ? body.mode : 'focused';
   const action = typeof body.action === 'string' ? body.action : 'open';
+  const context = body.context && typeof body.context === 'object' ? (body.context as Record<string, unknown>) : {};
+  const runtimePayload = buildRuntimeApiPayload({
+    runtimeMinutes: body.runtimeMinutes ?? context.runtimeMinutes,
+    projectType: typeof context.projectType === 'string' ? context.projectType : undefined,
+    productionFormat: typeof context.format === 'string' ? context.format : undefined,
+  });
   const output = {
     action,
     suggestions: ['Build from 1 sentence', 'Tighten cliffhanger', 'Resume next shot'],
+    runtimeMinutes: runtimePayload.runtimeMinutes,
+    structure: runtimePayload.structure,
   };
 
   void logTrainingEvent({
@@ -46,10 +55,12 @@ export async function POST(req: NextRequest) {
     model: 'studio-pulse',
     promptVersion: FIRST_AD_PROMPT_VERSION,
     input: {
-      system: 'You are the First AD for MovieDirector.ai. Suggest the next directing move.',
+      system: `You are the First AD for MovieDirector.ai. Suggest the next directing move.\n${runtimePayload.promptBlock}`,
       user: JSON.stringify({
         mode,
         action,
+        runtimeMinutes: runtimePayload.runtimeMinutes,
+        structure: runtimePayload.structure,
         context: body.context ?? null,
       }),
     },
@@ -57,5 +68,12 @@ export async function POST(req: NextRequest) {
     latencyMs: Date.now() - started,
   });
 
-  return NextResponse.json({ ok: true, mode, action, output });
+  return NextResponse.json({
+    ok: true,
+    mode,
+    action,
+    output,
+    runtimeMinutes: runtimePayload.runtimeMinutes,
+    structure: runtimePayload.structure,
+  });
 }
