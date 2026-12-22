@@ -28,6 +28,11 @@ import {
   type BoxKey,
   type ScriptDraft,
 } from '@/lib/script-draft';
+import {
+  SCRIPT_PRESETS_PROMPT_VERSION,
+  isDemoTrainingSession,
+  logTrainingEvent,
+} from '@/lib/training-data';
 
 export const maxDuration = 120;
 
@@ -278,6 +283,12 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const started = Date.now();
+  const bodyRecord = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const viewMode = bodyRecord.viewMode === 'pro' ? 'pro' : 'boxes';
+  const surface = viewMode === 'pro' || bodyRecord.surface === 'pro_beats' ? 'pro_beats' : 'script_presets';
+  const projectId = typeof input.projectId === 'string' ? input.projectId : undefined;
+
   try {
     const raw = await completeText(system, userMsg);
     let next = parseScriptDraft(raw, ctx, input.draft);
@@ -294,6 +305,21 @@ export async function POST(req: NextRequest) {
     } else if (input.draft) {
       next = enforceCliffhangerLock(input.draft, next);
     }
+    void logTrainingEvent({
+      userId: auth.userId,
+      isDemo: isDemoTrainingSession({ isDemo: bodyRecord.isDemo, projectId }),
+      projectId,
+      surface,
+      eventType: 'generation',
+      mode: input.action === 'refine' ? input.refineMode || 'refine' : 'generate',
+      presetId: presetMatched,
+      scope: input.scope,
+      model: process.env.XAI_TEXT_MODEL || 'grok-4',
+      promptVersion: SCRIPT_PRESETS_PROMPT_VERSION,
+      input: { system, user: userMsg },
+      output: next,
+      latencyMs: Date.now() - started,
+    });
     return NextResponse.json({
       draft: next,
       presetMatched,

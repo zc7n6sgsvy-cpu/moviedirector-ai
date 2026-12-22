@@ -22,6 +22,7 @@ import {
   type RefineMode,
   type ScriptDraft,
 } from '@/lib/script-draft';
+import { fireTrainingFeedback } from '@/lib/training-feedback';
 
 type CreatedProject = Record<string, unknown>;
 
@@ -137,6 +138,9 @@ export default function ScriptBuilderPanel({
           projectId: project?.id,
           draft: action === 'refine' ? draft : undefined,
           baseline: action === 'refine' ? baseline : undefined,
+          viewMode,
+          surface: viewMode === 'pro' ? 'pro_beats' : 'script_presets',
+          isDemo: Boolean(project?.id && String(project.id).startsWith('demo-')),
           editedBoxes:
             action === 'refine' && draft
               ? BOX_KEYS.filter((key) => draft.boxes[key].lockedByUser)
@@ -155,6 +159,21 @@ export default function ScriptBuilderPanel({
           (data as { presetMatched?: ScriptPresetId }).presetMatched || activePresetId
         );
       }
+      if (action === 'refine' && draft) {
+        fireTrainingFeedback(token, {
+          surface: viewMode === 'pro' ? 'pro_beats' : 'script_presets',
+          action: 'regenerate',
+          mode: refineMode,
+          presetId: (data as { presetMatched?: ScriptPresetId }).presetMatched || activePresetId,
+          scope,
+          projectId: project?.id,
+          isDemo: Boolean(project?.id && String(project.id).startsWith('demo-')),
+          beforeText: draftToTeleplay(draft),
+          afterText: draftToTeleplay(next),
+          rejectedOutput: draftToTeleplay(draft),
+          chosenOutput: draftToTeleplay(next),
+        });
+      }
       setDraft(next);
       setBaseline(next);
       setPresetMatched((data as { presetMatched: ScriptPresetId }).presetMatched);
@@ -167,6 +186,14 @@ export default function ScriptBuilderPanel({
     }
   }
 
+  function trainingSurface(): 'script_presets' | 'pro_beats' {
+    return viewMode === 'pro' ? 'pro_beats' : 'script_presets';
+  }
+
+  function demoProject(): boolean {
+    return Boolean(project?.id && String(project.id).startsWith('demo-'));
+  }
+
   function editBox(key: BoxKey, text: string) {
     setDraft((prev) => {
       if (!prev) return prev;
@@ -177,6 +204,24 @@ export default function ScriptBuilderPanel({
           [key]: { ...prev.boxes[key], text, lockedByUser: true },
         },
       };
+    });
+  }
+
+  function saveBoxEdit(key: BoxKey, text: string) {
+    const before = baseline?.boxes[key]?.text || '';
+    if (before === text) return;
+    fireTrainingFeedback(token, {
+      surface: trainingSurface(),
+      action: 'edit',
+      mode: scope,
+      presetId: activePresetId,
+      scope,
+      projectId: project?.id,
+      isDemo: demoProject(),
+      beforeText: before,
+      afterText: text,
+      rejectedOutput: before,
+      chosenOutput: text,
     });
   }
 
@@ -225,6 +270,24 @@ export default function ScriptBuilderPanel({
     });
   }
 
+  function saveBeatEdit(key: string, text: string) {
+    const before = (baseline?.proBeatDrafts || []).find((beat) => beat.key === key)?.text || '';
+    if (before === text) return;
+    fireTrainingFeedback(token, {
+      surface: 'pro_beats',
+      action: 'edit',
+      mode: scope,
+      presetId: activePresetId,
+      scope,
+      projectId: project?.id,
+      isDemo: demoProject(),
+      beforeText: before,
+      afterText: text,
+      rejectedOutput: before,
+      chosenOutput: text,
+    });
+  }
+
   function renameBeat(key: string, label: string) {
     setDraft((prev) => {
       if (!prev) return prev;
@@ -242,11 +305,22 @@ export default function ScriptBuilderPanel({
     setDraft((prev) => {
       if (!prev) return prev;
       const ready = ensureBeats(prev);
+      const nextBeats = (ready.proBeatDrafts || []).map((beat) =>
+        beat.key === key ? { ...beat, lockedByUser: !beat.lockedByUser } : beat
+      );
+      fireTrainingFeedback(token, {
+        surface: 'pro_beats',
+        action: 'lock_beat',
+        mode: scope,
+        presetId: activePresetId,
+        scope,
+        projectId: project?.id,
+        isDemo: demoProject(),
+        lockedBeatIds: nextBeats.filter((beat) => beat.lockedByUser).map((beat) => beat.key),
+      });
       return {
         ...ready,
-        proBeatDrafts: (ready.proBeatDrafts || []).map((beat) =>
-          beat.key === key ? { ...beat, lockedByUser: !beat.lockedByUser } : beat
-        ),
+        proBeatDrafts: nextBeats,
       };
     });
   }
@@ -287,6 +361,17 @@ export default function ScriptBuilderPanel({
     if (!draft) return;
     const teleplay = draftToTeleplay(draft);
     const synopsis = draft.logline || sentence.trim();
+    fireTrainingFeedback(token, {
+      surface: trainingSurface(),
+      action: 'accept',
+      mode: scope,
+      presetId: activePresetId,
+      scope,
+      projectId: project?.id,
+      isDemo: demoProject(),
+      chosenOutput: teleplay,
+      afterText: teleplay,
+    });
     if (attached && onApply) {
       if (project?.script?.trim()) {
         const ok = window.confirm('This project already has a script. Replace it with this draft?');
@@ -462,6 +547,7 @@ export default function ScriptBuilderPanel({
                     value={box.text}
                     maxLength={4000}
                     onChange={(e) => editBox(key, e.target.value)}
+                    onBlur={(e) => saveBoxEdit(key, e.target.value)}
                   />
                   <div className="mt-2 flex flex-wrap gap-2">
                     <button
@@ -526,6 +612,7 @@ export default function ScriptBuilderPanel({
                       value={beat.text}
                       maxLength={4000}
                       onChange={(e) => editBeat(beat.key, e.target.value)}
+                      onBlur={(e) => saveBeatEdit(beat.key, e.target.value)}
                     />
                   </div>
                 );

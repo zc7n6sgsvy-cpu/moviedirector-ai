@@ -30,6 +30,7 @@ export async function GET(req: NextRequest) {
     crew: user.crew || [],
     partners: user.partners || [],
     partnerRosterPublic: Boolean(user.partnerRosterPublic),
+    trainingDataOptOut: Boolean(user.trainingDataOptOut),
     email: user.email || null,
     plan: user.plan || 'free',
     planStatus: user.planStatus || 'active',
@@ -76,6 +77,7 @@ export async function PATCH(req: NextRequest) {
     }
   }
   if (body.partnerRosterPublic !== undefined) updates.partnerRosterPublic = Boolean(body.partnerRosterPublic);
+  if (body.trainingDataOptOut !== undefined) updates.trainingDataOptOut = Boolean(body.trainingDataOptOut);
   if (body.crew !== undefined) {
     updates.crew = Array.isArray(body.crew)
       ? body.crew
@@ -106,5 +108,6 @@ export async function PATCH(req: NextRequest) {
     crew: user.crew || [],
     partners: user.partners || [],
     partnerRosterPublic: Boolean(user.partnerRosterPublic),
+    trainingDataOptOut: Boolean(user.trainingDataOptOut),
   });
 }

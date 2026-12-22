@@ -5041,6 +5041,22 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     <div>Write or refine a free script draft from one sentence. Body: action generate|refine, sentence, scope scene|episode|season, presetId auto or a preset id. Returns draft, presetMatched, presetAuto.</div>
                   </div>
                   <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/training/feedback</div>
+                    <div>Record director accept, edit, beat lock, regenerate, or publish feedback for the directing agent. Requires a signed-in session. Skips demo projects and opted-out accounts.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/first-ad</div>
+                    <div>Log a First AD / Studio Pulse planning interaction. No generation spend.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/admin/training-data/export</div>
+                    <div>Admin unload of PII-stripped training JSONL. Query: format raw|sft|dpo, surface, since, until, limit. Auth: ops bearer key.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/admin/training-data/stats</div>
+                    <div>Admin counts for training events by surface and type, plus SFT-ready and DPO-ready pair totals.</div>
+                  </div>
+                  <div>
                     <div className="font-mono text-[var(--gold)] mb-1">GET /api/health</div>
                     <div>Launch readiness probe. Includes videoEngines booleans for each provider and the list of enabled engine ids.</div>
                   </div>
@@ -5415,6 +5431,8 @@ curl -X POST /api/generate/batch \\
 
       <FirstADBar
         signedIn={Boolean(currentUser)}
+        token={token}
+        projectId={selectedProject?.id || selectedProjectId}
         open={firstAdOpen}
         mode={firstAdMode}
         context={firstAdContext}

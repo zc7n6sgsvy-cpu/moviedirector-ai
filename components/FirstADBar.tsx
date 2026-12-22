@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from 'react';
 import type { ProjectIndexRow, PulseBucket } from '@/lib/studio-pulse';
+import { fireFirstAdPulse, fireTrainingFeedback } from '@/lib/training-feedback';
 
 export type FirstADMode = 'focused' | 'all';
 
@@ -16,6 +17,8 @@ export type FirstADContext = {
 
 type Props = {
   signedIn?: boolean;
+  token?: string | null;
+  projectId?: string | null;
   open: boolean;
   mode: FirstADMode;
   context: FirstADContext;
@@ -30,6 +33,8 @@ type Props = {
 
 export default function FirstADBar({
   signedIn,
+  token,
+  projectId,
   open,
   mode,
   context,
@@ -49,6 +54,30 @@ export default function FirstADBar({
     if (bucketFilter === 'all') return index;
     return index.filter((row) => row.bucket === bucketFilter);
   }, [index, bucketFilter]);
+
+  const demo = Boolean(projectId && String(projectId).startsWith('demo-'));
+
+  function logPulse(action: string) {
+    fireFirstAdPulse(token, {
+      mode,
+      action,
+      projectId: projectId || undefined,
+      isDemo: demo,
+      context,
+    });
+  }
+
+  function logAccept(label: string) {
+    fireTrainingFeedback(token, {
+      surface: 'first_ad',
+      action: 'accept',
+      mode,
+      projectId: projectId || undefined,
+      isDemo: demo,
+      chosenOutput: label,
+      afterText: label,
+    });
+  }
 
   if (!signedIn) return null;
 
@@ -93,13 +122,34 @@ export default function FirstADBar({
                 )}
               </div>
               <div className="flex flex-wrap gap-1.5">
-                <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-[11px]" onClick={onBuildFromSentence}>
+                <button
+                  type="button"
+                  className="btn-outline rounded-full px-3 py-1.5 text-[11px]"
+                  onClick={() => {
+                    logAccept('Build from 1 sentence');
+                    onBuildFromSentence();
+                  }}
+                >
                   Build from 1 sentence
                 </button>
-                <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-[11px]" onClick={onTightenCliffhanger}>
+                <button
+                  type="button"
+                  className="btn-outline rounded-full px-3 py-1.5 text-[11px]"
+                  onClick={() => {
+                    logAccept('Tighten cliffhanger');
+                    onTightenCliffhanger();
+                  }}
+                >
                   Tighten cliffhanger
                 </button>
-                <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-[11px]" onClick={onResumeNextShot}>
+                <button
+                  type="button"
+                  className="btn-outline rounded-full px-3 py-1.5 text-[11px]"
+                  onClick={() => {
+                    logAccept('Resume next shot');
+                    onResumeNextShot();
+                  }}
+                >
                   Resume next shot
                 </button>
                 <button
@@ -141,7 +191,10 @@ export default function FirstADBar({
                       key={row.id}
                       type="button"
                       className="flex w-full items-center justify-between rounded-xl border border-white/10 px-3 py-2 text-left"
-                      onClick={() => onJumpProject(row.id, row.bucket)}
+                      onClick={() => {
+                        logAccept(`Jump ${row.title}`);
+                        onJumpProject(row.id, row.bucket);
+                      }}
                     >
                       <span className="min-w-0">
                         <span className="block truncate text-sm text-white/90">{row.title}</span>
@@ -163,7 +216,11 @@ export default function FirstADBar({
       <button
         type="button"
         className="pointer-events-auto rounded-full border border-white/15 bg-[#0e0c12]/95 px-4 py-2 text-sm text-white/85 shadow-lg"
-        onClick={() => onOpenChange(!open)}
+        onClick={() => {
+          const next = !open;
+          onOpenChange(next);
+          if (next) logPulse('open');
+        }}
       >
         First AD
       </button>

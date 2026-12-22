@@ -114,6 +114,7 @@ Differentiation:
 - Runway and fal.ai adapters behind the existing provider layer.
 - Starter trial tokens grant new users lite 480p generations, with a daily spend guardrail.
 - Authorship Trail certificates are live for studio export and public watch pages.
+- Directing-agent training events (First AD, Script Presets, Pro Beats, Narrative Engine) log to a portable JSONL unload path, with sanitization, opt-out, and admin export.
 
 ## Success Metrics for v1 Onboarding
 - New user creates project → generates at least 3 clips → publishes → shares profile link in < 15 minutes.

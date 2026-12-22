@@ -21,6 +21,7 @@ export type ProfileData = {
   crew?: CrewCredit[];
   partners?: PartnerRecord[];
   partnerRosterPublic?: boolean;
+  trainingDataOptOut?: boolean;
   partnerRosterVisible?: boolean;
   isOwnProfile?: boolean;
   degraded?: boolean;
@@ -66,6 +67,7 @@ export default function UserProfile({
   const [editStudioName, setEditStudioName] = useState('');
   const [editBanner, setEditBanner] = useState('');
   const [rosterPublic, setRosterPublic] = useState(false);
+  const [trainingDataOptOut, setTrainingDataOptOut] = useState(false);
   const [partners, setPartners] = useState<PartnerRecord[]>([]);
   const [crew, setCrew] = useState<CrewCredit[]>([]);
   const [partnerName, setPartnerName] = useState('');
@@ -89,10 +91,36 @@ export default function UserProfile({
         setRosterPublic(Boolean(data.partnerRosterPublic));
         setPartners(data.partners || []);
         setCrew(data.crew || []);
+        if (token && data.isOwnProfile) {
+          fetch('/api/users/me', { headers: { Authorization: `Bearer ${token}` } })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((me) => {
+              if (me && typeof me.trainingDataOptOut === 'boolean') {
+                setTrainingDataOptOut(me.trainingDataOptOut);
+              }
+            })
+            .catch(() => {});
+        }
       })
       .catch(() => toast.error('Studio profile unavailable'))
       .finally(() => setLoading(false));
   }, [username, token]);
+
+  async function saveTrainingPreference(next: boolean) {
+    if (!token) return;
+    setTrainingDataOptOut(next);
+    const res = await fetch('/api/users/me', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ trainingDataOptOut: next }),
+    });
+    if (!res.ok) {
+      setTrainingDataOptOut(!next);
+      toast.error('Could not update training preference');
+      return;
+    }
+    toast.success(next ? 'Training data paused' : 'Training data enabled');
+  }
 
   async function toggleSubscribe(channelId: string) {
     if (!token) { onAuthRequired(); return; }
@@ -223,6 +251,26 @@ export default function UserProfile({
             </div>
           ) : (
             profile.bio && <p className="mt-5 max-w-2xl text-white/70">{profile.bio}</p>
+          )}
+
+          {profile.isOwnProfile && (
+            <div className="mt-5 rounded-2xl border border-white/10 bg-black/30 p-4">
+              <label className="flex items-start gap-3 text-sm text-white/75">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={trainingDataOptOut}
+                  onChange={(e) => saveTrainingPreference(e.target.checked)}
+                />
+                <span>
+                  <span className="block text-white/90">Opt out of directing-agent training data</span>
+                  <span className="mt-1 block text-xs leading-relaxed text-white/50">
+                    Anonymized beat and script edits help improve MovieDirector.ai&apos;s directing agent.
+                    Emails, phone numbers, and account names are stripped. You can opt out anytime.
+                  </span>
+                </span>
+              </label>
+            </div>
           )}
 
           <div className="mt-6 flex flex-wrap gap-8 border-t border-white/10 pt-6 text-sm">

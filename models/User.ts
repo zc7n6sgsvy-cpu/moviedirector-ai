@@ -23,6 +23,7 @@ export interface IUser extends Document {
     note?: string;
   }>;
   partnerRosterPublic?: boolean;
+  trainingDataOptOut?: boolean;
   trialTokensRemaining?: number;
   trialTokensGranted?: number;
   trialTokensUsed?: number;
@@ -70,6 +71,7 @@ const UserSchema: Schema = new Schema({
   crew: { type: [Schema.Types.Mixed], default: [] },
   partners: { type: [Schema.Types.Mixed], default: [] },
   partnerRosterPublic: { type: Boolean, default: false },
+  trainingDataOptOut: { type: Boolean, default: false },
   trialTokensRemaining: { type: Number, default: 0, min: 0 },
   trialTokensGranted: { type: Number, default: 0, min: 0 },
   trialTokensUsed: { type: Number, default: 0, min: 0 },
