@@ -35,6 +35,9 @@ import StudioRail from '@/components/StudioRail';
 import LiveFeedPreview from '@/components/LiveFeedPreview';
 import ChannelsPreviewBand from '@/components/ChannelsPreviewBand';
 import StudioPreviewBand from '@/components/StudioPreviewBand';
+import SocialStudioShowcase from '@/components/SocialStudioShowcase';
+import IdeaLabShowcase from '@/components/IdeaLabShowcase';
+import { projectFilmstrip, projectPoster, STARTER_BLUEPRINTS } from '@/lib/project-poster';
 import AspectRatioPicker from '@/components/AspectRatioPicker';
 import IdentityBanksPanel from '@/components/IdentityBanksPanel';
 import { seedHierarchyFromShots, shotsForEpisode, addShotToScene, ensureProjectHierarchy } from '@/lib/episode-hierarchy';
@@ -2943,7 +2946,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             <button onClick={() => { setCurrentView('dashboard'); setSelectedProjectId(null); }} className="btn-ghost rounded-full px-3 py-1">Projects</button>
             <button onClick={() => setCurrentView('ideas')} className="btn-ghost rounded-full px-3 py-1">Idea Lab</button>
             <button onClick={() => setCurrentView('social')} className="btn-ghost rounded-full px-3 py-1">Social</button>
-            <button onClick={() => { if (!currentUser) { setShowAuthModal(true); return; } setCurrentView('billing'); }} className="btn-ghost rounded-full px-3 py-1 text-[var(--gold)]">
+            <button onClick={() => setCurrentView('billing')} className="btn-ghost rounded-full px-3 py-1 text-[var(--gold)]">
               {currentUser && creditBalance !== null ? `${creditBalance} cr` : 'Pricing'}
             </button>
             <button onClick={startProductTour} className="btn-outline rounded-full px-3 py-1 text-[var(--gold)]">Tour</button>
@@ -3083,10 +3086,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                       ))}
                     </ul>
                     <button
-                      onClick={() => {
-                        if (!currentUser) { setShowAuthModal(true); return; }
-                        setCurrentView('billing');
-                      }}
+                      onClick={() => setCurrentView('billing')}
                       className={`w-full py-2 rounded-2xl text-xs ${plan.highlighted ? 'btn-gold text-black' : 'btn-outline'}`}
                     >
                       {plan.id === 'free' ? 'Start free' : 'Choose plan'}
@@ -3197,19 +3197,74 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
           </div>
 
           {projects.length === 0 ? (
-            <div className="text-center py-20 border border-white/10 rounded-3xl">
-              <p className="text-white/50">No projects yet. The slate is blank.</p>
+            <div>
+              <div className="mb-4 text-xs uppercase tracking-[3px] text-white/45">Starter Blueprints</div>
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
+                {STARTER_BLUEPRINTS.map((blueprint) => (
+                  <button
+                    key={blueprint.id}
+                    type="button"
+                    onClick={() => {
+                      if (!currentUser) {
+                        setShowAuthModal(true);
+                        return;
+                      }
+                      setNewProject({
+                        title: blueprint.title,
+                        type: blueprint.type,
+                        format: blueprint.format,
+                        concept: blueprint.concept,
+                        logline: blueprint.logline,
+                        styleHint: '',
+                        berserker: false,
+                        aspectRatio: '16:9',
+                      });
+                      setShowNewModal(true);
+                    }}
+                    className="director-card overflow-hidden rounded-3xl text-left"
+                  >
+                    <div className="relative">
+                      <img src={blueprint.poster} alt="" className="aspect-video w-full object-cover" />
+                      <span className="starter-preview-badge absolute left-3 top-3">Starter Preview</span>
+                    </div>
+                    <div className="p-5">
+                      <div className="font-display text-2xl tracking-tight">{blueprint.title}</div>
+                      <p className="mt-2 line-clamp-2 text-sm text-white/60">{blueprint.logline}</p>
+                      <div className="mt-4 text-xs uppercase tracking-widest text-white/40">
+                        {blueprint.shots} shots · {blueprint.runtime}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {projects.map((project) => {
-                const progress = Math.round((project.shots.filter(s => s.imageUrl).length / project.shots.length) * 100);
+                const progress = Math.round((project.shots.filter(s => s.imageUrl).length / Math.max(1, project.shots.length)) * 100);
+                const poster = projectPoster(project);
+                const strip = projectFilmstrip(project);
+                const runtimeSec = project.shots.reduce((sum, shot) => sum + (shot.duration || 0), 0);
                 return (
                   <div 
                     key={project.id} 
                     onClick={() => openProject(project)}
-                    className="director-card group p-6 rounded-3xl cursor-pointer flex flex-col"
+                    className="director-card group relative overflow-hidden rounded-3xl cursor-pointer flex flex-col"
                   >
+                    <div className="relative">
+                      <img src={poster.url} alt="" className="aspect-video w-full object-cover" />
+                      {poster.sample && (
+                        <span className="sample-poster-pill absolute left-3 top-3">Sample Poster</span>
+                      )}
+                    </div>
+                    <div className="flex gap-1 px-4 pt-3">
+                      {strip.map((src, idx) => (
+                        <div key={`${project.id}-strip-${idx}`} className="h-10 flex-1 overflow-hidden rounded-md border border-white/10 bg-white/5">
+                          {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : null}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex flex-1 flex-col p-6 pt-4">
                     <div className="flex justify-between items-start mb-4">
                       <div className={`type-pill ${TYPE_STYLES[project.type]}`}>{PROJECT_TYPES.find(t => t.value === project.type)?.label}</div>
                       {project.berserker && (
@@ -3222,16 +3277,17 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     </div>
                     <p className="text-white/70 line-clamp-2 text-[15px] mb-6">{project.logline}</p>
 
-                    <div className="mt-auto pt-5 border-t border-white/10 flex items-center justify-between text-sm">
-                      <div className="flex items-center gap-2 text-white/60">
-                        <div className="flex -space-x-1">
-                          {Array.from({ length: Math.min(5, project.shots.length) }).map((_, i) => (
-                            <div key={i} className="w-2 h-2 rounded-full bg-white/30 ring-1 ring-[#050505]" />
-                          ))}
-                        </div>
-                        {project.shots.length} SHOTS • {Math.floor(totalRuntime / 60)}m
+                    <div className="mt-auto pt-5 border-t border-white/10">
+                      <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+                        <div className="h-full rounded-full bg-[var(--gold)]" style={{ width: `${progress}%` }} />
+                      </div>
+                      <div className="flex items-center justify-between text-sm">
+                      <div className="text-white/60">
+                        {project.shots.length} SHOTS • {Math.floor(runtimeSec / 60)}m
                       </div>
                       <div className="text-[var(--gold)] text-xs tracking-widest">{progress}% BOARDED</div>
+                      </div>
+                    </div>
                     </div>
 
                     <div onClick={(e) => { e.stopPropagation(); deleteProject(project.id); }} 
@@ -3390,181 +3446,84 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
 
       {/* IDEA LAB — Full AI for turning ideas into sitcoms, movies, commercials */}
       {currentView === 'ideas' && (
-        <div className="max-w-5xl mx-auto px-8 py-12">
-          <div className="font-display text-7xl tracking-[-3px] mb-2">Idea Lab</div>
-          <p className="text-2xl text-white/70 max-w-xl">Use Grok to turn any spark into full shows, commercials, and consistent universes.</p>
-
-          <div className="grid md:grid-cols-2 gap-6 mt-12">
-            <div className="director-card p-8 rounded-3xl">
-              <div className="uppercase tracking-widest text-xs text-[var(--gold)]">SITCOM MODE</div>
-              <div className="text-3xl font-display mt-3 mb-6 tracking-tight">Turn anything into a serialized sitcom</div>
-              <div className="space-y-3 text-sm text-white/80">
-                <div>• Generate season arc + 8 episode ideas</div>
-                <div>• Create recurring characters with consistency baked in</div>
-                <div>• Cold opens, A/B plots, tags automatically</div>
-                <div>• "Everyone has an episode" publishing model</div>
-              </div>
-              <button onClick={() => { setCurrentView('dashboard'); setShowNewModal(true); }} className="mt-8 btn-gold px-8 py-2.5 rounded-2xl text-sm">Start a new sitcom project</button>
-            </div>
-
-            <div className="director-card p-8 rounded-3xl">
-              <div className="uppercase tracking-widest text-xs text-[var(--cyan)]">COMMERCIAL + MOVIE MODE</div>
-              <div className="text-3xl font-display mt-3 mb-6 tracking-tight">Fast high-impact assets</div>
-              <ul className="space-y-2 text-sm">
-                <li>Brand fusion movies</li>
-                <li>15s / 30s / 60s variants</li>
-                <li>Multiple tones from same script</li>
-                <li>Reusable media assets across campaigns</li>
-              </ul>
-              <button onClick={() => { setCurrentView('dashboard'); }} className="mt-8 btn-outline px-8 py-2.5 rounded-2xl text-sm">Go to projects</button>
-            </div>
-          </div>
-
-          <div className="mt-10 text-xs text-white/50">Open any project and use the new CAST + VOICE + GENERATE SITCOM IDEAS buttons for powerful AI-assisted creation.</div>
-        </div>
+        <IdeaLabShowcase
+          onFirstCut={() => {
+            if (!currentUser) {
+              setShowAuthModal(true);
+              return;
+            }
+            setShowFirstCut(true);
+          }}
+          onViewPricing={() => setCurrentView('billing')}
+          onStartFree={() => {
+            if (!currentUser) {
+              setShowAuthModal(true);
+              return;
+            }
+            setCurrentView('dashboard');
+          }}
+        />
       )}
 
       {/* SOCIAL STUDIO — Personal brand films + social drops */}
       {currentView === 'social' && (
-        <div className="max-w-7xl mx-auto px-8 py-12">
-          {!currentUser && (
-            <div className="mb-8 p-5 rounded-2xl border border-[var(--gold)]/30 bg-[#111] text-center">
-              <p className="text-white/70 mb-3">Sign in to download master MP4s and copy caption packs for TikTok, Reels, Shorts, X, LinkedIn, and YouTube.</p>
-              <button onClick={() => setShowAuthModal(true)} className="btn-gold px-8 py-2 rounded-full text-sm text-black">Join free</button>
-            </div>
-          )}
-          <div className="flex items-end justify-between mb-8">
-            <div>
-              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">SHARE THE CUT</div>
-              <div className="text-6xl font-display tracking-[-2.5px]">Social Studio</div>
-              <p className="text-xl text-white/70 mt-2 max-w-xl">Download the master MP4. Copy ready-made caption packs. Open X and LinkedIn share windows. Publish lives on the MovieDirector feed.</p>
-            </div>
-            <button onClick={() => setCurrentView('dashboard')} className="btn-outline px-6 py-3 rounded-full">Browse your films</button>
-          </div>
-
-          {/* Quick Launch from existing projects */}
-          <div className="mb-12">
-            <div className="uppercase tracking-[3px] text-xs text-white/50 mb-3">OPEN A FILM AND PREPARE THE SHARE PACK</div>
-            <div className="grid md:grid-cols-3 gap-4">
-              {projects.length > 0 ? projects.slice(0,6).map(proj => (
-                <div key={proj.id} onClick={() => { setSelectedProjectId(proj.id); setCurrentView('workspace'); setActiveTab('publish'); }} 
-                     className="director-card p-6 rounded-3xl cursor-pointer hover:border-[var(--gold)] transition-all group">
-                  <div className={`type-pill ${TYPE_STYLES[proj.type]} mb-3`}>{proj.type.toUpperCase()}</div>
-                  <div className="font-display text-3xl tracking-tight group-hover:text-[var(--gold)]">{proj.title}</div>
-                  <div className="text-sm text-white/60 mt-2 line-clamp-2">{proj.logline}</div>
-                  <div className="mt-4 text-[var(--gold)] text-sm flex items-center gap-2">Open publish desk →</div>
-                </div>
-              )) : <div className="text-white/50">Create a production first, then copy the caption pack.</div>}
-            </div>
-          </div>
-
-          {/* Social Cuts + Platform Tools */}
-          <div className="mb-12">
-            <div className="font-display text-4xl tracking-tight mb-4">Cut for each platform</div>
-            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {PLATFORMS.map(p => (
-                <div key={p.id} className="director-card p-6 rounded-3xl">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <div className="font-semibold text-xl">{p.label}</div>
-                      <div className="text-[var(--cyan)] text-sm">{p.ratio}</div>
-                    </div>
-                    <div className="text-xs px-3 py-1 border border-white/20 rounded">{p.desc}</div>
-                  </div>
-                  <div className="mt-6 text-sm text-white/70">
-                    Generate the cut <strong className="text-white/90">inside MovieDirector</strong> with Grok Imagine, then download the MP4 and copy the caption.
-                  </div>
-                  <button
-                    onClick={() => {
-                      const proj = projects.find((pr) => isValidObjectId(pr.id)) || projects[0];
-                      if (!proj) {
-                        toast.error('Create a project first');
-                        setShowNewModal(true);
-                        return;
-                      }
-                      if (!token || !isValidObjectId(proj.id)) {
-                        toast.error('Open a cloud-saved project, then generate the cut in Clips');
-                        setShowNewModal(true);
-                        return;
-                      }
-                      setSelectedProjectId(proj.id);
-                      setCurrentView('workspace');
-                      setActiveTab('clips');
-                      toast.success(`${p.label} cut — generate in MovieDirector`, {
-                        description: `9:16 / short-hook energy. Use GENERATE FRAME then GENERATE VIDEO on your best shot, then download the MP4.`,
-                      });
-                    }}
-                    className="mt-4 btn-gold text-black px-5 py-1.5 text-sm rounded-2xl"
-                  >
-                    GENERATE {p.label.toUpperCase()} CUT ON MD
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Personal Brand Pack + Captions */}
-          <div>
-            <div className="font-display text-4xl tracking-tight mb-4">Caption pack</div>
-            <p className="text-white/70 mb-6">Copy hooks, captions, thumbnail prompts, and CTAs. Paste them yourself on TikTok, Reels, Shorts, and YouTube. X and LinkedIn open a share window.</p>
-
-            {projects[0] && (
-              <div className="director-card p-8 rounded-3xl">
-                <div className="mb-4">Using: <span className="font-semibold">{projects[0].title}</span></div>
-                
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div>
-                    <div className="uppercase text-xs tracking-widest mb-2 text-white/50">SAMPLE CAPTIONS (click to copy full pack)</div>
-                    {PLATFORMS.slice(0,4).map(plat => {
-                      const cap = generateSocialCaptions(projects[0], plat.id);
-                      return (
-                        <button key={plat.id} onClick={() => { navigator.clipboard.writeText(cap); toast.success(`Copied ${plat.label} caption`); }}
-                                className="block w-full text-left mb-3 p-4 rounded-2xl bg-black/40 hover:bg-black/60 text-sm border border-white/10">
-                          <span className="font-semibold text-[var(--gold)]">{plat.label}:</span> {cap.slice(0, 120)}...
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div>
-                    <div className="uppercase text-xs tracking-widest mb-2 text-white/50">THUMBNAIL PROMPTS</div>
-                    <button
-                      onClick={() => {
-                        const proj = projects[0];
-                        if (!proj || !token || !isValidObjectId(proj.id)) {
-                          toast.error('Need a cloud-saved project to generate thumbnails in the studio');
-                          return;
-                        }
-                        setSelectedProjectId(proj.id);
-                        setCurrentView('workspace');
-                        setActiveTab('clips');
-                        toast.success('Thumbnail = Generate Frame in the studio', {
-                          description: 'Use GENERATE FRAME on a key shot. No external Grok site required.',
-                        });
-                      }}
-                      className="btn-outline w-full mb-4 py-3 text-left px-5 rounded-2xl"
-                    >
-                      Generate a thumbnail frame in the studio
-                    </button>
-
-                    <div className="uppercase text-xs tracking-widest mb-2 text-white/50">ONE-CLICK ACTIONS</div>
-                    <div className="flex flex-wrap gap-3">
-                      <button onClick={() => createSocialRelease(projects[0].id)} className="btn-gold text-black px-6 py-2 rounded-2xl text-sm">COPY CAPTION PACK</button>
-                      <button onClick={() => { const cuts = generateSocialCuts(projects[0]); navigator.clipboard.writeText(JSON.stringify(cuts, null, 2)); toast("Social cut plan copied"); }} className="btn-outline px-5 py-2 rounded-2xl text-sm">Export Cut Plan</button>
-                    </div>
-
-                    <div className="mt-6 text-xs text-white/50">Download the master MP4 from Publish, paste the caption, and point viewers back to the repertory feed for the full series.</div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Vision callout */}
-          <div className="mt-12 text-center text-white/60 text-sm">
-            Screen the cut on the repertory feed. Copy captions. Keep directing the next episode.
-          </div>
-        </div>
+        <SocialStudioShowcase
+          signedIn={Boolean(currentUser)}
+          projects={projects}
+          platforms={PLATFORMS.map((platform, idx) => ({
+            ...platform,
+            poster: ['/generated/alex-ref.jpg', '/generated/1.jpg', '/generated/2.jpg', '/generated/3.jpg', '/generated/4.jpg', '/generated/1.jpg'][idx],
+            vertical: platform.ratio.startsWith('9:16'),
+          }))}
+          onAuthRequired={() => setShowAuthModal(true)}
+          onBrowseProjects={() => setCurrentView('dashboard')}
+          onOpenPublish={(proj) => {
+            setSelectedProjectId(proj.id);
+            setCurrentView('workspace');
+            setActiveTab('publish');
+          }}
+          onGenerateCut={(platform) => {
+            const proj = projects.find((pr) => isValidObjectId(pr.id)) || projects[0];
+            if (!proj) {
+              toast.error('Create a project first');
+              setShowNewModal(true);
+              return;
+            }
+            if (!token || !isValidObjectId(proj.id)) {
+              toast.error('Open a cloud-saved project, then generate the cut in Clips');
+              setShowNewModal(true);
+              return;
+            }
+            setSelectedProjectId(proj.id);
+            setCurrentView('workspace');
+            setActiveTab('clips');
+            toast.success(`${platform.label} cut — generate in MovieDirector`, {
+              description: '9:16 / short-hook energy. Use GENERATE FRAME then GENERATE VIDEO on your best shot, then download the MP4.',
+            });
+          }}
+          onCopyCaption={(project, platformId, label) => {
+            navigator.clipboard.writeText(generateSocialCaptions(project, platformId));
+            toast.success(`Copied ${label} caption`);
+          }}
+          onCopyPack={(project) => createSocialRelease(project.id)}
+          onExportCutPlan={(project) => {
+            navigator.clipboard.writeText(JSON.stringify(generateSocialCuts(project), null, 2));
+            toast('Social cut plan copied');
+          }}
+          onGenerateThumbnail={(proj) => {
+            if (!token || !isValidObjectId(proj.id)) {
+              toast.error('Need a cloud-saved project to generate thumbnails in the studio');
+              return;
+            }
+            setSelectedProjectId(proj.id);
+            setCurrentView('workspace');
+            setActiveTab('clips');
+            toast.success('Thumbnail = Generate Frame in the studio', {
+              description: 'Use GENERATE FRAME on a key shot. No external Grok site required.',
+            });
+          }}
+          captionFor={generateSocialCaptions}
+        />
       )}
 
       {/* MAIN FEED — Repertory catalog (anti-decay), not a death-by-timeline social feed */}

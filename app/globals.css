@@ -366,3 +366,18 @@ textarea.director-input {
   color: #f3e2c0;
   box-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
 }
+
+.starter-preview-badge,
+.sample-poster-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.15rem 0.55rem;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  border: 1px solid rgba(212, 180, 131, 0.7);
+  background: rgba(7, 6, 10, 0.82);
+  color: #f3e2c0;
+}
