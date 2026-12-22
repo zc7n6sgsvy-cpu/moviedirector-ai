@@ -9,6 +9,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import os from 'os';
 import { put } from '@vercel/blob';
+import { downloadFile, stitchClips } from './stitch.mjs';
 
 const execFileAsync = promisify(execFile);
 const PORT = process.env.PORT || 10000;
@@ -17,25 +18,6 @@ const SECRET = process.env.RENDER_WORKER_SECRET || '';
 if (!SECRET) {
   console.error('RENDER_WORKER_SECRET must be set — refusing to start');
   process.exit(1);
-}
-
-async function downloadFile(url, dest) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Download failed ${url}: ${res.status}`);
-  const buf = Buffer.from(await res.arrayBuffer());
-  await fs.writeFile(dest, buf);
-}
-
-async function stitchClips(clipUrls, outputPath, workDir) {
-  const listPath = path.join(workDir, 'clips.txt');
-  const lines = [];
-  for (let i = 0; i < clipUrls.length; i++) {
-    const clipPath = path.join(workDir, `clip_${String(i).padStart(3, '0')}.mp4`);
-    await downloadFile(clipUrls[i], clipPath);
-    lines.push(`file '${clipPath.replace(/'/g, "'\\''")}'`);
-  }
-  await fs.writeFile(listPath, lines.join('\n'));
-  await execFileAsync('ffmpeg', ['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', outputPath]);
 }
 
 function clamp(value, min, max, fallback) {
@@ -155,7 +137,11 @@ const server = http.createServer(async (req, res) => {
       const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'md-render-'));
       const outputPath = path.join(workDir, 'final.mp4');
 
-      await stitchClips(clipUrls, outputPath, workDir);
+      await stitchClips(clipUrls, outputPath, workDir, {
+        width: Number(assemblyPlan?.width) || 1920,
+        height: Number(assemblyPlan?.height) || 1080,
+        loudness: assemblyPlan?.loudness,
+      });
       await updateJob(jobId, { status: 'processing', progress: 80 });
 
       const marked = masterEpisode
