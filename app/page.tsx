@@ -21,6 +21,8 @@ import ConceptLaboratory from '@/components/ConceptLaboratory';
 import MarketingStudio from '@/components/MarketingStudio';
 import CharacterConsistencyStudio from '@/components/CharacterConsistencyStudio';
 import VoiceLabPanel from '@/components/VoiceLabPanel';
+import SoundtrackPanel from '@/components/SoundtrackPanel';
+import LearningInsightsCard from '@/components/LearningInsightsCard';
 import { isNonSpeakingCharacter, resolveCharacterVoice } from '@/lib/voice-lock';
 import EnvironmentStudio from '@/components/EnvironmentStudio';
 import BridgeScannerPanel from '@/components/BridgeScannerPanel';
@@ -5424,6 +5426,9 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                 </div>
 
                 <VoiceLabPanel project={selectedProject} token={token} onUpdate={updateProject} />
+
+                <SoundtrackPanel project={selectedProject} token={token} onUpdate={updateProject} />
+                <LearningInsightsCard token={token} />
 
                 {selectedProject.shots.map(shot => (
                   <div key={shot.id} className="director-card p-6 mb-4 rounded-3xl">
