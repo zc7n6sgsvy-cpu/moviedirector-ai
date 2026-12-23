@@ -82,6 +82,12 @@ export interface Shot {
   isTransition?: boolean;
   bridgeFromShotId?: string;
   bridgeToShotId?: string;
+  /** Bridge Scanner: chosen transition option id */
+  bridgeTransitionOptionId?: string;
+  /** Bridge Scanner: director's custom / edited bridge script (sanitized) */
+  bridgeCustomScript?: string;
+  /** Bridge Scanner: explicit character lock toggles (empty = no cast lock) */
+  bridgeLockedCharacterIds?: string[];
 
   /**
    * Full freeform frame prompt. If set, replaces the auto-built prompt entirely
