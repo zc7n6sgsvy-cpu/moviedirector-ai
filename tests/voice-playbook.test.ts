@@ -361,6 +361,30 @@ describe('voice playbook: API routes (stubbed xAI, in-memory Mongo)', () => {
     assert.ok(data.creditsCharged > 0);
   });
 
+  it('generateSpeech sends voice_id + language and never prepends styleHint', async () => {
+    const prevKey = process.env.XAI_API_KEY;
+    const prevFetch = globalThis.fetch;
+    let capturedBody: Record<string, unknown> | null = null;
+    process.env.XAI_API_KEY = 'test-key';
+    globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+      capturedBody = JSON.parse(String(init?.body || '{}'));
+      return new Response(new Uint8Array([1, 2, 3]), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    }) as typeof fetch;
+    try {
+      const { generateSpeech } = await import('../lib/xai');
+      await generateSpeech({ text: 'Action!', voice: 'eve', styleHint: 'warm anime narrator' });
+      assert.ok(capturedBody);
+      assert.equal(capturedBody.text, 'Action!');
+      assert.equal(capturedBody.voice_id, 'eve');
+      assert.equal(capturedBody.language, 'auto');
+      assert.equal('voice' in capturedBody, false);
+      assert.equal('format' in capturedBody, false);
+    } finally {
+      globalThis.fetch = prevFetch;
+      if (prevKey === undefined) delete process.env.XAI_API_KEY; else process.env.XAI_API_KEY = prevKey;
+    }
+  });
+
   it('/api/tts refuses non-speaking characters without charging or calling xAI', async () => {
     const { POST } = await import('../app/api/tts/route');
     const User = (await import('../models/User')).default;
