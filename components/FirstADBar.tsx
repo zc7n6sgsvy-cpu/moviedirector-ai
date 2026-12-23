@@ -72,6 +72,7 @@ export default function FirstADBar({
   const [coaching, setCoaching] = useState(false);
   const [thread, setThread] = useState<Array<{ role: 'user' | 'assistant'; content: string }>>([]);
   const [coachCard, setCoachCard] = useState<CoachCard | null>(null);
+  const [ideaCard, setIdeaCard] = useState<CoachCard | null>(null);
   const closest = useMemo(() => {
     return [...index].sort((a, b) => b.progressPct - a.progressPct)[0] || null;
   }, [index]);
@@ -164,21 +165,25 @@ export default function FirstADBar({
       const data = await res.json().catch(() => ({}));
       const nextStep = data.nextStep && typeof data.nextStep === 'object' ? data.nextStep : local.nextStep;
       const ideas = Array.isArray(data.ideas) && data.ideas.length ? data.ideas : local.ideas;
-      setCoachCard({
+      const card = {
         kind,
         readinessSummary:
           typeof data.readinessSummary === 'string' ? data.readinessSummary : local.readinessSummary,
         nextStep,
         ideas,
-      });
+      } as CoachCard;
+      if (kind === 'coach') setCoachCard(card);
+      else setIdeaCard(card);
       logPulse(kind === 'coach' ? 'coach-next-step' : 'pitch-3-ideas');
     } catch {
-      setCoachCard({
+      const card = {
         kind,
         readinessSummary: local.readinessSummary,
         nextStep: local.nextStep,
         ideas: local.ideas,
-      });
+      } as CoachCard;
+      if (kind === 'coach') setCoachCard(card);
+      else setIdeaCard(card);
     } finally {
       setCoaching(false);
     }
@@ -189,7 +194,7 @@ export default function FirstADBar({
   return (
     <div className="pointer-events-none fixed bottom-4 right-4 z-40 flex flex-col items-end gap-2">
       {open && (
-        <div className="pointer-events-auto w-[min(92vw,400px)] rounded-2xl border border-white/10 bg-[#0e0c12] p-3 shadow-2xl">
+        <div className="pointer-events-auto flex max-h-[min(90vh,780px)] w-[min(92vw,400px)] flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0e0c12] p-3 shadow-2xl">
           <div className="mb-2 flex items-center justify-between gap-2">
             <div>
               <div className="text-[10px] uppercase tracking-[2px] text-[var(--gold)]">First AD</div>
@@ -215,6 +220,7 @@ export default function FirstADBar({
 
           {mode === 'focused' ? (
             <>
+            <div className="min-h-0 flex-1 overflow-y-auto pr-0.5">
               <div className="mb-3 rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-white/65">
                 <div>{context.projectTitle || 'No production open'}</div>
                 <div className="mt-1 text-white/40">
@@ -240,7 +246,7 @@ export default function FirstADBar({
                   ))}
                 </div>
                 {thread.length > 0 && (
-                  <div className="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-white/10 bg-black/40 p-2">
+                  <div className="max-h-24 space-y-1.5 overflow-y-auto rounded-xl border border-white/10 bg-black/40 p-2">
                     {thread.map((turn, idx) => (
                       <div
                         key={`${turn.role}-${idx}`}
@@ -255,71 +261,32 @@ export default function FirstADBar({
                 )}
                 {coachCard && (
                   <div className="rounded-xl border border-[var(--gold)]/30 bg-[var(--gold)]/5 p-3 space-y-2">
-                    <div className="text-[10px] uppercase tracking-[2px] text-[var(--gold)]">
-                      {coachCard.kind === 'coach' ? 'Coach Next Step' : 'Pitch 3 Ideas'}
-                    </div>
+                    <div className="text-[10px] uppercase tracking-[2px] text-[var(--gold)]">Coach Next Step</div>
                     <div className="text-[11px] text-white/70">{coachCard.readinessSummary}</div>
-                    {coachCard.kind === 'coach' ? (
-                      <>
-                        <div className="text-sm text-white/90">{coachCard.nextStep.title}</div>
-                        <div className="text-[11px] text-white/55">{coachCard.nextStep.detail}</div>
-                        <button
-                          type="button"
-                          className="btn-gold rounded-full px-3 py-1.5 text-[11px] text-black"
-                          onClick={() => {
-                            logAccept(`Jump ${coachCard.nextStep.action}`);
-                            onCoachJump?.(coachCard.nextStep.action, coachCard.nextStep.shotId);
-                          }}
-                        >
-                          Jump there
-                        </button>
-                      </>
-                    ) : (
-                      <ol className="list-decimal space-y-1.5 pl-4 text-[11px] text-white/75">
-                        {coachCard.ideas.slice(0, 3).map((idea) => (
-                          <li key={idea}>{idea}</li>
-                        ))}
-                      </ol>
-                    )}
+                    <div className="text-sm text-white/90">{coachCard.nextStep.title}</div>
+                    <div className="text-[11px] text-white/55">{coachCard.nextStep.detail}</div>
+                    <button
+                      type="button"
+                      className="btn-gold rounded-full px-3 py-1.5 text-[11px] text-black"
+                      onClick={() => {
+                        logAccept(`Jump ${coachCard.nextStep.action}`);
+                        onCoachJump?.(coachCard.nextStep.action, coachCard.nextStep.shotId);
+                      }}
+                    >
+                      Jump there
+                    </button>
                   </div>
                 )}
-                <div className="flex flex-wrap gap-1.5">
-                  <button
-                    type="button"
-                    disabled={coaching}
-                    className="btn-gold rounded-full px-3 py-1.5 text-[11px] text-black disabled:opacity-50"
-                    onClick={() => void runCoach('coach')}
-                  >
-                    Coach Next Step
-                  </button>
-                  <button
-                    type="button"
-                    disabled={coaching}
-                    className="btn-outline rounded-full px-3 py-1.5 text-[11px] disabled:opacity-50"
-                    onClick={() => void runCoach('ideas')}
-                  >
-                    Pitch 3 Ideas
-                  </button>
-                </div>
-                <div className="flex gap-1.5">
-                  <input
-                    value={question}
-                    onChange={(e) => setQuestion(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') void askFirstAd();
-                    }}
-                    placeholder="Ask First AD anything…"
-                    className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black px-3 py-2 text-xs text-white outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={asking}
-                    onClick={() => void askFirstAd()}
-                    className="btn-gold rounded-xl px-3 py-2 text-xs text-black disabled:opacity-50"
-                  >
-                    {asking ? '…' : 'Send'}
-                  </button>
-                </div>
+                {ideaCard && (
+                  <div className="rounded-xl border border-white/10 bg-black/40 p-3 space-y-2">
+                    <div className="text-[10px] uppercase tracking-[2px] text-[var(--gold)]">Pitch 3 Ideas</div>
+                    <ol className="list-decimal space-y-1.5 pl-4 text-[11px] text-white/75">
+                      {ideaCard.ideas.slice(0, 3).map((idea) => (
+                        <li key={idea}>{idea}</li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
               </div>
               <div className="flex flex-wrap gap-1.5">
                 <button
@@ -360,6 +327,46 @@ export default function FirstADBar({
                   Switch to All Projects
                 </button>
               </div>
+            </div>
+            <div className="mt-2 space-y-2 border-t border-white/10 pt-2">
+              <div className="flex flex-wrap gap-1.5">
+                <button
+                  type="button"
+                  disabled={coaching}
+                  className="btn-gold rounded-full px-3 py-1.5 text-[11px] text-black disabled:opacity-50"
+                  onClick={() => void runCoach('coach')}
+                >
+                  Coach Next Step
+                </button>
+                <button
+                  type="button"
+                  disabled={coaching}
+                  className="btn-outline rounded-full px-3 py-1.5 text-[11px] disabled:opacity-50"
+                  onClick={() => void runCoach('ideas')}
+                >
+                  Pitch 3 Ideas
+                </button>
+              </div>
+              <div className="flex gap-1.5">
+                <input
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') void askFirstAd();
+                  }}
+                  placeholder="Ask First AD anything…"
+                  className="min-w-0 flex-1 rounded-xl border border-white/10 bg-black px-3 py-2 text-xs text-white outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={asking}
+                  onClick={() => void askFirstAd()}
+                  className="btn-gold rounded-xl px-3 py-2 text-xs text-black disabled:opacity-50"
+                >
+                  {asking ? '…' : 'Send'}
+                </button>
+              </div>
+            </div>
             </>
           ) : (
             <>
