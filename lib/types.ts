@@ -67,6 +67,13 @@ export interface Shot {
   voiceoverScript?: string;
   /** Generated TTS / VO audio URL (Blob or remote) */
   voiceAudioUrl?: string;
+  /**
+   * Per-character / per-line voice tracks on this shot (dub / VO).
+   * Re-dubbing one character replaces only that character's track.
+   */
+  voiceTracks?: ShotVoiceTrack[];
+  /** One-shot voice override (xAI preset id) for this shot only; never changes the character lock */
+  voiceOverrideId?: string;
   characterIds?: string[];
 
   // Advanced cinematic controls
@@ -212,6 +219,15 @@ export interface Character {
   activeVoiceId?: string;
   /** Preferred xAI TTS / video reference voice id (ara, eve, leo, rex, sal…) */
   ttsVoiceId?: string;
+  /** Saved Voice Library profile locked to this character (models/VoiceProfile id) */
+  voiceProfileId?: string;
+  /** Voice vendor for the locked voice. Defaults to xAI (zero-setup). */
+  voiceProvider?: VoiceProvider;
+  /** Non-speaking character (e.g. a silent mascot): never receives generated dialogue or dubs */
+  nonSpeaking?: boolean;
+  /** Alias of nonSpeaking kept for imported packs */
+  silent?: boolean;
+  voiceRole?: 'speaking' | 'non-speaking';
   /**
    * Optional URL of a short voice sample the director uploaded for craft notes.
    * Note: xAI video API accepts preset voice_ids only (not custom clips) in public API.
@@ -239,6 +255,23 @@ export interface Character {
   /** Link to downloaded/shared character pack id */
   packId?: string;
 }
+
+/** One spoken line attached to a shot */
+export interface ShotVoiceTrack {
+  id: string;
+  characterId?: string;
+  text: string;
+  audioUrl: string;
+  /** Resolved xAI preset voice used for this line */
+  voiceId: string;
+  voiceProfileId?: string;
+  mode: 'vo' | 'dub';
+  startSec?: number;
+  endSec?: number;
+  updatedAt?: string;
+}
+
+export type VoiceProvider = 'xai' | 'elevenlabs' | 'cartesia';
 
 /** How a character sounds and reacts (packable with visual refs) */
 export interface VoiceProfile {

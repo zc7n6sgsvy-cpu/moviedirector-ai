@@ -303,7 +303,7 @@ async function normalizeClip(
         out,
       ]);
     }
-    return out;
+    return mixSegmentVoice(workDir, index, out, segment, fetchMedia);
   }
   if (segment.imageUrl) {
     const src = path.join(workDir, `still_${index}.img`);
@@ -327,9 +327,65 @@ async function normalizeClip(
       '-shortest',
       out,
     ]);
-    return out;
+    return mixSegmentVoice(workDir, index, out, segment, fetchMedia);
   }
   return renderTitleCard(workDir, index, plan, segment.title, segment.durationSec);
+}
+
+async function loadVoiceTrack(url: string, dest: string, fetchMedia: MasterMediaLoader) {
+  if (url.startsWith('data:audio/')) {
+    const comma = url.indexOf(',');
+    if (comma < 0) throw new Error('Invalid inline voice audio');
+    const meta = url.slice(0, comma);
+    const data = url.slice(comma + 1);
+    await writeFile(dest, meta.includes(';base64') ? Buffer.from(data, 'base64') : Buffer.from(decodeURIComponent(data)));
+    return;
+  }
+  await fetchMedia(url, dest);
+}
+
+/**
+ * Mix a shot's generated voice line (shot.voiceAudioUrl) over the normalized clip audio
+ * so studio voice / dubs are audible in the exported episode. Picture is stream-copied.
+ * If the voice track can't be loaded, the clip is kept as-is.
+ */
+async function mixSegmentVoice(
+  workDir: string,
+  index: number,
+  normalized: string,
+  segment: MasterSegment,
+  fetchMedia: MasterMediaLoader
+): Promise<string> {
+  if (!segment.audioUrl) return normalized;
+  const voice = path.join(workDir, `vo_${index}.audio`);
+  try {
+    await loadVoiceTrack(segment.audioUrl, voice, fetchMedia);
+    const mixed = path.join(workDir, `norm_vo_${index}.mp4`);
+    await runFfmpeg([
+      '-y',
+      '-i',
+      normalized,
+      '-i',
+      voice,
+      '-filter_complex',
+      '[0:a]aresample=48000,aformat=channel_layouts=stereo[base];[1:a]aresample=48000,aformat=channel_layouts=stereo[vo];[base][vo]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]',
+      '-map',
+      '0:v:0',
+      '-map',
+      '[aout]',
+      '-c:v',
+      'copy',
+      ...UNIFORM_AUDIO_ARGS,
+      mixed,
+    ]);
+    return mixed;
+  } catch (err) {
+    console.warn(
+      'Voice line mix skipped; finishing the clip without the generated voice.',
+      err instanceof Error ? err.message : err
+    );
+    return normalized;
+  }
 }
 
 export type MasterRenderResult = {
