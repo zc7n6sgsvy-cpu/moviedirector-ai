@@ -206,6 +206,11 @@ export function packToCharacter(pack: CharacterPack, newId?: string): Character 
     voiceVariants: base.voiceVariants,
     activeVoiceId: base.activeVoiceId,
     ttsVoiceId: base.ttsVoiceId,
+    voiceProfileId: base.voiceProfileId,
+    voiceProvider: base.voiceProvider,
+    nonSpeaking: base.nonSpeaking,
+    silent: base.silent,
+    voiceRole: base.voiceRole,
     tags: pack.tags || base.tags,
   };
 }
