@@ -182,10 +182,53 @@ export type EditorSource = {
   origin: FootageOrigin;
 };
 
-export type EditorHistorySnapshot = {
+export type EditorSnapshot = {
   editLayers: EditLayer[];
   finishing: FinishingState;
 };
+
+/** @deprecated Use EditorSnapshot. Kept so older editor clients can mirror the same history shape. */
+export type EditorHistorySnapshot = EditorSnapshot;
+
+export const STUDIO_EDITOR_GENRES = [
+  'drama',
+  'thriller',
+  'comedy',
+  'documentary',
+  'commercial',
+  'trailer',
+  'series',
+] as const;
+export type StudioEditorGenre = (typeof STUDIO_EDITOR_GENRES)[number];
+
+export type StudioEditorProfile = {
+  id: string;
+  label: string;
+  genre: StudioEditorGenre;
+  defaultGrade: GradePreset;
+  defaultAspect: EditorAspectRatio;
+  brandWatermarkDefault: boolean;
+  duckDialogueDefault: boolean;
+  finishing: FinishingState;
+};
+
+export function defaultStudioEditorProfile(genre: StudioEditorGenre = 'drama'): StudioEditorProfile {
+  const finishing = defaultFinishing();
+  finishing.gradePreset = 'teal_orange';
+  finishing.aspectRatio = genre === 'series' ? '9:16' : genre === 'trailer' ? '2.35:1' : '16:9';
+  finishing.duckMusicUnderDialogue = true;
+  finishing.brandWatermarkEnabled = false;
+  return {
+    id: `profile-${genre}`,
+    label: `${genre} finishing`,
+    genre,
+    defaultGrade: 'teal_orange',
+    defaultAspect: finishing.aspectRatio,
+    brandWatermarkDefault: false,
+    duckDialogueDefault: true,
+    finishing,
+  };
+}
 
 export type EditorProjectState = {
   source: EditorSource;

@@ -194,6 +194,8 @@ export default function NativeEditorWorkspace() {
       }
       if (data.outputBase64) {
         setEditedUrl(base64ToUrl(data.outputBase64, data.mimeType));
+      } else if (data.status === 'preview_simulation') {
+        setError(data.message || 'Preview Simulation — API Key Required. Untouched shots stay intact.');
       }
       if (plan.params.aspectRatio && state) {
         setState((current) =>
@@ -350,9 +352,25 @@ export default function NativeEditorWorkspace() {
           <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => setStackOpen(true)}>
             Edit Stack ({activeCount})
           </button>
-          <button type="button" className="btn-gold rounded-full px-4 py-1.5 text-xs text-black" onClick={() => void exportKind(state.finishing.aspectRatio === '16:9' ? 'master' : state.finishing.aspectRatio)}>
-            Export
-          </button>
+          <label className="sr-only" htmlFor="editor-export-kind">
+            Export format
+          </label>
+          <select
+            id="editor-export-kind"
+            className="rounded-full border border-white/15 bg-black/40 px-3 py-1.5 text-xs text-white"
+            defaultValue="master"
+            onChange={(event) => {
+              const kind = event.target.value as 'master' | '16:9' | '2.35:1' | '9:16' | 'split_compare';
+              event.target.value = 'master';
+              void exportKind(kind);
+            }}
+          >
+            <option value="master">Export</option>
+            <option value="16:9">Export 16:9</option>
+            <option value="2.35:1">Export 2.35:1</option>
+            <option value="9:16">Export 9:16</option>
+            <option value="split_compare">Split-Compare MP4</option>
+          </select>
         </div>
       </div>
 
@@ -401,20 +419,6 @@ export default function NativeEditorWorkspace() {
           />
           {busy && <p className="text-sm text-[var(--gold)]">{busy}</p>}
           {error && <p className="text-sm text-red-300">{error}</p>}
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => void exportKind('16:9')}>
-              Export 16:9
-            </button>
-            <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => void exportKind('2.35:1')}>
-              Export 2.35:1
-            </button>
-            <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => void exportKind('9:16')}>
-              Export 9:16
-            </button>
-            <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => void exportKind('split_compare')}>
-              Split-Compare MP4
-            </button>
-          </div>
         </div>
       </div>
 

@@ -1,7 +1,7 @@
 import { after, before, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { analyzeVideoFile } from '../lib/editor/analyzer';
@@ -9,6 +9,8 @@ import { splitShotAt } from '../lib/editor/shot-cuts';
 import {
   addLayer,
   createEditorProjectState,
+  redo,
+  restoreLayer,
   softRemoveLayer,
   toggleLayerVisibility,
   undo,
@@ -308,6 +310,113 @@ describe('editor ffmpeg e2e', () => {
       }
     }
     matrix.exports = exportMatrix;
+  });
+
+  it('stacks grade, camera, brush, title, and audio, then soft-remove restore undo redo', async (t) => {
+    if (!available) return t.skip('ffmpeg missing');
+    const analysis = await analyzeVideoFile(fixtures.talk, { clipId: 'talk', includeKeyframes: false });
+    let state = createEditorProjectState({
+      source: { clipId: 'talk', title: 'talk', url: '', origin: 'hybrid' },
+      analysis,
+      finishing: { ...defaultFinishing(), normalizeLufs: true, duckMusicUnderDialogue: true, jlCutCrossfadeMs: 80 },
+    });
+    const fullScope = {
+      ...defaultTargetScope(analysis.durationSec),
+      shotIds: analysis.shots.map((shot) => shot.shotId),
+    };
+    const brushScope = {
+      ...fullScope,
+      regionType: 'bbox' as const,
+      bbox: { x: 0.62, y: 0.08, w: 0.3, h: 0.3 },
+    };
+    state = addLayer(state, { operation: 'grade', label: 'grade', prompt: 'grade', params: { preset: 'teal_orange' }, targetScope: fullScope });
+    state = addLayer(state, { operation: 'move_camera', label: 'push', prompt: 'push', params: { move: 'push_in' }, targetScope: fullScope });
+    state = addLayer(state, { operation: 'brush_region_edit', label: 'brush', prompt: 'brush', params: { mode: 'blur' }, targetScope: brushScope });
+    state = addLayer(state, { operation: 'title_card', label: 'title', prompt: 'title', params: { text: 'CYCLE TWO', color: '#e8d0a0' }, targetScope: fullScope });
+    state = addLayer(state, { operation: 'audio_mix', label: 'mix', prompt: 'mix', params: { normalizeLufs: true }, targetScope: fullScope });
+    const stacked = await finishEditorExport({ sourcePath: fixtures.talk, workDir, state, kind: 'master' });
+    const stackedProbe = await ffprobeJson(stacked.outputPath);
+    const audio = stackedProbe.streams.find((stream) => stream.codec_type === 'audio');
+    assert.equal(audio?.sample_rate, '48000');
+    assert.equal(audio?.channels, 2);
+    const brushOnly = createEditorProjectState({
+      source: { clipId: 'talk', title: 'talk', url: '', origin: 'hybrid' },
+      analysis,
+      finishing: { ...defaultFinishing(), normalizeLufs: false, jlCutCrossfadeMs: 0 },
+    });
+    brushOnly.editLayers = [
+      layer({
+        operation: 'brush_region_edit',
+        params: { mode: 'blur' },
+        targetScope: brushScope,
+      }),
+    ];
+    const brushOut = await renderEditedTimeline({ sourcePath: fixtures.talk, workDir, state: brushOnly });
+    const outside = await ssim(
+      fixtures.talk,
+      brushOut,
+      '[0:v]crop=380:360:0:0[a];[1:v]crop=380:360:0:0[b];[a][b]'
+    );
+    matrix.cycle2OutsideSsim = outside;
+    assert.ok(outside >= 0.98, `outside-mask SSIM ${outside}`);
+    const removed = softRemoveLayer(state, state.editLayers[2].layerId);
+    assert.equal(removed.editLayers[2].removed, true);
+    assert.equal(removed.editLayers[2].versions.length, 1);
+    const restored = restoreLayer(removed, removed.editLayers[2].layerId);
+    assert.equal(restored.editLayers[2].removed, false);
+    assert.equal(restored.editLayers[2].versions.length, 1);
+    const undone = undo(restored);
+    const redone = redo(undone);
+    const restoredOut = await finishEditorExport({ sourcePath: fixtures.talk, workDir, state: redone, kind: 'master' });
+    const restoredProbe = await ffprobeJson(restoredOut.outputPath);
+    assert.ok(restoredProbe.streams.some((stream) => stream.codec_type === 'video'));
+    assert.equal(restoredProbe.streams.find((stream) => stream.codec_type === 'audio')?.sample_rate, '48000');
+  });
+
+  it('applies Brand Watermark on export when enabled and leaves a clean master when off', async (t) => {
+    if (!available) return t.skip('ffmpeg missing');
+    const analysis = await analyzeVideoFile(fixtures.multi, { clipId: 'multi', includeKeyframes: false });
+    const cleanState = createEditorProjectState({
+      source: { clipId: 'multi', title: 'multi', url: '', origin: 'hybrid' },
+      analysis,
+      finishing: { ...defaultFinishing(), brandWatermarkEnabled: false, normalizeLufs: false, jlCutCrossfadeMs: 0 },
+    });
+    const markedState = createEditorProjectState({
+      source: { clipId: 'multi', title: 'multi', url: '', origin: 'hybrid' },
+      analysis,
+      finishing: { ...defaultFinishing(), brandWatermarkEnabled: true, normalizeLufs: false, jlCutCrossfadeMs: 0 },
+    });
+    const watermark = {
+      enabled: true,
+      imageUrl: '/logo.png',
+      position: 'bottom-right' as const,
+      opacity: 0.85,
+      scale: 0.18,
+    };
+    const cleanDir = path.join(workDir, 'clean-export');
+    const markedDir = path.join(workDir, 'marked-export');
+    await mkdir(cleanDir, { recursive: true });
+    await mkdir(markedDir, { recursive: true });
+    const clean = await finishEditorExport({ sourcePath: fixtures.multi, workDir: cleanDir, state: cleanState, kind: '16:9', watermark });
+    const marked = await finishEditorExport({ sourcePath: fixtures.multi, workDir: markedDir, state: markedState, kind: '16:9', watermark });
+    const cleanProbe = await ffprobeJson(clean.outputPath);
+    const markedProbe = await ffprobeJson(marked.outputPath);
+    assert.equal(cleanProbe.streams.find((stream) => stream.codec_type === 'audio')?.sample_rate, '48000');
+    assert.equal(markedProbe.streams.find((stream) => stream.codec_type === 'video')?.width, 1280);
+    const corner = await ssim(
+      clean.outputPath,
+      marked.outputPath,
+      '[0:v]crop=220:120:1060:600[a];[1:v]crop=220:120:1060:600[b];[a][b]'
+    );
+    const unmarked = await ssim(
+      fixtures.multi,
+      clean.outputPath,
+      '[0:v]scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2[a];[1:v]scale=1280:720[b];[a][b]'
+    );
+    matrix.watermarkCornerSsim = corner;
+    matrix.cleanMasterSsim = unmarked;
+    assert.ok(corner < 0.995, `watermark should change the corner, SSIM ${corner}`);
+    assert.ok(unmarked >= 0.96, `clean master should stay close to source, SSIM ${unmarked}`);
   });
 
   it('handles silent, high-motion, and 1.2s edge clips', async (t) => {

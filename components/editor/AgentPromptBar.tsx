@@ -30,7 +30,7 @@ export default function AgentPromptBar({ disabled, planning, plan, scopeLabel, o
   return (
     <div className="space-y-3">
       <form
-        className="flex flex-col gap-2 sm:flex-row"
+        className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           if (!prompt.trim() || disabled) return;
@@ -40,10 +40,11 @@ export default function AgentPromptBar({ disabled, planning, plan, scopeLabel, o
         <input
           value={prompt}
           onChange={(event) => setPrompt(event.target.value)}
-          placeholder="Mark a moment and tell your editor what to change..."
-          className="min-h-12 flex-1 rounded-full border border-white/15 bg-black/40 px-5 text-sm text-white outline-none placeholder:text-white/35"
+          placeholder="What should change?"
+          aria-label="What should change?"
+          className="min-h-12 w-full rounded-full border border-white/15 bg-black/40 px-5 text-sm text-white outline-none placeholder:text-white/55"
         />
-        <button type="submit" disabled={disabled || planning} className="btn-gold min-h-12 rounded-full px-6 text-sm text-black">
+        <button type="submit" disabled={disabled || planning} className="btn-gold min-h-12 w-full rounded-full px-6 text-sm text-black">
           {planning ? 'Planning…' : 'Plan Edit'}
         </button>
       </form>
@@ -87,9 +88,27 @@ export default function AgentPromptBar({ disabled, planning, plan, scopeLabel, o
                   ))}
                 </ul>
               )}
-              <div className="mt-3 rounded-2xl border border-dashed border-white/15 p-3 text-xs text-white/45">
-                Keyframe preview plate appears here before a generative spend. Local FFmpeg edits render immediately after Apply.
-              </div>
+              {plan.executionMode === 'preview_simulation' ? (
+                <div className="mt-3 space-y-2">
+                  <p className="text-xs text-white/70">
+                    Untouched shots stay intact. No generative pixels are invented while the vendor key is unset.
+                  </p>
+                  {plan.vendorPayload && (
+                    <details className="rounded-2xl border border-white/15 bg-black/30 p-3">
+                      <summary className="cursor-pointer text-xs uppercase tracking-widest text-[var(--gold)]">
+                        Ready-to-run edit payload
+                      </summary>
+                      <pre className="mt-2 overflow-x-auto whitespace-pre-wrap text-[11px] text-white/70">
+                        {JSON.stringify(plan.vendorPayload, null, 2)}
+                      </pre>
+                    </details>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-3 rounded-2xl border border-dashed border-white/15 p-3 text-xs text-white/45">
+                  Keyframe preview plate appears here before a generative spend. Local FFmpeg edits render immediately after Apply.
+                </div>
+              )}
             </>
           )}
           <div className="mt-4 flex flex-wrap gap-2">

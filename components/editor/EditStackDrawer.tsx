@@ -59,8 +59,14 @@ export default function EditStackDrawer({
                     {layer.enabled && !layer.removed ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
                   </button>
                   {layer.removed ? (
-                    <button type="button" className="btn-ghost rounded-full p-2" onClick={() => onRestore(layer.layerId)} aria-label="Restore layer">
-                      <RotateCcw className="h-4 w-4" />
+                    <button
+                      type="button"
+                      className="btn-outline inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs"
+                      onClick={() => onRestore(layer.layerId)}
+                      aria-label="Restore layer"
+                    >
+                      <RotateCcw className="h-3.5 w-3.5" />
+                      Restore
                     </button>
                   ) : (
                     <button type="button" className="btn-ghost rounded-full p-2" onClick={() => onRemove(layer.layerId)} aria-label="Soft remove layer">

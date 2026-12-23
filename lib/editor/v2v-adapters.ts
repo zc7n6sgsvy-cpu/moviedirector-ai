@@ -62,9 +62,13 @@ export const V2V_ADAPTERS: VendorAdapter[] = [
     buildPayload: (plan) => ({
       vendor: 'replicate',
       model: 'bytedance/seedance-2.6',
-      mode: plan.operation === 'change_angle' ? 'edit' : 'edit',
+      mode: 'edit',
       prompt: plan.prompt || plan.operation,
       keepAudio: true,
+      // Seedance 2.6 floor is 720p. 480p Draft -> 1080p Final is a Kling 4.5 Preview path only.
+      minResolution: '720p',
+      draftResolution: '720p',
+      finalResolution: '1080p',
     }),
   },
   {
@@ -87,6 +91,7 @@ export const V2V_ADAPTERS: VendorAdapter[] = [
     buildPayload: (plan) => ({
       vendor: 'kling',
       model: 'kling-4.5',
+      // Kling 4.5 Preview is the only adapter that drafts at 480p before a 1080p final.
       draftResolution: '480p',
       finalResolution: '1080p',
       prompt: plan.prompt || plan.operation,

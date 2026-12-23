@@ -18,12 +18,14 @@ import {
   LOCAL_FFMPEG_BADGE,
   PREVIEW_SIMULATION_BADGE,
   defaultFinishing,
+  defaultStudioEditorProfile,
   parseAgentEditPlan,
   parseEditorProjectState,
   parseTargetScope,
   parseVideoAnalysisIR,
   type VideoAnalysisIR,
 } from '../lib/editor/types';
+import { V2V_ADAPTERS } from '../lib/editor/v2v-adapters';
 import { splitShotAt } from '../lib/editor/shot-cuts';
 
 function sampleAnalysis(): VideoAnalysisIR {
@@ -104,6 +106,17 @@ describe('editor types validation', () => {
     if (!scope.ok) return;
     assert.equal(scope.value.preserveAudio, true);
     assert.ok((scope.value.bbox?.w || 0) <= 0.1 + 1e-9);
+  });
+
+  it('exposes a portable studio editor profile with cinematic defaults', () => {
+    const profile = defaultStudioEditorProfile('drama');
+    assert.equal(profile.defaultGrade, 'teal_orange');
+    assert.equal(profile.defaultAspect, '16:9');
+    assert.equal(profile.duckDialogueDefault, true);
+    assert.equal(defaultStudioEditorProfile('trailer').defaultAspect, '2.35:1');
+    assert.equal(defaultStudioEditorProfile('series').defaultAspect, '9:16');
+    const blob = JSON.stringify(profile).toLowerCase();
+    assert.equal(blob.includes('anime'), false);
   });
 
   it('parses project state finishing defaults', () => {
@@ -259,6 +272,28 @@ describe('v2v adapters honest execution modes', () => {
     assert.equal(swap.mode, 'preview_simulation');
     assert.equal(swap.badge, PREVIEW_SIMULATION_BADGE);
     assert.ok(swap.vendorPayload);
+  });
+
+  it('keeps Seedance 2.6 on a 720p floor and reserves 480p draft for Kling 4.5', () => {
+    const seedance = V2V_ADAPTERS.find((adapter) => adapter.id === 'bytedance/seedance-2.6');
+    const kling = V2V_ADAPTERS.find((adapter) => adapter.id === 'kling-4.5-preview');
+    assert.ok(seedance && kling);
+    const seedancePayload = seedance!.buildPayload({
+      operation: 'swap_person',
+      prompt: 'swap',
+      params: {},
+      targetScope: { shotIds: [], timeRange: { startSec: 0, endSec: 1 }, regionType: 'full_frame', preserveAudio: true },
+    });
+    const klingPayload = kling!.buildPayload({
+      operation: 'swap_person',
+      prompt: 'swap',
+      params: {},
+      targetScope: { shotIds: [], timeRange: { startSec: 0, endSec: 1 }, regionType: 'full_frame', preserveAudio: true },
+    });
+    assert.equal(seedancePayload.minResolution, '720p');
+    assert.equal(seedancePayload.draftResolution, '720p');
+    assert.equal(klingPayload.draftResolution, '480p');
+    assert.equal(klingPayload.finalResolution, '1080p');
   });
 
   it('returns live model badges only when the matching key is set', () => {

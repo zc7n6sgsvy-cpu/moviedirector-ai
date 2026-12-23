@@ -60,7 +60,10 @@ export default function EpisodeReadinessChecklist({
 
       {report.missingRefWarnings.length > 0 && (
         <ul className="mt-2 max-h-28 space-y-1 overflow-auto text-[11px] text-amber-100/80">
-          {report.missingRefWarnings.slice(0, compact ? 4 : 8).map((warning, index) => (
+          {report.missingRefWarnings
+            .filter((warning) => warning.kind !== 'watermark')
+            .slice(0, compact ? 4 : 8)
+            .map((warning, index) => (
             <li key={`${warning.kind}-${warning.shotId || index}`}>
               {warning.message} {warning.hint}
             </li>

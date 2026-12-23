@@ -334,18 +334,30 @@ async function applyWatermark(
     await copyFile(src, dest);
     return;
   }
-  const local = settings.imageUrl.startsWith('/') ? path.join(process.cwd(), 'public', settings.imageUrl) : null;
+  const local = settings.imageUrl.startsWith('/')
+    ? path.join(process.cwd(), 'public', settings.imageUrl.replace(/^\/+/, ''))
+    : settings.imageUrl.startsWith(process.cwd())
+      ? settings.imageUrl
+      : null;
   if (!local) {
     await copyFile(src, dest);
     return;
   }
+  const overlaySettings = {
+    ...normalizeBrandWatermark({
+      ...settings,
+      enabled: true,
+      imageUrl: 'https://cdn.example/brand-watermark.png',
+    }),
+    enabled: true,
+  };
   const args = buildBrandWatermarkFfmpegArgs({
     inputPath: src,
     watermarkPath: local,
     outputPath: dest,
     videoWidth: width,
     videoHeight: height,
-    settings: normalizeBrandWatermark(settings),
+    settings: overlaySettings,
     override: 'on',
   });
   if (!args) {

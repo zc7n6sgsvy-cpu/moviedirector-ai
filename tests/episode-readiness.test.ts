@@ -109,6 +109,9 @@ describe('episode readiness report', () => {
     assert.match(deck, /Render Whole Episode/);
     assert.ok(deck.indexOf('EpisodeReadinessChecklist') < deck.indexOf('Render Whole Episode'));
     assert.match(page, /EpisodeReadinessChecklist/);
+    assert.match(ui, /warning.kind !== 'watermark'/);
+    const readiness = readFileSync(join(ROOT, 'lib/episode-readiness.ts'), 'utf8');
+    assert.equal(readiness.includes("hints.push(watermark.label)"), false);
     assert.match(page, /Render Master Episode/);
     assert.match(ui, /Episode Readiness/);
     const banned = ['in', 'die'].join('');

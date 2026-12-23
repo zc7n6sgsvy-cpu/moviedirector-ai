@@ -2,13 +2,13 @@ import {
   defaultFinishing,
   type EditLayer,
   type EditLayerVersion,
-  type EditorHistorySnapshot,
   type EditorProjectState,
+  type EditorSnapshot,
   type FinishingState,
 } from '@/lib/editor/types';
 import { newEditorId } from '@/lib/editor/ids';
 
-function snapshot(state: EditorProjectState): EditorHistorySnapshot {
+function snapshot(state: EditorProjectState): EditorSnapshot {
   return {
     editLayers: state.editLayers.map((layer) => ({
       ...layer,

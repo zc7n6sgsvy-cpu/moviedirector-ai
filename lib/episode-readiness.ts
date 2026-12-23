@@ -287,7 +287,7 @@ export function inspectEpisodeReadiness(input: EpisodeReadinessInput | Project |
   if (warnings.some((row) => row.kind === 'missing_fusion_plates')) {
     hints.push('Finish Brand A and Brand B plates before the fusion render.');
   }
-  if (watermark.status === 'missing') hints.push(watermark.label);
+  // Watermark status already renders once on the Episode Readiness card.
   if (readyCount === shotCount && shotCount > 0 && !warnings.some((row) => row.kind !== 'still_only' && row.kind !== 'watermark')) {
     hints.push('Clip coverage is complete. Review Episode Readiness, then render the master.');
   }
