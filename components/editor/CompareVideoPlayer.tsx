@@ -23,6 +23,8 @@ type Props = {
   onRegion: (bbox: NormalizedBBox, maskDataUrl: string) => void;
   livePreview?: LivePreview;
   posterUrl?: string;
+  /** Show Split / Side-by-Side / Hold Original toggles (only once an edit exists). */
+  showCompareControls?: boolean;
 };
 
 function cssFilter(preview?: LivePreview): string {
@@ -48,6 +50,7 @@ export default function CompareVideoPlayer({
   onRegion,
   livePreview,
   posterUrl,
+  showCompareControls = true,
 }: Props) {
   const originalRef = useRef<HTMLVideoElement>(null);
   const editedRef = useRef<HTMLVideoElement>(null);
@@ -114,7 +117,18 @@ export default function CompareVideoPlayer({
     const y = Math.min(start.y, end.y);
     const w = Math.abs(end.x - start.x);
     const h = Math.abs(end.y - start.y);
-    if (w < 0.02 || h < 0.02) return;
+    if (w < 0.02 || h < 0.02) {
+      // Single-point tap: drop a small target box centered on the tap.
+      const size = 0.16;
+      const cx = Math.min(1 - size / 2, Math.max(size / 2, end.x));
+      const cy = Math.min(1 - size / 2, Math.max(size / 2, end.y));
+      markRegion(cx - size / 2, cy - size / 2, size, size, canvas);
+      return;
+    }
+    markRegion(x, y, w, h, canvas);
+  }
+
+  function markRegion(x: number, y: number, w: number, h: number, canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d');
     if (ctx) {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -137,6 +151,7 @@ export default function CompareVideoPlayer({
 
   return (
     <div className="space-y-3">
+      {showCompareControls && (
       <div className="flex flex-wrap gap-2">
         {([
           ['split', 'Split Slider'],
@@ -155,6 +170,7 @@ export default function CompareVideoPlayer({
           </button>
         ))}
       </div>
+      )}
 
       <div
         ref={stageRef}
