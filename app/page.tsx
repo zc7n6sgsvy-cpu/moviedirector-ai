@@ -20,6 +20,8 @@ import EnsembleStudio from '@/components/EnsembleStudio';
 import ConceptLaboratory from '@/components/ConceptLaboratory';
 import MarketingStudio from '@/components/MarketingStudio';
 import CharacterConsistencyStudio from '@/components/CharacterConsistencyStudio';
+import VoiceLabPanel from '@/components/VoiceLabPanel';
+import { isNonSpeakingCharacter, resolveCharacterVoice } from '@/lib/voice-lock';
 import EnvironmentStudio from '@/components/EnvironmentStudio';
 import BridgeScannerPanel from '@/components/BridgeScannerPanel';
 import CreativeDiscoveryPanel from '@/components/CreativeDiscoveryPanel';
@@ -2504,32 +2506,41 @@ export default function MovieDirector() {
     const cost = speechCredits();
     if (!confirmSpend('speech', cost, 'xAI TTS line. Browser Speak stays free for previews.')) return;
 
-    const cast = (selectedProject.characters || []).filter((c) =>
+    const tagged = (selectedProject.characters || []).filter((c) =>
       shot.characterIds?.includes(c.id)
     );
-    const voice =
-      cast[0]?.ttsVoiceId ||
-      cast[0]?.activeVoiceId ||
-      'ara';
+    // Prefer the first speaking tagged character; non-speaking characters never get a line.
+    const speaker = tagged.find((c) => !isNonSpeakingCharacter(c)) || tagged[0];
+    if (speaker && isNonSpeakingCharacter(speaker)) {
+      toast.error(`${speaker.name} is marked non-speaking, so no voice line was generated.`);
+      return;
+    }
+    // Character-to-voice lock: shot override → character lock → library association → Ara.
+    const resolvedVoice = resolveCharacterVoice({ character: speaker, shotOverride: shot.voiceOverrideId });
+    const voice = resolvedVoice.voiceId || speaker?.ttsVoiceId || speaker?.activeVoiceId || 'ara';
     // Map custom variant ids to nearest built-in TTS voice if needed
     const ttsVoice =
       XAI_TTS_VOICES.find((v) => v.id === voice)?.id ||
       XAI_TTS_VOICES[0].id;
-    const styleHint = cast[0]
-      ? `[as ${cast[0].name}] ${cast[0].directionNotes || cast[0].personality || ''}`.slice(0, 120)
+    const styleHint = speaker
+      ? `[as ${speaker.name}] ${speaker.directionNotes || speaker.personality || ''}`.slice(0, 120)
       : undefined;
 
     toast.loading(`Generating voice (−${cost} cr)…`, { id: `tts-${shotId}` });
     try {
-      const res = await fetch('/api/generate/speech', {
+      const res = await fetch('/api/dub', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           text,
-          voice: ttsVoice,
+          // Only send an explicit voice when the character lock resolves to one; otherwise
+          // let /api/dub resolve the saved Voice Library association server-side.
+          voice: shot.voiceOverrideId || speaker?.ttsVoiceId || speaker?.voiceProfile?.presetVoiceId ? ttsVoice : undefined,
           styleHint,
           projectId: selectedProject.id,
           shotId,
+          characterId: speaker?.id,
+          mode: 'vo',
         }),
       });
       const data = await res.json();
@@ -2541,10 +2552,13 @@ export default function MovieDirector() {
         }
         throw new Error(data.error || 'TTS failed');
       }
+      const trackUpdate = (data.shotUpdate || {}) as { voiceAudioUrl?: string; voiceTracks?: Shot['voiceTracks'] };
       const nextShots = selectedProject.shots.map((s) =>
-        s.id === shotId ? { ...s, voiceAudioUrl: data.audioUrl as string } : s
+        s.id === shotId
+          ? { ...s, voiceAudioUrl: data.audioUrl as string, voiceTracks: trackUpdate.voiceTracks ?? s.voiceTracks }
+          : s
       );
-      updateShot(shotId, { voiceAudioUrl: data.audioUrl });
+      updateShot(shotId, { voiceAudioUrl: data.audioUrl, voiceTracks: trackUpdate.voiceTracks ?? shot.voiceTracks });
       void forceSaveProject({ ...selectedProject, shots: nextShots });
       if (typeof data.creditBalance === 'number') setCreditBalance(data.creditBalance);
       toast.success(`Voice ready (−${data.creditsCharged ?? cost} cr)`, { id: `tts-${shotId}` });
@@ -5408,6 +5422,8 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     default to Ara.
                   </p>
                 </div>
+
+                <VoiceLabPanel project={selectedProject} token={token} onUpdate={updateProject} />
 
                 {selectedProject.shots.map(shot => (
                   <div key={shot.id} className="director-card p-6 mb-4 rounded-3xl">
