@@ -14,6 +14,11 @@ export type ScriptPresetId =
   | 'brand-commercial'
   | 'launch-trailer'
   | 'emotional-drama'
+  | 'emotional-fantasy-journey'
+  | 'high-stakes-action'
+  | 'mystery-drama'
+  | 'slice-of-life-character'
+  | 'intense-battle'
   | 'custom';
 
 export type EndingShape =
@@ -55,6 +60,10 @@ export type ProBeat = {
 };
 
 export type ScriptPreset = {
+  /** Optional visual tone hint (high-view drama presets). */
+  visualToneHint?: string;
+  /** Optional paired soundtrack preset id (see lib/soundtrack.ts). */
+  soundtrackPresetId?: string;
   id: ScriptPresetId;
   label: string;
   blurb: string;
@@ -97,6 +106,11 @@ export const SCRIPT_PRESET_IDS: ScriptPresetId[] = [
   'brand-commercial',
   'launch-trailer',
   'emotional-drama',
+  'emotional-fantasy-journey',
+  'high-stakes-action',
+  'mystery-drama',
+  'slice-of-life-character',
+  'intense-battle',
   'custom',
 ];
 
@@ -437,6 +451,146 @@ export const SCRIPT_PRESETS: ScriptPreset[] = [
     ],
   },
   {
+    id: 'emotional-fantasy-journey',
+    label: 'Emotional fantasy journey',
+    blurb: 'A wonder-filled cold open, a call that costs something, an emotional midpoint, and a homecoming payoff.',
+    keywords: ['fantasy journey', 'isekai', 'quest', 'magic', 'kingdom', 'adventure'],
+    scopes: ALL_SCOPES,
+    hooks: {
+      beginning: ['silent-visual-action', 'curiosity-gap', 'open-loop'],
+      middle: ['price-raise', 'midpoint-crunch', 'turn-60'],
+      end: ['pair-next-hook', 'open-loop'],
+    },
+    endingShapes: ['payoff', 'revelation', 'reversal'],
+    beatMap: {
+      scene: ['Wonder image that poses a question.', 'A choice that costs something.', 'Emotional turn lands.'],
+      episode: ['Cold open on wonder or loss.', 'Call to journey; first cost paid.', 'Emotional midpoint, then homecoming or cliff.'],
+      season: ['Each leg of the journey changes the hero.', 'Midpoint reveals the true cost.', 'Rotate payoff / revelation / reversal.'],
+    },
+    proBeats: [
+      { key: 'cold-open-wonder', label: 'Cold Open Wonder', timing: '0–10%', role: 'Open on a wonder or loss image that poses the journey question.' },
+      { key: 'call-to-journey', label: 'Act 1 · Call to Journey', timing: '~20%', role: 'The ordinary world breaks; the hero steps out.' },
+      { key: 'first-cost', label: 'Act 2 · First Cost', role: 'The journey demands a sacrifice; allies and rules appear.' },
+      { key: 'emotional-midpoint', label: 'Emotional Midpoint', timing: '~50%', role: 'A bond, loss, or truth changes what the journey means.' },
+      { key: 'dark-road', label: 'Act 3 · Dark Road', role: 'Hope thins; the hero must choose what to protect.' },
+      { key: 'homecoming-payoff', label: 'Satisfying Ending', role: 'Payoff or revelation that answers the opening image.' },
+    ],
+    visualToneHint: 'Painterly wide landscapes, soft rim light, glowing magic particles, slow push-ins on faces.',
+    soundtrackPresetId: 'epic-fantasy',
+  },
+  {
+    id: 'high-stakes-action',
+    label: 'High-stakes action',
+    blurb: 'Cold open mid-chase, a ticking deadline, escalating obstacles, and a reversal finish.',
+    keywords: ['action', 'chase', 'heist', 'escape', 'mission', 'stakes'],
+    scopes: ALL_SCOPES,
+    hooks: {
+      beginning: ['in-media-res', 'stakes-first', 'conflict-first-image'],
+      middle: ['price-raise', 'midpoint-crunch', 'turn-60'],
+      end: ['cut-before-reaction', 'pair-next-hook'],
+    },
+    endingShapes: ['reversal', 'deadline', 'payoff'],
+    beatMap: {
+      scene: ['Start inside the danger.', 'Obstacle raises the cost.', 'Reversal or escape beat.'],
+      episode: ['Cold open mid-action with a deadline.', 'Escalating obstacles and a midpoint setback.', 'Final push and reversal finish.'],
+      season: ['Each mission raises the stakes.', 'Midpoint exposes the real antagonist.', 'Rotate reversal / deadline / payoff.'],
+    },
+    proBeats: [
+      { key: 'cold-open-action', label: 'Cold Open · In Motion', timing: '0–8%', role: 'Start mid-chase or mid-mission; state the deadline.' },
+      { key: 'mission-lock', label: 'Act 1 · Mission Lock', timing: '~20%', role: 'The goal and the cost of failure become clear.' },
+      { key: 'escalation', label: 'Act 2 · Escalation', role: 'Each obstacle costs more time, trust, or gear.' },
+      { key: 'midpoint-setback', label: 'Midpoint Setback', timing: '~50%', role: 'The plan breaks; stakes turn personal.' },
+      { key: 'final-push', label: 'Act 3 · Final Push', role: 'All-in sprint against the deadline.' },
+      { key: 'reversal-finish', label: 'Satisfying Ending', role: 'Reversal or payoff that resolves the chase, with a hook if serialized.' },
+    ],
+    visualToneHint: 'Handheld kinetic camera, high contrast, whip pans, fast cuts, practical sparks and dust.',
+    soundtrackPresetId: 'high-energy-action',
+  },
+  {
+    id: 'mystery-drama',
+    label: 'Mystery / drama',
+    blurb: 'A cold-open question, planted clues, an emotional midpoint reveal, and a fair-play revelation ending.',
+    keywords: ['mystery drama', 'whodunit', 'detective', 'investigation', 'secret', 'clue'],
+    scopes: ALL_SCOPES,
+    hooks: {
+      beginning: ['curiosity-gap', 'open-loop', 'contradiction'],
+      middle: ['mini-reversal', 'midpoint-crunch', 'price-raise'],
+      end: ['cut-before-reaction', 'open-loop'],
+    },
+    endingShapes: ['revelation', 'reversal', 'intrusion'],
+    beatMap: {
+      scene: ['Pose the question.', 'Clue contradicts the easy answer.', 'Reveal reframes it.'],
+      episode: ['Cold open question.', 'Clues and suspects; midpoint reveal.', 'Fair-play revelation ending.'],
+      season: ['Season mystery planted in episode one.', 'Each episode answers one question and opens another.', 'Rotate revelation / reversal / intrusion.'],
+    },
+    proBeats: [
+      { key: 'cold-open-question', label: 'Cold Open Question', timing: '0–10%', role: 'A discovery or contradiction the viewer needs answered.' },
+      { key: 'first-clue', label: 'Act 1 · First Clue', timing: '~20%', role: 'The investigator commits; the easy answer is planted.' },
+      { key: 'suspects-tighten', label: 'Act 2 · Suspects Tighten', role: 'Clues contradict; trust erodes.' },
+      { key: 'emotional-midpoint', label: 'Emotional Midpoint Reveal', timing: '~50%', role: 'A reveal that is personal for the investigator.' },
+      { key: 'false-answer', label: 'Act 3 · False Answer', role: 'The wrong solution seems right, then cracks.' },
+      { key: 'revelation-ending', label: 'Satisfying Ending', role: 'Fair-play revelation that reframes earlier clues.' },
+    ],
+    visualToneHint: 'Low-key lighting, cool shadows, slow dolly-ins, inserts on small details and clues.',
+    soundtrackPresetId: 'mystery-drama',
+  },
+  {
+    id: 'slice-of-life-character',
+    label: 'Slice-of-life character moments',
+    blurb: 'A warm cold open, small wants, a quiet emotional midpoint, and a gentle button ending.',
+    keywords: ['slice of life', 'slice-of-life', 'daily life', 'cozy', 'friendship', 'coming of age'],
+    scopes: ALL_SCOPES,
+    hooks: {
+      beginning: ['silent-visual-action', 'contradiction', 'curiosity-gap'],
+      middle: ['mini-reversal', 'open-loop', 'turn-60'],
+      end: ['hard-stop-button', 'cut-before-reaction'],
+    },
+    endingShapes: ['payoff', 'button', 'tag'],
+    beatMap: {
+      scene: ['Small warm moment.', 'Small friction or wish.', 'Quiet payoff.'],
+      episode: ['Warm cold open.', 'Small want meets small obstacle.', 'Emotional midpoint, then gentle button.'],
+      season: ['Relationships deepen episode by episode.', 'Midpoint shifts a friendship or family bond.', 'Rotate payoff / button / tag.'],
+    },
+    proBeats: [
+      { key: 'cold-open-warm', label: 'Warm Cold Open', timing: '0–10%', role: 'A small, specific daily moment that shows character.' },
+      { key: 'small-want', label: 'Act 1 · Small Want', timing: '~20%', role: 'A modest wish or friction sets the episode moving.' },
+      { key: 'character-friction', label: 'Act 2 · Character Friction', role: 'Personalities rub; small misunderstandings grow.' },
+      { key: 'emotional-midpoint', label: 'Emotional Midpoint', timing: '~50%', role: 'A quiet, honest character moment changes the bond.' },
+      { key: 'gentle-turn', label: 'Act 3 · Gentle Turn', role: 'The wish is met, changed, or let go.' },
+      { key: 'button-ending', label: 'Satisfying Ending', role: 'Warm payoff or button that echoes the cold open.' },
+    ],
+    visualToneHint: 'Soft natural light, pastel palette, gentle handheld, lingering inserts on everyday details.',
+    soundtrackPresetId: 'emotional-slice-of-life',
+  },
+  {
+    id: 'intense-battle',
+    label: 'Intense battle climax',
+    blurb: 'Cold open on the clash, rising exchanges, an emotional midpoint sacrifice, and a climactic payoff.',
+    keywords: ['battle', 'fight', 'duel', 'tournament', 'war', 'showdown'],
+    scopes: ALL_SCOPES,
+    hooks: {
+      beginning: ['conflict-first-image', 'in-media-res', 'stakes-first'],
+      middle: ['price-raise', 'midpoint-crunch', 'mini-reversal'],
+      end: ['cut-before-reaction', 'pair-next-hook'],
+    },
+    endingShapes: ['payoff', 'reversal', 'revelation'],
+    beatMap: {
+      scene: ['Clash begins.', 'Exchange turns.', 'Decisive blow.'],
+      episode: ['Cold open on the clash.', 'Rising exchanges; midpoint sacrifice.', 'Climactic payoff.'],
+      season: ['Each battle tests a different weakness.', 'Midpoint loss forces growth.', 'Rotate payoff / reversal / revelation.'],
+    },
+    proBeats: [
+      { key: 'cold-open-clash', label: 'Cold Open Clash', timing: '0–8%', role: 'Open on the fight or the moment it becomes inevitable.' },
+      { key: 'stakes-declared', label: 'Act 1 · Stakes Declared', timing: '~20%', role: 'What each side loses if they fall.' },
+      { key: 'rising-exchanges', label: 'Act 2 · Rising Exchanges', role: 'Momentum swings; costs accumulate.' },
+      { key: 'emotional-midpoint', label: 'Emotional Midpoint', timing: '~50%', role: 'A sacrifice or memory that gives the fight meaning.' },
+      { key: 'lowest-point', label: 'Act 3 · Lowest Point', role: 'The hero is down; resolve is tested.' },
+      { key: 'climactic-payoff', label: 'Satisfying Ending', role: 'Decisive payoff or reversal, with aftermath.' },
+    ],
+    visualToneHint: 'Dynamic low angles, speed lines or motion blur, impact frames, dramatic backlight.',
+    soundtrackPresetId: 'intense-battle',
+  },
+  {
     id: 'custom',
     label: 'Custom',
     blurb: 'Your note drives structure. Hook points stay visible so the draft still has a spine.',
@@ -558,3 +712,91 @@ export function firedHookPoints(presetId: ScriptPresetId): HookPointId[] {
 export function getProBeats(presetId: ScriptPresetId): ProBeat[] {
   return getScriptPreset(presetId).proBeats.map((beat) => ({ ...beat }));
 }
+
+export type PresetPairing = {
+  presetId: ScriptPresetId;
+  label: string;
+  visualToneHint: string;
+  soundtrackPresetId: string;
+  endingShape: EndingShape;
+};
+
+/** Story + visual + soundtrack pairing for every preset, so a new project can start in one style. */
+const PRESET_PAIRINGS: Record<ScriptPresetId, { visualToneHint: string; soundtrackPresetId: string }> = {
+  'micro-drama-cliffhanger': {
+    visualToneHint: 'Vertical close-ups, punchy contrast, readable silent reactions.',
+    soundtrackPresetId: 'mystery-drama',
+  },
+  'in-media-res-thriller': {
+    visualToneHint: 'Cool shadows, tight framing, slow reveals.',
+    soundtrackPresetId: 'mystery-drama',
+  },
+  'prestige-pilot-arc': {
+    visualToneHint: 'Cinematic wide frames, controlled palettes, deliberate camera moves.',
+    soundtrackPresetId: 'epic-fantasy',
+  },
+  'sitcom-comedy-engine': {
+    visualToneHint: 'Bright even lighting, clean two-shots, reaction cutaways.',
+    soundtrackPresetId: 'comedy-bounce',
+  },
+  'short-form-story': {
+    visualToneHint: 'Vertical, bold first frame, fast readable action.',
+    soundtrackPresetId: 'high-energy-action',
+  },
+  'brand-commercial': {
+    visualToneHint: 'Clean product lighting, brand colors, crisp hero shots.',
+    soundtrackPresetId: 'comedy-bounce',
+  },
+  'launch-trailer': {
+    visualToneHint: 'High-contrast montage frames, dramatic light, title-card space.',
+    soundtrackPresetId: 'epic-fantasy',
+  },
+  'emotional-drama': {
+    visualToneHint: 'Soft warm light, intimate close-ups, shallow depth of field.',
+    soundtrackPresetId: 'soft-romance',
+  },
+  'emotional-fantasy-journey': {
+    visualToneHint: 'Painterly wide landscapes, soft rim light, glowing magic particles, slow push-ins on faces.',
+    soundtrackPresetId: 'epic-fantasy',
+  },
+  'high-stakes-action': {
+    visualToneHint: 'Handheld kinetic camera, high contrast, whip pans, fast cuts, practical sparks and dust.',
+    soundtrackPresetId: 'high-energy-action',
+  },
+  'mystery-drama': {
+    visualToneHint: 'Low-key lighting, cool shadows, slow dolly-ins, inserts on small details and clues.',
+    soundtrackPresetId: 'mystery-drama',
+  },
+  'slice-of-life-character': {
+    visualToneHint: 'Soft natural light, pastel palette, gentle handheld, lingering inserts on everyday details.',
+    soundtrackPresetId: 'emotional-slice-of-life',
+  },
+  'intense-battle': {
+    visualToneHint: 'Dynamic low angles, speed lines or motion blur, impact frames, dramatic backlight.',
+    soundtrackPresetId: 'intense-battle',
+  },
+  custom: {
+    visualToneHint: 'Follow the director note for look and lighting.',
+    soundtrackPresetId: 'emotional-slice-of-life',
+  },
+};
+
+export function getPresetPairing(id: ScriptPresetId | string): PresetPairing {
+  const preset = isScriptPresetId(id) ? getScriptPreset(id) : getScriptPreset('custom');
+  const pairing = PRESET_PAIRINGS[preset.id] || PRESET_PAIRINGS.custom;
+  return {
+    presetId: preset.id,
+    label: preset.label,
+    visualToneHint: preset.visualToneHint || pairing.visualToneHint,
+    soundtrackPresetId: preset.soundtrackPresetId || pairing.soundtrackPresetId,
+    endingShape: preset.endingShapes[0],
+  };
+}
+
+export const HIGH_VIEW_DRAMA_PRESET_IDS: ScriptPresetId[] = [
+  'emotional-fantasy-journey',
+  'high-stakes-action',
+  'mystery-drama',
+  'slice-of-life-character',
+  'intense-battle',
+];

@@ -69,6 +69,7 @@ const ProjectSchema: Schema = new Schema(
     defaultEnvironmentId: String,
     props: { type: [Schema.Types.Mixed], default: [] },
     masterRenders: { type: [Schema.Types.Mixed], default: [] },
+    soundtrack: { type: Schema.Types.Mixed },
     directorsMarkInserted: { type: Boolean, default: false },
     calibrationReport: Schema.Types.Mixed,
     isPublic: { type: Boolean, default: false },

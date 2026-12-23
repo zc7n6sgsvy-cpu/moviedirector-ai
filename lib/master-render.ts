@@ -16,6 +16,13 @@ import {
   type BrandWatermarkSettings,
   type BrandWatermarkSnapshot,
 } from '@/lib/brand-watermark';
+import type { SoundtrackPlan } from '@/lib/soundtrack';
+import {
+  buildTimeline,
+  mixSoundtrackIntoMaster,
+  placeSoundtrackCues,
+  probeDurationSec,
+} from '@/lib/soundtrack-mix';
 
 export type MasterSegment = {
   id: string;
@@ -25,9 +32,17 @@ export type MasterSegment = {
   imageUrl?: string;
   audioUrl?: string;
   durationSec: number;
+  /** Source shot id (program / still segments) for soundtrack cue targeting. */
+  shotId?: string;
+  /** Episode-order shot number (1-based) for soundtrack cue targeting. */
+  shotNumber?: number;
+  /** True when the segment carries dialogue / a voice line (music ducks here). */
+  hasDialogue?: boolean;
 };
 
 export type MasterEpisodePlan = {
+  /** Optional soundtrack (opening / mid-episode / ending credits). Absent = unchanged render. */
+  soundtrack?: SoundtrackPlan;
   episodeId?: string;
   title: string;
   aspectRatio: '16:9' | '9:16';
@@ -79,6 +94,8 @@ export function buildMasterEpisodePlan(opts: {
   includeCredits?: boolean;
   creditsDurationSec?: number;
   crew?: Array<{ name: string; role: string }>;
+  /** Override the project's saved soundtrack for this render. */
+  soundtrack?: SoundtrackPlan;
 }): MasterEpisodePlan {
   const aspectRatio = projectAspectRatio(opts.project);
   const { width, height } = canvasSize(aspectRatio);
@@ -110,6 +127,7 @@ export function buildMasterEpisodePlan(opts: {
     });
   }
 
+  const shotOrder = new Map(shots.map((shot, index) => [shot.id, index + 1]));
   for (const clip of playlist) {
     const shot = shots.find((row) => row.id === clip.shotId);
     segments.push({
@@ -120,6 +138,15 @@ export function buildMasterEpisodePlan(opts: {
       imageUrl: clip.imageUrl,
       audioUrl: shot?.voiceAudioUrl,
       durationSec: clip.durationSec || shot?.duration || 5,
+      shotId: shot?.id,
+      shotNumber: shot ? shotOrder.get(shot.id) : undefined,
+      hasDialogue: Boolean(
+        shot &&
+          (shot.voiceAudioUrl ||
+            (shot.voiceTracks || []).some((track) => track.audioUrl) ||
+            (shot.dialogue && shot.dialogue.trim()) ||
+            (shot.voiceoverScript && shot.voiceoverScript.trim()))
+      ),
     });
   }
 
@@ -148,6 +175,7 @@ export function buildMasterEpisodePlan(opts: {
       Boolean(segment.videoUrl || segment.imageUrl)
     ),
     loudness: { i: -16, tp: -1.5, lra: 11 },
+    soundtrack: opts.soundtrack ?? opts.project.soundtrack,
   };
 }
 
@@ -457,9 +485,25 @@ export async function renderMasterEpisodeFile(
     await writeFile(listPath, parts.map((file) => `file '${file.replace(/'/g, "'\\''")}'`).join('\n'));
     const outputPath = path.join(workDir, 'master.mp4');
     await runFfmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', outputPath]);
+    let scoredPath = outputPath;
+    if (plan.soundtrack) {
+      try {
+        const durations: number[] = [];
+        for (const part of parts) durations.push(await probeDurationSec(part));
+        const windows = buildTimeline(plan.segments, durations);
+        const placed = placeSoundtrackCues(plan.soundtrack, windows);
+        scoredPath = await mixSoundtrackIntoMaster({ workDir, masterPath: outputPath, placed, fetchMedia });
+      } catch (err) {
+        console.warn(
+          'Soundtrack mix skipped; finishing the episode render without music.',
+          err instanceof Error ? err.message : err
+        );
+        scoredPath = outputPath;
+      }
+    }
     const marked = await applyBrandWatermarkToFile({
       workDir,
-      inputPath: outputPath,
+      inputPath: scoredPath,
       plan,
       settings: watermark?.settings,
       override: watermark?.override,
