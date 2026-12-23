@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Film, Play } from 'lucide-react';
+import Link from 'next/link';
+import { Film, Play, Scissors } from 'lucide-react';
 import type { ProjectSceneGroup, StudioScope } from '@/lib/studio-view';
 import { watchVideosButtonLabel } from '@/lib/studio-view';
 
@@ -81,15 +82,24 @@ export default function StudioViewSwitcher({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={onWatchVideos}
-          className="btn-gold inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-5 py-2 text-sm text-black"
-        >
-          <Film className="h-4 w-4" />
-          <Play className="h-3.5 w-3.5" />
-          {watchVideosButtonLabel(videoCount)}
-        </button>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <Link
+            href="/studio/editor"
+            className="btn-outline inline-flex items-center justify-center gap-2 rounded-full px-4 py-2 text-sm"
+          >
+            <Scissors className="h-4 w-4" />
+            Edit
+          </Link>
+          <button
+            type="button"
+            onClick={onWatchVideos}
+            className="btn-gold inline-flex shrink-0 items-center justify-center gap-2 rounded-full px-5 py-2 text-sm text-black"
+          >
+            <Film className="h-4 w-4" />
+            <Play className="h-3.5 w-3.5" />
+            {watchVideosButtonLabel(videoCount)}
+          </button>
+        </div>
       </div>
     </div>
   );

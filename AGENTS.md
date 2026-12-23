@@ -18,6 +18,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - New studios on `/studio` get a guided 1-click starter show instead of a blank slate.
 - `/studio` and the workspace follow one linear rail: 1. Concept & Script → 2. Cast, Sets & Props → 3. Episode Shots → 4. Sponsor Breaks → 5. Render & Publish.
 - Workspace header keeps a sticky Scenes | Full Episode / Full Movie switcher, scene-jump pills, and Watch Videos (N) so every clip is one click away.
+- Native Editor at `/studio/editor` lets a director mark a shot or region, confirm an agent plan, and compare original vs edited before export.
 - First-film trial includes a stills grant (`TRIAL_STILLS_GRANT`, default 6) plus 15s of 1.5 Lite, deducted atomically under the daily USD cap.
 - Every change must advance the coherent journey: Discover → Sign up → Create (strong defaults) → Direct (treatment/plan/refs) → Generate (Grok + consistency) → Assemble → Publish & Monetize (feed + channels).
 - Default treatments and prompts are sacred — they produce cinematic results.

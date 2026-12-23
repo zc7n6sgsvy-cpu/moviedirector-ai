@@ -56,6 +56,9 @@ describe('First AD product knowledge and ask route', () => {
     assert.match(matchFirstAdKnowledge('Which video engines are available?').answer, /Muse Video 2/);
     assert.match(matchFirstAdKnowledge('Which video engines are available?').answer, /Wan 3.0 Prime/);
     assert.match(fallbackFirstAdAnswer('runtime 7m quote', { projectTitle: 'Harbor' }), /7m Web Episode/);
+    assert.match(matchFirstAdKnowledge('how do I edit a shot?').answer, /Native Editor/);
+    assert.match(matchFirstAdKnowledge('where do I change one part of a video?').answer, /Shot Strip/);
+    assert.match(matchFirstAdKnowledge('how do I compare before\/after?').answer, /Split Slider/);
   });
 
   it('ask route falls back without XAI_API_KEY and guards auth plus length', async () => {

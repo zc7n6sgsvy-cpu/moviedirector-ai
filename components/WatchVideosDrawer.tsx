@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import { Download, Film, X } from 'lucide-react';
+import Link from 'next/link';
+import { Download, Film, Scissors, X } from 'lucide-react';
 import { downloadShotClip } from '@/components/ShotClipPreview';
 import type { ProjectVideoLibrary } from '@/lib/studio-view';
 
@@ -116,13 +117,21 @@ export default function WatchVideosDrawer({
                               <div className="text-[11px] text-white/40">{new Date(master.renderedAt).toLocaleString()}</div>
                             )}
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => downloadMaster(master.url, master.label)}
-                            className="btn-outline inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs"
-                          >
-                            <Download className="h-3.5 w-3.5" /> Download MP4
-                          </button>
+                          <div className="flex flex-wrap gap-2">
+                            <Link
+                              href={`/studio/editor?clip=${encodeURIComponent(master.url)}`}
+                              className="btn-outline inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs"
+                            >
+                              <Scissors className="h-3.5 w-3.5" /> Edit
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={() => downloadMaster(master.url, master.label)}
+                              className="btn-outline inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs"
+                            >
+                              <Download className="h-3.5 w-3.5" /> Download MP4
+                            </button>
+                          </div>
                         </div>
                       </article>
                     ))}
@@ -187,6 +196,12 @@ export default function WatchVideosDrawer({
                                   >
                                     Jump to Scene
                                   </button>
+                                  <Link
+                                    href={`/studio/editor?clip=${encodeURIComponent(clip.videoUrl)}`}
+                                    className="btn-outline inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs"
+                                  >
+                                    <Scissors className="h-3.5 w-3.5" /> Edit
+                                  </Link>
                                   <button
                                     type="button"
                                     onClick={() => downloadShotClip(clip.videoUrl, clip.shotNumber)}

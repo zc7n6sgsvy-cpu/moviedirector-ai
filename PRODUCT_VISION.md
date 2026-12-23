@@ -81,6 +81,7 @@ Differentiation:
    - One-click **Render Master Episode** bakes ordered shots, transitions, sponsor breaks, optional opener/credits, and loudness-normalized audio into a Blob MP4.
    - Directors can upload a Brand Watermark on the studio profile and stamp it onto full-episode renders, with a one-click On/Off switch for a clean master.
    - `/watch/[id]` plays the master when it exists, otherwise the clip playlist.
+   - Native Editor (`/studio/editor`) opens any clip for shot-level changes, honest execution badges, and split-compare review.
 
 7. **Launch (Distribution)**
    - Publish to main feed (discovery for others).

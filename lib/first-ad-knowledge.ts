@@ -109,6 +109,25 @@ export const FIRST_AD_KNOWLEDGE: FirstAdKnowledgeTopic[] = [
       'Studio Profile can upload a Brand Watermark with a 16:9 preview. Full-episode masters stamp it automatically; the Assemble / render review has an On/Off toggle for a clean master. The same profile has Opt out of directing-agent training data. Episode Readiness sits above Render Whole Episode and Render Master Episode: it reports clip-ready count, still-only shots, missing cast/location/Brand Fusion refs, watermark status, and quick-fix hints. Render Whole Episode / Render Master Episode bakes the cut. Publish sends the film to the Feed and Channels.',
   },
   {
+    id: 'native-editor',
+    title: 'Native Agentic Video Editor',
+    keywords: [
+      'how do i edit a shot',
+      'edit a shot',
+      'native editor',
+      'open native editor',
+      'where do i change one part of a video',
+      'change one part of a video',
+      'how do i compare before/after',
+      'compare before after',
+      'split slider',
+      'shot strip',
+      'cut here',
+    ],
+    answer:
+      'Open Native Editor from the studio bar Edit button, Full Episode Open Native Editor, or Edit on any Watch Videos clip. The editor lives at /studio/editor. Try Sample Clip if you want to explore first. Click a shot on the Shot Strip, optionally Select Region, then type a change such as relight shot 2 warm golden hour. Confirm Edit Plan shows the scope, warnings, and an honest execution badge: Instant Local FFmpeg · $0, Live Model, or Preview Simulation — API Key Required. After Apply, compare with Split Slider, Side-by-Side, or Hold Original. Edit Stack keeps versions; removing a layer is reversible.',
+  },
+  {
     id: 'brand-fusion-coach',
     title: 'Brand Fusion plates and First AD coach',
     keywords: ['brand fusion', 'brand a', 'brand b', 'combined reference', 'coach next step', 'pitch 3 ideas', 'jump there'],
@@ -144,7 +163,7 @@ export function matchFirstAdKnowledge(question: string): FirstAdKnowledgeTopic {
       title: 'Studio overview',
       keywords: [],
       answer:
-        'I can explain any MovieDirector.ai control: Feed, Studio, Production Area runtime and budget quote, Script Presets, Storyboard, Director Controls, Clips, Screening Room, Watch Videos, Scenes / Full Episode / Full Movie, Ensemble, engines, Episode Readiness, Brand Watermark, and Publish. Ask about a specific button or tab.',
+        'I can explain any MovieDirector.ai control: Feed, Studio, Production Area runtime and budget quote, Script Presets, Storyboard, Director Controls, Clips, Screening Room, Watch Videos, Native Editor, Scenes / Full Episode / Full Movie, Ensemble, engines, Episode Readiness, Brand Watermark, and Publish. Ask about a specific button or tab.',
     };
   }
   return best;

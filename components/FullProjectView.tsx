@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import EpisodeReadinessChecklist from '@/components/EpisodeReadinessChecklist';
 import ScreeningRoomPlayer from '@/components/ScreeningRoomPlayer';
 import type { BrandWatermarkSettings } from '@/lib/brand-watermark';
@@ -70,6 +71,16 @@ export default function FullProjectView({
           >
             Brand Watermark: {watermarkOn ? 'On' : 'Off'}
           </button>
+          <Link
+            href={
+              project.shots.find((row) => row.videoUrl)?.videoUrl
+                ? `/studio/editor?clip=${encodeURIComponent(project.shots.find((row) => row.videoUrl)!.videoUrl!)}`
+                : '/studio/editor'
+            }
+            className="btn-outline rounded-full px-5 py-2 text-sm"
+          >
+            Open Native Editor
+          </Link>
           <button type="button" onClick={onRenderWhole} className="btn-gold rounded-full px-5 py-2 text-sm text-black">
             Render Whole Episode
           </button>
