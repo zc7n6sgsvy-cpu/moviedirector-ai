@@ -352,7 +352,11 @@ export async function completeText(
 export type GenerateSpeechInput = {
   text: string;
   voice?: string;
-  /** Optional performance direction prepended as speech tags when supported */
+  /** BCP-47 language code or "auto" (defaults to "auto") */
+  language?: string;
+  /** Optional speech speed multiplier (0.7 to 1.5, defaults to 1.0) */
+  speed?: number;
+  /** Metadata only — never prepended to spoken text (xAI TTS reads non-tag prose aloud). */
   styleHint?: string;
 };
 
@@ -369,10 +373,13 @@ export async function generateSpeech(input: GenerateSpeechInput): Promise<{
 
   const voice = input.voice || 'ara';
   const body: Record<string, unknown> = {
-    text: input.styleHint ? `${input.styleHint} ${text}` : text,
-    voice,
-    format: 'mp3',
+    text,
+    voice_id: voice,
+    language: input.language || 'auto',
   };
+  if (typeof input.speed === 'number' && Number.isFinite(input.speed)) {
+    body.speed = Math.min(1.5, Math.max(0.7, input.speed));
+  }
 
   const response = await fetch('https://api.x.ai/v1/tts', {
     method: 'POST',
