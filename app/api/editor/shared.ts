@@ -15,7 +15,10 @@ import {
 import { parseVideoAnalysisIR, type VideoAnalysisIR } from '@/lib/editor/types';
 
 export const EDITOR_WORKER_NOTE =
-  'This host has no ffmpeg binary. Native Editor pixel renders need a Node worker with ffmpeg. The studio UI can still preview grade, relight, camera, framing, and titles locally.';
+  'Server video rendering is not available on this host right now. Browser Preview mode can still load clips, detect shots, and plan edits.';
+
+export const CLIENT_PREVIEW_MESSAGE =
+  'Browser Preview mode is active while server video rendering is unavailable. Your edit plan is saved.';
 
 export async function editorRateLimit(req: NextRequest, bucket: string, limit = 30) {
   return rateLimit(`editor:${bucket}:${clientIp(req)}`, limit, 10 * 60 * 1000);
@@ -24,14 +27,18 @@ export async function editorRateLimit(req: NextRequest, bucket: string, limit = 
 export async function ffmpegOrPreviewResponse(): Promise<NextResponse | null> {
   const ok = await ffmpegAvailable();
   if (ok) return null;
+  // HTTP 200 on purpose: the editor handles this as a graceful Browser Preview
+  // fallback, so the browser never logs a failed request.
   return NextResponse.json(
     {
+      ok: false,
       status: 'client_preview_only',
       ffmpeg: false,
-      error: 'FFmpeg is not available on this runtime.',
+      previewFallback: true,
+      message: CLIENT_PREVIEW_MESSAGE,
       workerNote: EDITOR_WORKER_NOTE,
     },
-    { status: 503 }
+    { status: 200 }
   );
 }
 
