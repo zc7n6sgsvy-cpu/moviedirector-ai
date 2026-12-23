@@ -364,7 +364,7 @@ describe('voice playbook: API routes (stubbed xAI, in-memory Mongo)', () => {
   it('generateSpeech sends voice_id + language and never prepends styleHint', async () => {
     const prevKey = process.env.XAI_API_KEY;
     const prevFetch = globalThis.fetch;
-    let capturedBody: Record<string, unknown> | null = null;
+    let capturedBody = null as Record<string, unknown> | null;
     process.env.XAI_API_KEY = 'test-key';
     globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
       capturedBody = JSON.parse(String(init?.body || '{}'));

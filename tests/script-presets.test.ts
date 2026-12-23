@@ -72,7 +72,7 @@ describe('script presets v1', () => {
   });
 
   it('3. every preset has beginning/middle/end hooks and beat maps for all scopes', () => {
-    assert.equal(SCRIPT_PRESETS.length, 9);
+    assert.equal(SCRIPT_PRESETS.length, 14); // 9 original + 5 high-view drama presets
     for (const preset of SCRIPT_PRESETS) {
       assert.ok(preset.hooks.beginning.length > 0, preset.id);
       assert.ok(preset.hooks.middle.length > 0, preset.id);
