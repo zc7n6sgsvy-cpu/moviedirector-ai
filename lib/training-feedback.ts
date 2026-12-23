@@ -4,7 +4,7 @@
  */
 
 export type TrainingFeedbackPayload = {
-  surface: 'first_ad' | 'script_presets' | 'pro_beats' | 'narrative_engine';
+  surface: 'first_ad' | 'script_presets' | 'pro_beats' | 'narrative_engine' | 'director_controls';
   action: 'accept' | 'edit' | 'lock_beat' | 'regenerate' | 'export_publish';
   mode?: string;
   presetId?: string;

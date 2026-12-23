@@ -5,7 +5,8 @@ export type EngineProviderId =
   | 'minimax'
   | 'ltx'
   | 'pixverse'
-  | 'dashscope';
+  | 'dashscope'
+  | 'muse';
 
 export type EngineCaps = {
   firstFrame: boolean;
@@ -111,7 +112,27 @@ export const ENGINE_SPECS: EngineSpec[] = [
       pinsWithRefs: false,
     },
     requiredEnv: ['REPLICATE_API_TOKEN'],
-    bestFor: 'Newer Seedance dialogue engine, up to 30s. Same first/last vs reference constraint.',
+    bestFor: 'Flagship cinematic Seedance 2.6 with native audio, up to 30s. Same first/last vs reference constraint.',
+  },
+  {
+    id: 'bytedance/seedance-2.6-flash',
+    provider: 'replicate',
+    vendorModel: 'bytedance/seedance-2.6-flash',
+    label: 'Seedance 2.6 Flash',
+    tier: 'pro',
+    maxDurationSec: 30,
+    caps: {
+      firstFrame: true,
+      lastFrame: true,
+      referenceImages: true,
+      referenceVoices: false,
+      keyframes: false,
+      extend: false,
+      nativeAudio: true,
+      pinsWithRefs: false,
+    },
+    requiredEnv: ['REPLICATE_API_TOKEN'],
+    bestFor: 'Fast iteration tier for pre-final takes, about one-third the spend of Seedance 2.6, with native audio.',
   },
   {
     id: 'runway/gen-4.5',
@@ -233,6 +254,46 @@ export const ENGINE_SPECS: EngineSpec[] = [
     requiredEnv: ['DASHSCOPE_API_KEY'],
     bestFor: 'Text-to-video and first/last-frame image-to-video coverage.',
   },
+  {
+    id: 'wan/3.0-prime',
+    provider: 'dashscope',
+    vendorModel: 'wan3.0-video-prime',
+    label: 'Wan 3.0 Prime',
+    tier: 'pro',
+    maxDurationSec: 30,
+    caps: {
+      firstFrame: true,
+      lastFrame: true,
+      referenceImages: true,
+      referenceVoices: false,
+      keyframes: false,
+      extend: true,
+      nativeAudio: true,
+      pinsWithRefs: false,
+    },
+    requiredEnv: ['DASHSCOPE_API_KEY'],
+    bestFor: 'Alibaba Wan 3.0 Prime multimodal coverage up to 30s, replacing deprecated Wan 2.5/2.6 paths.',
+  },
+  {
+    id: 'meta/muse-video-2',
+    provider: 'muse',
+    vendorModel: 'muse-video-2.0',
+    label: 'Meta Muse Video 2',
+    tier: 'pro',
+    maxDurationSec: 30,
+    caps: {
+      firstFrame: true,
+      lastFrame: false,
+      referenceImages: true,
+      referenceVoices: false,
+      keyframes: false,
+      extend: true,
+      nativeAudio: true,
+      pinsWithRefs: true,
+    },
+    requiredEnv: ['META_MUSE_API_KEY'],
+    bestFor: 'Dialogue plus synced sound-effects budget tier, 4–30s at 720p.',
+  },
 ];
 
 const ENGINE_BY_ID = new Map(ENGINE_SPECS.map((spec) => [spec.id, spec]));
@@ -243,6 +304,9 @@ export function engineSpec(id?: string | null): EngineSpec | undefined {
 }
 
 export function engineConfigured(spec: EngineSpec): boolean {
+  if (spec.provider === 'muse') {
+    return Boolean(process.env.META_MUSE_API_KEY || process.env.MODEL_API_KEY);
+  }
   return spec.requiredEnv.every((key) => Boolean(process.env[key]));
 }
 
@@ -250,13 +314,16 @@ export function minDurationForEngine(id: string): number {
   switch (id) {
     case 'runway/gen-4.5':
     case 'wan/2.7':
+    case 'wan/3.0-prime':
       return 2;
     case 'pixverse/v7':
       return 3;
     case 'bytedance/seedance-2.5':
     case 'bytedance/seedance-2.6':
+    case 'bytedance/seedance-2.6-flash':
     case 'runway/seedance-2.5':
     case 'minimax/h3':
+    case 'meta/muse-video-2':
       return 4;
     case 'ltx/2.5-fast':
       return 6;

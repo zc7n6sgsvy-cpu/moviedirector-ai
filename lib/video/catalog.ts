@@ -12,12 +12,15 @@ export type VideoEngineId =
   | 'grok-imagine-video-1.5'
   | 'bytedance/seedance-2.5'
   | 'bytedance/seedance-2.6'
+  | 'bytedance/seedance-2.6-flash'
   | 'runway/gen-4.5'
   | 'runway/seedance-2.5'
   | 'minimax/h3'
   | 'ltx/2.5-fast'
   | 'pixverse/v7'
-  | 'wan/2.7';
+  | 'wan/2.7'
+  | 'wan/3.0-prime'
+  | 'meta/muse-video-2';
 
 export type VideoEngineInfo = {
   id: VideoEngineId;

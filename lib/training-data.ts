@@ -21,6 +21,7 @@ export const TRAINING_SCHEMA_VERSION = '1.0' as const;
 export const SCRIPT_PRESETS_PROMPT_VERSION = 'script-presets-1.0';
 export const NARRATIVE_ENGINE_PROMPT_VERSION = 'narrative-engine-1.0';
 export const FIRST_AD_PROMPT_VERSION = 'first-ad-2.0';
+export const DIRECTOR_CONTROLS_PROMPT_VERSION = 'director-controls-1.0';
 
 export type TrainingChatMessage = {
   role: 'system' | 'user' | 'assistant';
@@ -447,6 +448,7 @@ export async function collectTrainingStats(): Promise<{
     script_presets: 0,
     pro_beats: 0,
     narrative_engine: 0,
+    director_controls: 0,
   } satisfies Record<TrainingSurface, number>;
   const byEventType = { generation: 0, feedback: 0 } satisfies Record<TrainingEventType, number>;
 

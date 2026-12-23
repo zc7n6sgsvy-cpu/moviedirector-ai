@@ -13,6 +13,8 @@ const ENV_KEYS = [
   'LTX_API_KEY',
   'PIXVERSE_API_KEY',
   'DASHSCOPE_API_KEY',
+  'META_MUSE_API_KEY',
+  'MODEL_API_KEY',
   'VIDEO_FALLBACK_DISABLED',
   'VIDEO_RUNTIME_FALLBACK',
 ] as const;
@@ -64,6 +66,37 @@ describe('video router', () => {
     assert.equal(unknownTrial.used, 'grok-imagine-video-1.5-lite');
   });
 
+  it('keeps Grok as the default when late-2026 vendor keys are unset', () => {
+    delete process.env.REPLICATE_API_TOKEN;
+    delete process.env.DASHSCOPE_API_KEY;
+    delete process.env.META_MUSE_API_KEY;
+    delete process.env.MODEL_API_KEY;
+    process.env.XAI_API_KEY = 'test-xai';
+    const flash = resolveEngine('bytedance/seedance-2.6-flash', { trialEligible: false, paidAccess: true });
+    assert.equal(flash.used, 'grok-imagine-video-1.5');
+    assert.equal(flash.fallback?.reason, 'not_configured');
+    const muse = resolveEngine('meta/muse-video-2', { trialEligible: false, paidAccess: true });
+    assert.equal(muse.used, 'grok-imagine-video-1.5');
+    const wan = resolveEngine('wan/3.0-prime', { trialEligible: false, paidAccess: true });
+    assert.equal(wan.used, 'grok-imagine-video-1.5');
+    const grok = resolveEngine(undefined, { trialEligible: false, paidAccess: true });
+    assert.equal(grok.used, 'grok-imagine-video-1.5');
+  });
+
+  it('routes configured late-2026 engines to their providers', () => {
+    process.env.REPLICATE_API_TOKEN = 'rep-test';
+    process.env.DASHSCOPE_API_KEY = 'ds-test';
+    process.env.META_MUSE_API_KEY = 'muse-test';
+    assert.equal(resolveVideoProvider('bytedance/seedance-2.6').id, 'replicate');
+    assert.equal(resolveVideoProvider('bytedance/seedance-2.6-flash').id, 'replicate');
+    assert.equal(resolveVideoProvider('wan/3.0-prime').id, 'dashscope');
+    assert.equal(resolveVideoProvider('meta/muse-video-2').id, 'muse');
+    const flash = resolveEngine('bytedance/seedance-2.6-flash', { trialEligible: false, paidAccess: true });
+    assert.equal(flash.used, 'bytedance/seedance-2.6-flash');
+    const muse = resolveEngine('meta/muse-video-2', { trialEligible: false, paidAccess: true });
+    assert.equal(muse.used, 'meta/muse-video-2');
+  });
+
   it('does not fall back on pin+refs user validation errors', async () => {
     process.env.RUNWAYML_API_SECRET = 'test-runway';
     assert.throws(
@@ -103,7 +136,7 @@ describe('health videoEngines', () => {
     assert.equal(typeof body.checks.xai, 'boolean');
     assert.equal(typeof body.checks.replicate, 'boolean');
     assert.ok(body.videoEngines);
-    for (const key of ['xai', 'replicate', 'runway', 'minimax', 'ltx', 'pixverse', 'dashscope']) {
+    for (const key of ['xai', 'replicate', 'runway', 'minimax', 'ltx', 'pixverse', 'dashscope', 'muse']) {
       assert.equal(typeof body.videoEngines[key], 'boolean');
     }
     assert.ok(Array.isArray(body.videoEngines.enabled));

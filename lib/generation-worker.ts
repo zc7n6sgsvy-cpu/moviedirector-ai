@@ -9,6 +9,7 @@ import {
   appendBrandFusionDirective,
   mergeBrandFusionReferenceUrls,
 } from '@/lib/brand-fusion';
+import { applyShotDirectorControls } from '@/lib/director-controls';
 
 function itemRefundAmount(
   jobMode: string,
@@ -73,9 +74,13 @@ export async function processGenerationJob(jobId: string) {
 
     try {
       if (job.mode === 'image') {
-        const prompt = appendBrandFusionDirective(
-          item.prompt || String(shot.description || ''),
-          project.brandFusion
+        const prompt = applyShotDirectorControls(
+          appendBrandFusionDirective(
+            item.prompt || String(shot.description || ''),
+            project.brandFusion
+          ),
+          shot,
+          'frame'
         );
         const fusionRefs = mergeBrandFusionReferenceUrls([], project.brandFusion, 3);
         const result = fusionRefs.length
@@ -85,9 +90,13 @@ export async function processGenerationJob(jobId: string) {
         item.imageUrl = stored.url;
         shot.imageUrl = stored.url;
       } else {
-        const prompt = appendBrandFusionDirective(
-          item.prompt || String(shot.description || ''),
-          project.brandFusion
+        const prompt = applyShotDirectorControls(
+          appendBrandFusionDirective(
+            item.prompt || String(shot.description || ''),
+            project.brandFusion
+          ),
+          shot,
+          'video'
         );
         const referenceImageUrls = mergeBrandFusionReferenceUrls(
           [

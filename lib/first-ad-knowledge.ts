@@ -58,9 +58,16 @@ export const FIRST_AD_KNOWLEDGE: FirstAdKnowledgeTopic[] = [
   {
     id: 'storyboard-clips',
     title: 'Storyboard and Clips buttons',
-    keywords: ['generate frame', 'retake frame', '4-shot', 'coverage', 'animate', 'continuity bridge', 'watch', 'download', 'copy video prompt', 're-breakdown', 'play sequence', 'clips'],
+    keywords: ['generate frame', 'retake frame', '4-shot', 'coverage', 'animate', 'continuity bridge', 'watch', 'download', 'copy video prompt', 're-breakdown', 'play sequence', 'clips', 'director controls', 'camera motion', 'lens', 'emotion', 'look', 'dolly', 'anamorphic'],
     answer:
-      'Storyboard: GENERATE FRAME / RETAKE FRAME makes the still. 4-SHOT COVERAGE expands one locked still into wide, over-the-shoulder, close-up, and insert. ANIMATE TO VIDEO (or Retake Clip) makes motion. + Continuity bridge → next shot inserts an image-edit bridge between neighbor A and B frames. After a clip exists, the card shows an inline player, Watch in Screening Room, Download Clip, and Retake Clip. COPY VIDEO PROMPT copies the motion prompt. RE-BREAKDOWN rebuilds synopsis and shot list. PLAY SEQUENCE jumps to the Screening Room preview player.',
+      'Storyboard: GENERATE FRAME / RETAKE FRAME makes the still. 4-SHOT COVERAGE expands one locked still into wide, over-the-shoulder, close-up, and insert. ANIMATE TO VIDEO (or Retake Clip) makes motion. + Continuity bridge → next shot inserts an image-edit bridge between neighbor A and B frames. After a clip exists, the card shows an inline player, Watch in Screening Room, Download Clip, and Retake Clip. COPY VIDEO PROMPT copies the motion prompt. RE-BREAKDOWN rebuilds synopsis and shot list. PLAY SEQUENCE jumps to the Screening Room preview player. Each shot card has a compact Director Controls bar, Auto by default: camera motion (static, dolly in, dolly out, tracking pan, handheld, crane orbit, whip pan), lens framing (wide 24mm, classic 35mm, portrait 50mm, close-up 85mm, anamorphic), performance emotion (focused, joy, tension, anger, vulnerability, deadpan), and visual look (modern cinema, 1970s film, 1980s neon, 1990s 35mm, noir contrast, commercial gloss). Non-Auto choices append a short cinematography directive to the frame and video prompts.',
+  },
+  {
+    id: 'director-controls',
+    title: 'Director Controls and Episode Readiness',
+    keywords: ['director controls', 'camera motion', 'lens framing', 'performance emotion', 'visual look', 'episode readiness', 'still-only', 'readiness check'],
+    answer:
+      'Director Controls sit on each Storyboard shot card, collapsed and Auto by default. Open the bar to set camera motion, lens framing, performance emotion, and visual look. Auto adds nothing to the prompt. Any other choice appends a short cinematography directive to GENERATE FRAME / editImage and ANIMATE TO VIDEO / generateVideo. Episode Readiness is the checklist above Render Whole Episode and Render Master Episode: clip-ready count, still-only shots, missing cast, location, or Brand Fusion refs, Brand Watermark status, and quick-fix hints.',
   },
   {
     id: 'ensemble',
@@ -72,16 +79,16 @@ export const FIRST_AD_KNOWLEDGE: FirstAdKnowledgeTopic[] = [
   {
     id: 'engines',
     title: 'Video engines',
-    keywords: ['engine', 'grok', 'runway', 'seedance', 'minimax', 'ltx', 'pixverse', 'wan', 'coming soon', 'audio'],
+    keywords: ['engine', 'grok', 'runway', 'seedance', 'seedance 2.6', 'flash', 'muse', 'muse video 2', 'minimax', 'ltx', 'pixverse', 'wan', 'wan 3.0', 'coming soon', 'audio'],
     answer:
-      'Clip Lab engine picker: Grok Imagine Video 1.5 is the default hero engine with synced audio; 1.5 Lite is the draft/trial path. Also listed: Runway Gen-4.5, Seedance 2.5, MiniMax H3, LTX 2.5 Fast, PixVerse V7, and Alibaba Wan 2.7. Coming soon means that engine is in the catalog but its API key is not configured, so it stays disabled and Grok Imagine remains available.',
+      'Clip Lab engine picker: Grok Imagine Video 1.5 is the default hero engine with synced audio; 1.5 Lite is the draft/trial path. Also listed: Seedance 2.6 flagship cinematic with native audio, Seedance 2.6 Flash for fast pre-final takes, Meta Muse Video 2 for dialogue plus synced sound effects, Runway Gen-4.5, Seedance 2.5, MiniMax H3, LTX 2.5 Fast, PixVerse V7, Alibaba Wan 2.7, and Wan 3.0 Prime. Coming soon means that engine is in the catalog but its API key is not configured, so it stays disabled and Grok Imagine remains available.',
   },
   {
     id: 'profile-export',
     title: 'Studio Profile, watermark, render, and publish',
-    keywords: ['watermark', 'brand watermark', 'opt out', 'training', 'render', 'publish', 'master', 'export'],
+    keywords: ['watermark', 'brand watermark', 'opt out', 'training', 'render', 'publish', 'master', 'export', 'episode readiness', 'still-only', 'continuity check'],
     answer:
-      'Studio Profile can upload a Brand Watermark with a 16:9 preview. Full-episode masters stamp it automatically; the Assemble / render review has an On/Off toggle for a clean master. The same profile has Opt out of directing-agent training data. Render Whole Episode / Render Master Episode bakes the cut. Publish sends the film to the Feed and Channels.',
+      'Studio Profile can upload a Brand Watermark with a 16:9 preview. Full-episode masters stamp it automatically; the Assemble / render review has an On/Off toggle for a clean master. The same profile has Opt out of directing-agent training data. Episode Readiness sits above Render Whole Episode and Render Master Episode: it reports clip-ready count, still-only shots, missing cast/location/Brand Fusion refs, watermark status, and quick-fix hints. Render Whole Episode / Render Master Episode bakes the cut. Publish sends the film to the Feed and Channels.',
   },
   {
     id: 'brand-fusion-coach',
@@ -119,7 +126,7 @@ export function matchFirstAdKnowledge(question: string): FirstAdKnowledgeTopic {
       title: 'Studio overview',
       keywords: [],
       answer:
-        'I can explain any MovieDirector.ai control: Feed, Studio, Production Area runtime and budget quote, Script Presets, Storyboard, Clips, Screening Room, Ensemble, engines, Brand Watermark, and Publish. Ask about a specific button or tab.',
+        'I can explain any MovieDirector.ai control: Feed, Studio, Production Area runtime and budget quote, Script Presets, Storyboard, Director Controls, Clips, Screening Room, Ensemble, engines, Episode Readiness, Brand Watermark, and Publish. Ask about a specific button or tab.',
     };
   }
   return best;
@@ -186,6 +193,11 @@ export function knowledgeCoversRequiredSurfaces(): boolean {
     'coming soon',
     'brand watermark',
     'opt out',
+    'director controls',
+    'episode readiness',
+    'seedance 2.6',
+    'muse video 2',
+    'wan 3.0 prime',
   ];
   return required.every((item) => blob.includes(item));
 }

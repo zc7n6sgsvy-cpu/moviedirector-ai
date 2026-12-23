@@ -4,6 +4,7 @@ import {
   aspectRatio,
   collectDroppedControls,
   publicUrl,
+  publicUrls,
   readJson,
   requireProviderKey,
   throwProviderHttpError,
@@ -23,15 +24,48 @@ function dashscopeHeaders(asyncMode = false) {
   return headers;
 }
 
-function wanResolution(input: VideoGenerateRequest): '720P' | '1080P' {
-  return (input.resolution || '').toLowerCase() === '1080p' ? '1080P' : '720P';
+function wanResolution(input: VideoGenerateRequest, allow480 = false): '480P' | '720P' | '1080P' {
+  const raw = (input.resolution || '').toLowerCase();
+  if (raw === '1080p') return '1080P';
+  if (allow480 && raw === '480p') return '480P';
+  return '720P';
+}
+
+function wanEngineId(model?: string): 'wan/2.7' | 'wan/3.0-prime' {
+  return model === 'wan/3.0-prime' ? 'wan/3.0-prime' : 'wan/2.7';
 }
 
 export function buildDashscopePayload(input: VideoGenerateRequest): Record<string, unknown> {
-  const duration = clampEngineDuration('wan/2.7', input.duration, 5);
+  const engineId = wanEngineId(input.model);
+  const duration = clampEngineDuration(engineId, input.duration, 5);
   const first = publicUrl(input.imageUrl);
   const last = publicUrl(input.lastFrameUrl);
   const clip = publicUrl(input.videoUrl);
+  const refs = publicUrls(input.referenceImageUrls, 10);
+
+  if (engineId === 'wan/3.0-prime') {
+    const media: Array<{ type: string; url: string }> = [];
+    if (clip) media.push({ type: 'reference_video', url: clip });
+    else if (first) media.push({ type: 'first_frame', url: first });
+    if (last && first) media.push({ type: 'last_frame', url: last });
+    if (!first && !last && !clip) {
+      for (const url of refs) media.push({ type: 'reference_image', url });
+    }
+    const payload: Record<string, unknown> = {
+      model: 'wan3.0-video-prime',
+      input: media.length ? { prompt: input.prompt, media } : { prompt: input.prompt },
+      parameters: {
+        resolution: wanResolution(input, true),
+        duration,
+        prompt_extend: true,
+        watermark: false,
+        audio: true,
+        ratio: first || last || clip ? 'adaptive' : aspectRatio(input),
+      },
+    };
+    return payload;
+  }
+
   if (first || last || clip) {
     const media: Array<{ type: string; url: string }> = [];
     if (clip) media.push({ type: 'first_clip', url: clip });
@@ -86,11 +120,12 @@ async function pollDashscope(taskId: string): Promise<string> {
 export const dashscopeVideoProvider: VideoProvider = {
   id: 'dashscope',
   supports(model) {
-    return model === 'wan/2.7';
+    return model === 'wan/2.7' || model === 'wan/3.0-prime';
   },
   async generate(input: VideoGenerateRequest): Promise<VideoGenerateResult> {
-    const droppedControls = collectDroppedControls('wan/2.7', input);
-    const body = buildDashscopePayload(input);
+    const engineId = wanEngineId(input.model);
+    const droppedControls = collectDroppedControls(engineId, input);
+    const body = buildDashscopePayload({ ...input, model: engineId });
     const response = await fetch(`${dashscopeBaseUrl()}/services/aigc/video-generation/video-synthesis`, {
       method: 'POST',
       headers: dashscopeHeaders(true),
@@ -103,6 +138,6 @@ export const dashscopeVideoProvider: VideoProvider = {
     if (!taskId) throw new ProviderError('Wan returned no task id', { provider: 'dashscope', status: 502, retryable: true });
     const url = await pollDashscope(taskId);
     const parameters = body.parameters as { duration?: number };
-    return { url, duration: parameters.duration, model: 'wan/2.7', provider: 'dashscope', droppedControls };
+    return { url, duration: parameters.duration, model: engineId, provider: 'dashscope', droppedControls };
   },
 };

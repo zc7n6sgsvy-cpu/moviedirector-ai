@@ -55,6 +55,13 @@ import { PRODUCT_TOUR_STEPS } from '@/lib/product-tour';
 import { isValidObjectId } from '@/lib/ids';
 import BrandWatermarkOverlay from '@/components/BrandWatermarkOverlay';
 import ProductionControlDeck from '@/components/ProductionControlDeck';
+import DirectorControlsBar from '@/components/DirectorControlsBar';
+import EpisodeReadinessChecklist from '@/components/EpisodeReadinessChecklist';
+import {
+  DEFAULT_DIRECTOR_CONTROLS,
+  directorTrainingPayload,
+  normalizeDirectorControls,
+} from '@/lib/director-controls';
 import ShotClipPreview, { downloadShotClip } from '@/components/ShotClipPreview';
 import ScreeningRoomPlayer from '@/components/ScreeningRoomPlayer';
 import {
@@ -71,7 +78,7 @@ import {
   playSequenceLabel,
   stillPlaybackMs,
 } from '@/lib/sequence-playback';
-import { fireFirstAdPulse } from '@/lib/training-feedback';
+import { fireFirstAdPulse, fireTrainingFeedback } from '@/lib/training-feedback';
 import type { LabStationId } from '@/lib/concept-lab';
 import {
   DEFAULT_BRAND_WATERMARK,
@@ -4264,6 +4271,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   videoEngine={videoEngine}
                   genQuality={genQuality}
                   watermarkOn={renderWatermarkOn}
+                  brandWatermark={brandWatermark}
                   beatLockStatus={{
                     ...beatLockStatus,
                     episodeLocked: Boolean(selectedProject.generationSettings?.beatsLocked),
@@ -4579,6 +4587,34 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                           )}
 
                           <div className="text-xs text-white/60 mb-2 font-mono">{shot.camera} • {shot.duration}s</div>
+
+                          <DirectorControlsBar
+                            value={normalizeDirectorControls(shot.directorControls || DEFAULT_DIRECTOR_CONTROLS)}
+                            onChange={(directorControls) => {
+                              const previous = normalizeDirectorControls(shot.directorControls);
+                              updateShot(shot.id, { directorControls });
+                              const payload = directorTrainingPayload({
+                                shotId: shot.id,
+                                shotNumber: shot.number,
+                                controls: directorControls,
+                                target: 'video',
+                              });
+                              if (!payload) return;
+                              fireTrainingFeedback(token, {
+                                surface: 'director_controls',
+                                action: 'edit',
+                                mode: 'shot',
+                                projectId: selectedProject.id,
+                                isDemo: String(selectedProject.id).startsWith('demo-'),
+                                beforeText: JSON.stringify(previous),
+                                afterText: payload.summary,
+                                chosenOutput: payload.directive,
+                                rejectedOutput: JSON.stringify(previous),
+                                input: payload,
+                                output: { directive: payload.directive },
+                              });
+                            }}
+                          />
 
                           {/* Script control — dialogue always editable (from Lab or inline) */}
                           <div className="mb-2">
@@ -5264,6 +5300,13 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             {/* ASSEMBLE + MOVIE RENDER (Pro workflow) */}
             {activeTab === 'timeline' && (
               <div>
+                <div className="mb-4">
+                  <EpisodeReadinessChecklist
+                    project={selectedProject}
+                    brandWatermark={brandWatermark}
+                    renderWatermarkOn={renderWatermarkOn}
+                  />
+                </div>
                 <div className="flex justify-between items-center mb-6">
                   <div>
                     <div className="font-display text-4xl tracking-tight">Assemble &amp; Render Full Movie</div>
@@ -5474,7 +5517,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/generate/video</div>
-                    <div>Generate one shot. Pass model as a catalog id such as grok-imagine-video-1.5, bytedance/seedance-2.5, runway/gen-4.5, runway/seedance-2.5, minimax/h3, ltx/2.5-fast, pixverse/v7, or wan/2.7. Response includes engine.requested, engine.used, and engine.fallback. Unknown or unconfigured engines fall back to Grok Imagine. Pin and reference conflicts stay 400.</div>
+                    <div>Generate one shot. Pass model as a catalog id such as grok-imagine-video-1.5, bytedance/seedance-2.5, bytedance/seedance-2.6, bytedance/seedance-2.6-flash, meta/muse-video-2, runway/gen-4.5, runway/seedance-2.5, minimax/h3, ltx/2.5-fast, pixverse/v7, wan/2.7, or wan/3.0-prime. Response includes engine.requested, engine.used, and engine.fallback. Unknown or unconfigured engines fall back to Grok Imagine. Pin and reference conflicts stay 400.</div>
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/generate/batch</div>
@@ -5790,6 +5833,16 @@ curl -X POST /api/generate/batch \\
                       <button type="button" className="text-[var(--gold)] underline" onClick={() => { setShowMovieRender(false); openProfile(currentUser.username); }}>
                         Upload a Brand Watermark in Studio Profile
                       </button>
+                    </div>
+                  )}
+                  {selectedProject && (
+                    <div className="mb-4 text-left">
+                      <EpisodeReadinessChecklist
+                        project={selectedProject}
+                        brandWatermark={brandWatermark}
+                        renderWatermarkOn={renderWatermarkOn}
+                        compact
+                      />
                     </div>
                   )}
                   <div className="flex justify-center gap-3">

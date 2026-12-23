@@ -49,6 +49,7 @@ export async function GET() {
     ltx: Boolean(process.env.LTX_API_KEY),
     pixverse: Boolean(process.env.PIXVERSE_API_KEY),
     dashscope: Boolean(process.env.DASHSCOPE_API_KEY),
+    muse: Boolean(process.env.META_MUSE_API_KEY || process.env.MODEL_API_KEY),
     enabled: ENGINE_SPECS.filter((spec) => engineConfigured(spec)).map((spec) => spec.id),
   };
 

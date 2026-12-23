@@ -126,6 +126,13 @@ export interface Shot {
   calibrationIssueIds?: string[];
   /** Optional fix candidates generated for a flagged range */
   calibrationFixUrls?: string[];
+  /** Per-shot camera, lens, emotion, and look. Auto fields compile to no extra prompt text. */
+  directorControls?: {
+    cameraMotion?: string;
+    lensFraming?: string;
+    performanceEmotion?: string;
+    visualLook?: string;
+  };
 }
 
 /**

@@ -5,6 +5,8 @@ import { minimaxVideoProvider, buildMinimaxPayload } from '../lib/video/minimax-
 import { ltxVideoProvider, buildLtxPayload } from '../lib/video/ltx-provider';
 import { pixverseVideoProvider, buildPixversePayload } from '../lib/video/pixverse-provider';
 import { dashscopeVideoProvider, buildDashscopePayload } from '../lib/video/dashscope-provider';
+import { museVideoProvider, buildMusePayload } from '../lib/video/muse-provider';
+import { listVideoEngines } from '../lib/video/catalog';
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const ENV_KEYS = [
@@ -14,6 +16,9 @@ const ENV_KEYS = [
   'PIXVERSE_API_KEY',
   'DASHSCOPE_API_KEY',
   'DASHSCOPE_BASE_URL',
+  'META_MUSE_API_KEY',
+  'MODEL_API_KEY',
+  'META_MUSE_BASE_URL',
 ] as const;
 const ORIGINAL_ENV = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
 
@@ -201,5 +206,111 @@ describe('dashscope adapter', () => {
       model: 'wan/2.7',
     });
     assert.equal(result.url, 'https://cdn.example/wan.mp4');
+  });
+
+  it('maps wan3.0-video-prime payloads and keeps wan 2.7 as the legacy path', async () => {
+    process.env.DASHSCOPE_API_KEY = 'ds-test';
+    const prime = buildDashscopePayload({
+      prompt: 'night market',
+      model: 'wan/3.0-prime',
+      duration: 40,
+      imageUrl: 'https://cdn.example/first.jpg',
+    });
+    assert.equal(prime.model, 'wan3.0-video-prime');
+    assert.equal((prime.parameters as { duration: number }).duration, 30);
+    const media = (prime.input as { media: Array<{ type: string }> }).media;
+    assert.equal(media[0].type, 'first_frame');
+
+    globalThis.fetch = (async (url: string | URL) => {
+      const href = String(url);
+      if (href.includes('/video-synthesis')) {
+        return jsonResponse({ output: { task_id: 'wan-3', task_status: 'PENDING' } });
+      }
+      return jsonResponse({ output: { task_status: 'SUCCEEDED', video_url: 'https://cdn.example/wan3.mp4' } });
+    }) as typeof fetch;
+
+    const result = await dashscopeVideoProvider.generate({
+      prompt: 'night market',
+      duration: 5,
+      model: 'wan/3.0-prime',
+    });
+    assert.equal(result.url, 'https://cdn.example/wan3.mp4');
+    assert.equal(result.model, 'wan/3.0-prime');
+  });
+});
+
+describe('muse adapter', () => {
+  it('maps Muse Video 2 payloads, clamps duration, and reads a completed job', async () => {
+    process.env.META_MUSE_API_KEY = 'muse-test';
+    delete process.env.META_MUSE_BASE_URL;
+    const body = buildMusePayload({
+      prompt: 'two-hander at the diner',
+      duration: 2,
+      aspectRatio: '9:16',
+      imageUrl: 'https://cdn.example/first.jpg',
+      referenceImageUrls: ['https://cdn.example/cast.jpg'],
+    });
+    assert.equal(body.model, 'muse-video-2.0');
+    assert.equal(body.duration, 4);
+    assert.equal(body.ratio, '9:16');
+    assert.equal(Array.isArray(body.reference_images), true);
+
+    globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+      const href = String(url);
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get('Authorization'), 'Bearer muse-test');
+      if (href.endsWith('/videos') && init?.method === 'POST') {
+        return jsonResponse({
+          id: 'video_abc123',
+          status: 'completed',
+          url: 'https://cdn.example/muse.mp4',
+        });
+      }
+      return jsonResponse({ status: 'completed', url: 'https://cdn.example/muse.mp4' });
+    }) as typeof fetch;
+
+    const result = await museVideoProvider.generate({
+      prompt: 'two-hander at the diner',
+      duration: 8,
+      model: 'meta/muse-video-2',
+    });
+    assert.equal(result.url, 'https://cdn.example/muse.mp4');
+    assert.equal(result.provider, 'muse');
+  });
+});
+
+describe('generate engines API', () => {
+  it('returns the refreshed catalog without exposing vendor secrets', async () => {
+    const { GET } = await import('../app/api/generate/engines/route');
+    const res = await GET();
+    const body = await res.json();
+    const ids = (body.engines || []).map((engine: { id: string }) => engine.id);
+    assert.ok(ids.includes('grok-imagine-video-1.5'));
+    assert.ok(ids.includes('bytedance/seedance-2.6'));
+    assert.ok(ids.includes('bytedance/seedance-2.6-flash'));
+    assert.ok(ids.includes('meta/muse-video-2'));
+    assert.ok(ids.includes('wan/3.0-prime'));
+    assert.equal(JSON.stringify(body).includes('REPLICATE_API_TOKEN'), false);
+    assert.equal(JSON.stringify(body).includes('META_MUSE_API_KEY'), false);
+  });
+});
+
+describe('late-2026 engine catalog', () => {
+  it('lists Seedance 2.6 Flash, Muse Video 2, and Wan 3.0 Prime as env-gated engines', () => {
+    const engines = listVideoEngines();
+    const flash = engines.find((engine) => engine.id === 'bytedance/seedance-2.6-flash');
+    const muse = engines.find((engine) => engine.id === 'meta/muse-video-2');
+    const wan = engines.find((engine) => engine.id === 'wan/3.0-prime');
+    const flagship = engines.find((engine) => engine.id === 'bytedance/seedance-2.6');
+    assert.ok(flash);
+    assert.ok(muse);
+    assert.ok(wan);
+    assert.match(flagship?.notes || '', /Flagship cinematic/);
+    assert.match(flash?.notes || '', /Fast iteration/);
+    assert.match(muse?.notes || '', /Dialogue plus synced/);
+    assert.match(wan?.label || '', /Wan 3.0 Prime/);
+    if (!process.env.REPLICATE_API_TOKEN) assert.equal(flash?.enabled, false);
+    if (!process.env.META_MUSE_API_KEY && !process.env.MODEL_API_KEY) assert.equal(muse?.enabled, false);
+    if (!process.env.DASHSCOPE_API_KEY) assert.equal(wan?.enabled, false);
   });
 });

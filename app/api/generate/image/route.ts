@@ -35,6 +35,13 @@ import {
   appendBrandFusionDirective,
   mergeBrandFusionReferenceUrls,
 } from '@/lib/brand-fusion';
+import {
+  DIRECTOR_CONTROLS_PROMPT_VERSION,
+  applyShotDirectorControls,
+  directorTrainingPayload,
+  findShotDirectorControls,
+} from '@/lib/director-controls';
+import { logTrainingEvent } from '@/lib/training-data';
 
 export const maxDuration = 120;
 
@@ -89,7 +96,28 @@ export async function POST(req: NextRequest) {
     referenceImageUrls = fusionRefs;
   }
   prompt = appendBrandFusionDirective(prompt, (projectDoc as { brandFusion?: unknown } | null)?.brandFusion);
+  const imageShots = (projectDoc as { shots?: Array<{ id?: string; directorControls?: unknown; number?: number }> } | null)?.shots;
+  const imageShot = Array.isArray(imageShots) ? imageShots.find((row) => row.id === shotId) : undefined;
+  prompt = applyShotDirectorControls(prompt, imageShot, 'frame');
   if (prompt.length > 8000) prompt = prompt.slice(0, 8000);
+  const imageTraining = directorTrainingPayload({
+    shotId: typeof shotId === 'string' ? shotId : undefined,
+    shotNumber: imageShot?.number,
+    controls: findShotDirectorControls(imageShots, shotId),
+    target: 'frame',
+  });
+  if (imageTraining) {
+    void logTrainingEvent({
+      userId: auth.userId,
+      projectId,
+      surface: 'director_controls',
+      eventType: 'generation',
+      mode: 'frame',
+      promptVersion: DIRECTOR_CONTROLS_PROMPT_VERSION,
+      input: imageTraining,
+      output: { directive: imageTraining.directive },
+    });
+  }
 
   /** Continuity / bridge: never cold text invent when plates exist */
   const forceEdit =

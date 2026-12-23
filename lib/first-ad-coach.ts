@@ -200,7 +200,7 @@ export function recommendNextStep(project: FirstAdCoachProject): FirstAdCoachNex
     return {
       action: 'open-storyboard',
       title: `Board shot ${firstMissingFrame.number || ''}`.trim(),
-      detail: `${framesReady}/${shots.length} frames ready. Generate the next missing still on Storyboard.`,
+      detail: `${framesReady}/${shots.length} frames ready. Generate the next missing still on Storyboard. Director Controls stay on Auto until you open the shot card.`,
       shotId: firstMissingFrame.id,
       shotNumber: firstMissingFrame.number,
     };
@@ -210,7 +210,7 @@ export function recommendNextStep(project: FirstAdCoachProject): FirstAdCoachNex
     return {
       action: 'animate-next-shot',
       title: `Animate shot ${firstMissingClip.number || ''}`.trim(),
-      detail: `All ${shots.length} frames are boarded. Animate the next still into a clip.`,
+      detail: `All ${shots.length} frames are boarded. Animate the next still into a clip. Check Episode Readiness above Render Whole Episode for still-only coverage.`,
       shotId: firstMissingClip.id,
       shotNumber: firstMissingClip.number,
     };
@@ -227,7 +227,7 @@ export function recommendNextStep(project: FirstAdCoachProject): FirstAdCoachNex
     return {
       action: 'render-episode',
       title: 'Render the episode',
-      detail: 'Clips are in and beats are locked. Open the master render review and bake the episode.',
+      detail: 'Clips are in and beats are locked. Confirm Episode Readiness, then open the master render review and bake the episode.',
     };
   }
 

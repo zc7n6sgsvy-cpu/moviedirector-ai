@@ -2,6 +2,7 @@
 
 import React, { useMemo } from 'react';
 import type { ProductionFormat, Project, ProjectType } from '@/lib/types';
+import EpisodeReadinessChecklist from '@/components/EpisodeReadinessChecklist';
 import { PROJECT_TYPES } from '@/lib/types';
 import {
   RUNTIME_MINUTES,
@@ -25,6 +26,7 @@ type Props = {
   videoEngine: string;
   genQuality: 'draft' | 'final';
   watermarkOn: boolean;
+  brandWatermark?: unknown;
   beatLockStatus?: BeatLockStatus;
   sendingBrief?: boolean;
   onChangeType: (type: ProjectType) => void;
@@ -40,6 +42,7 @@ export default function ProductionControlDeck({
   videoEngine,
   genQuality,
   watermarkOn,
+  brandWatermark,
   beatLockStatus,
   sendingBrief,
   onChangeType,
@@ -252,6 +255,14 @@ export default function ProductionControlDeck({
               {quote.heroUsdMin.toFixed(2)}–${quote.heroUsdMax.toFixed(2)}
             </li>
           </ul>
+          <div className="mt-3">
+            <EpisodeReadinessChecklist
+              project={project}
+              brandWatermark={brandWatermark}
+              renderWatermarkOn={watermarkOn}
+              compact
+            />
+          </div>
           <button
             type="button"
             onClick={onRenderEpisode}

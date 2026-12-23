@@ -1,6 +1,6 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
 
-export const TRAINING_SURFACES = ['first_ad', 'script_presets', 'pro_beats', 'narrative_engine'] as const;
+export const TRAINING_SURFACES = ['first_ad', 'script_presets', 'pro_beats', 'narrative_engine', 'director_controls'] as const;
 export const TRAINING_EVENT_TYPES = ['generation', 'feedback'] as const;
 export const TRAINING_FEEDBACK_ACTIONS = [
   'accept',

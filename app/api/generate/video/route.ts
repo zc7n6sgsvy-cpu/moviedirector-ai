@@ -50,6 +50,13 @@ import {
   appendBrandFusionDirective,
   mergeBrandFusionReferenceUrls,
 } from '@/lib/brand-fusion';
+import {
+  DIRECTOR_CONTROLS_PROMPT_VERSION,
+  applyShotDirectorControls,
+  directorTrainingPayload,
+  findShotDirectorControls,
+} from '@/lib/director-controls';
+import { logTrainingEvent } from '@/lib/training-data';
 
 export const maxDuration = 300;
 
@@ -328,6 +335,29 @@ export async function POST(req: NextRequest) {
         );
         plannedMedia = plannedRefs.map((url) => ({ url }));
       }
+    }
+
+    const videoShots = (projectDoc as { shots?: Array<{ id?: string; directorControls?: unknown; number?: number }> } | null)?.shots;
+    const videoShot = Array.isArray(videoShots) ? videoShots.find((row) => row.id === shotId) : undefined;
+    plannedPrompt = applyShotDirectorControls(plannedPrompt, videoShot, 'video').slice(0, 8000);
+    const videoTraining = directorTrainingPayload({
+      shotId,
+      shotNumber: videoShot?.number,
+      controls: findShotDirectorControls(videoShots, shotId),
+      target: 'video',
+    });
+    if (videoTraining) {
+      void logTrainingEvent({
+        userId: auth.userId,
+        projectId,
+        surface: 'director_controls',
+        eventType: 'generation',
+        mode: 'video',
+        model: routedModel,
+        promptVersion: DIRECTOR_CONTROLS_PROMPT_VERSION,
+        input: videoTraining,
+        output: { directive: videoTraining.directive },
+      });
     }
 
     const routed = await generateWithEngineRouter(

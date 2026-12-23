@@ -47,6 +47,11 @@ describe('First AD product knowledge and ask route', () => {
     assert.match(matchFirstAdKnowledge('What does 4-Shot Coverage do?').answer, /wide, over-the-shoulder, close-up, and insert/);
     assert.match(matchFirstAdKnowledge('Where do my animated clips go?').answer, /Watch in Screening Room/);
     assert.match(matchFirstAdKnowledge('How does Brand Watermark work?').answer, /16:9 preview/);
+    assert.match(matchFirstAdKnowledge('How do Director Controls work?').answer, /camera motion/);
+    assert.match(matchFirstAdKnowledge('What does Episode Readiness check?').answer, /still-only/);
+    assert.match(matchFirstAdKnowledge('Which video engines are available?').answer, /Seedance 2.6/);
+    assert.match(matchFirstAdKnowledge('Which video engines are available?').answer, /Muse Video 2/);
+    assert.match(matchFirstAdKnowledge('Which video engines are available?').answer, /Wan 3.0 Prime/);
     assert.match(fallbackFirstAdAnswer('runtime 7m quote', { projectTitle: 'Harbor' }), /7m Web Episode/);
   });
 
