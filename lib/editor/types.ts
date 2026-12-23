@@ -155,6 +155,16 @@ export type AgentEditPlan = {
   estimatedCostLabel: string;
   engineLabel?: string;
   vendorPayload?: Record<string, unknown>;
+  /** Optional, additive: the style/genre look active when this plan was made. */
+  activeStyleProfile?: string;
+  /** Optional, additive: keep the active style/palette (relative to activeStyleProfile). */
+  preserveStyle?: boolean;
+  /** Optional, additive: keep character identity consistent across the edit. */
+  preserveCharacter?: boolean;
+  /** Optional, additive: human-readable note about the style/character lock. */
+  styleConsistencyNote?: string;
+  /** Optional, additive: true when the request asks for an edit this editor does not support. */
+  unsupported?: boolean;
 };
 
 export type TitleCardSpec = {
@@ -198,6 +208,10 @@ export const STUDIO_EDITOR_GENRES = [
   'commercial',
   'trailer',
   'series',
+  'realistic',
+  'action',
+  'fantasy',
+  'anime',
 ] as const;
 export type StudioEditorGenre = (typeof STUDIO_EDITOR_GENRES)[number];
 
@@ -526,6 +540,11 @@ export function parseAgentEditPlan(raw: unknown, durationSec = 0): ValidationRes
       estimatedCostLabel: asString(raw.estimatedCostLabel, LOCAL_FFMPEG_BADGE),
       engineLabel: typeof raw.engineLabel === 'string' ? raw.engineLabel : undefined,
       vendorPayload: isRecord(raw.vendorPayload) ? raw.vendorPayload : undefined,
+      ...(typeof raw.activeStyleProfile === 'string' ? { activeStyleProfile: raw.activeStyleProfile.slice(0, 80) } : {}),
+      ...(raw.preserveStyle === true ? { preserveStyle: true } : {}),
+      ...(raw.preserveCharacter === true ? { preserveCharacter: true } : {}),
+      ...(typeof raw.styleConsistencyNote === 'string' ? { styleConsistencyNote: raw.styleConsistencyNote.slice(0, 240) } : {}),
+      ...(raw.unsupported === true ? { unsupported: true } : {}),
     },
   };
 }

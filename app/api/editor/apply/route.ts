@@ -1,8 +1,8 @@
 import { copyFile } from 'fs/promises';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
-import { applySingleLayerPreview } from '@/lib/editor/ffmpeg-finisher';
-import { parseEditLayer, parseVideoAnalysisIR } from '@/lib/editor/types';
+import { renderLayerStackPreview } from '@/lib/editor/ffmpeg-finisher';
+import { parseEditLayer, parseFinishing, parseVideoAnalysisIR, type EditLayer } from '@/lib/editor/types';
 import { resolveExecution } from '@/lib/editor/v2v-adapters';
 import {
   SAMPLE_CLIP_PUBLIC_PATH,
@@ -35,8 +35,20 @@ export async function POST(req: NextRequest) {
     const parsed = await readApplyRequest(req, workDir);
     const analysis = parseVideoAnalysisIR(parsed.analysis);
     if (!analysis.ok) return NextResponse.json({ error: analysis.error }, { status: 400 });
-    const layer = parseEditLayer(parsed.layer, analysis.value.durationSec);
+    // `layers` (optional) carries the full edit stack so the preview keeps every
+    // enabled edit. Older clients that send only `layer` keep the single-layer path.
+    const stackInput = Array.isArray(parsed.layers) ? parsed.layers.slice(0, 64) : null;
+    const stack: EditLayer[] = [];
+    if (stackInput) {
+      for (const raw of stackInput) {
+        const item = parseEditLayer(raw, analysis.value.durationSec);
+        if (item.ok) stack.push(item.value);
+      }
+    }
+    const layerRaw = parsed.layer ?? (stackInput ? stack[stack.length - 1] : undefined);
+    const layer = parseEditLayer(layerRaw, analysis.value.durationSec);
     if (!layer.ok) return NextResponse.json({ error: layer.error }, { status: 400 });
+    const renderStack = stackInput ? stack : [layer.value];
 
     const execution = resolveExecution(layer.value.operation, layer.value.prompt);
     if (execution.mode !== 'local_ffmpeg') {
@@ -56,11 +68,12 @@ export async function POST(req: NextRequest) {
     const preview = await ffmpegOrPreviewResponse();
     if (preview) return preview;
 
-    const outputPath = await applySingleLayerPreview({
+    const outputPath = await renderLayerStackPreview({
       sourcePath: parsed.filePath,
       workDir,
       analysis: analysis.value,
-      layer: layer.value,
+      layers: renderStack,
+      finishing: parsed.finishing ? parseFinishing(parsed.finishing) : undefined,
     });
     return NextResponse.json({
       status: 'ok',
@@ -77,7 +90,10 @@ export async function POST(req: NextRequest) {
   }
 }
 
-async function readApplyRequest(req: NextRequest, workDir: string) {
+async function readApplyRequest(
+  req: NextRequest,
+  workDir: string
+): Promise<{ filePath: string; analysis: unknown; layer?: unknown; layers?: unknown; finishing?: unknown }> {
   const contentType = req.headers.get('content-type') || '';
   if (contentType.includes('multipart/form-data')) {
     const form = await req.formData();
@@ -95,7 +111,9 @@ async function readApplyRequest(req: NextRequest, workDir: string) {
     return {
       filePath,
       analysis: JSON.parse(String(form.get('analysis') || '{}')),
-      layer: JSON.parse(String(form.get('layer') || '{}')),
+      layer: form.get('layer') ? JSON.parse(String(form.get('layer'))) : undefined,
+      layers: form.get('layers') ? JSON.parse(String(form.get('layers'))) : undefined,
+      finishing: form.get('finishing') ? JSON.parse(String(form.get('finishing'))) : undefined,
     };
   }
 
@@ -104,7 +122,7 @@ async function readApplyRequest(req: NextRequest, workDir: string) {
     body.sample === true || body.sample === '1'
       ? await copySample(workDir)
       : await copyUrl(workDir, String(body.url || body.clip || body.sourceUrl || ''));
-  return { filePath, analysis: body.analysis, layer: body.layer };
+  return { filePath, analysis: body.analysis, layer: body.layer, layers: body.layers, finishing: body.finishing };
 }
 
 async function copySample(workDir: string) {

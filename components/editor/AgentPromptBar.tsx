@@ -22,10 +22,22 @@ type Props = {
   onSubmit: (prompt: string) => void;
   onApply: () => void;
   onCancel: () => void;
+  /** Optional suggested prompts (genre-aware). Defaults to the standard chips. */
+  chips?: Array<{ label: string; prompt: string }>;
+  /** Optional prompt to pre-fill (e.g. a starter example picked on the landing screen). */
+  initialPrompt?: string;
 };
 
-export default function AgentPromptBar({ disabled, planning, plan, scopeLabel, onSubmit, onApply, onCancel }: Props) {
-  const [prompt, setPrompt] = useState('');
+export default function AgentPromptBar({ disabled, planning, plan, scopeLabel, onSubmit, onApply, onCancel, chips, initialPrompt }: Props) {
+  const [prompt, setPrompt] = useState(initialPrompt || '');
+  const [seenInitialPrompt, setSeenInitialPrompt] = useState(initialPrompt || '');
+  const suggestions = chips && chips.length ? chips : CHIPS;
+
+  // Adopt a newly supplied starter prompt without an effect.
+  if ((initialPrompt || '') !== seenInitialPrompt) {
+    setSeenInitialPrompt(initialPrompt || '');
+    if (initialPrompt) setPrompt(initialPrompt);
+  }
 
   return (
     <div className="space-y-3">
@@ -49,7 +61,7 @@ export default function AgentPromptBar({ disabled, planning, plan, scopeLabel, o
         </button>
       </form>
       <div className="flex flex-wrap gap-2">
-        {CHIPS.map((chip) => (
+        {suggestions.map((chip) => (
           <button
             key={chip.label}
             type="button"
