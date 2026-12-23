@@ -33,6 +33,7 @@ Differentiation:
    - Empty slate opens a cinema-studio starter flow, not a blank canvas.
    - **1-Click Starter Show**: *The Last Frequency* — 3-scene sci-fi/noir pilot, Continuity Lock slots, 15s of 1.5 Lite prompts, mid-roll sponsor ready to preview or swap.
    - Workspace is a 5-step rail: Concept & Script → Cast, Sets & Props → Episode Shots → Sponsor Breaks → Render & Publish.
+   - Sticky Scenes | Full Episode / Full Movie switcher, scene-jump pills, and Watch Videos (N) keep single-scene work and whole-cut playback one click apart.
    - First-film trial bundles stills (`TRIAL_STILLS_GRANT`) with the 15s 1.5 Lite video grant so a new director can finish a first film.
 
 3. **Free First Cut (genius sample)**

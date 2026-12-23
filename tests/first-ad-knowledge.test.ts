@@ -39,13 +39,16 @@ describe('First AD product knowledge and ask route', () => {
     assert.equal(knowledgeCoversRequiredSurfaces(), true);
     assert.deepEqual([...FIRST_AD_STARTER_QUESTIONS], [
       'What does 4-Shot Coverage do?',
-      'Where do my animated clips go?',
+      'Where are my videos?',
       'How does Brand Watermark work?',
     ]);
     const blob = JSON.stringify(FIRST_AD_KNOWLEDGE);
     assert.equal(/\bindie\b/i.test(blob), false);
     assert.match(matchFirstAdKnowledge('What does 4-Shot Coverage do?').answer, /wide, over-the-shoulder, close-up, and insert/);
     assert.match(matchFirstAdKnowledge('Where do my animated clips go?').answer, /Watch in Screening Room/);
+    assert.match(matchFirstAdKnowledge('Where are my videos?').answer, /Watch Videos/);
+    assert.match(matchFirstAdKnowledge('How do I see the whole episode / movie?').answer, /Full Episode/);
+    assert.match(matchFirstAdKnowledge('How do I see the whole episode / movie?').answer, /Full Movie/);
     assert.match(matchFirstAdKnowledge('How does Brand Watermark work?').answer, /16:9 preview/);
     assert.match(matchFirstAdKnowledge('How do Director Controls work?').answer, /camera motion/);
     assert.match(matchFirstAdKnowledge('What does Episode Readiness check?').answer, /still-only/);
@@ -85,7 +88,7 @@ describe('First AD product knowledge and ask route', () => {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({
-          question: 'Where do my animated clips go?',
+          question: 'Where are my videos?',
           isDemo: true,
           projectId: 'demo-night-ferry',
           context: {
@@ -102,7 +105,7 @@ describe('First AD product knowledge and ask route', () => {
     const demoBody = await demo.json();
     assert.equal(demoBody.ok, true);
     assert.equal(demoBody.source, 'fallback');
-    assert.match(demoBody.answer, /Screening Room/);
+    assert.match(demoBody.answer, /Watch Videos/);
     assert.match(demoBody.answer, /THE LAST PITCH/);
 
     const signed = await POST(

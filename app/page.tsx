@@ -40,7 +40,7 @@ import IdeaLabShowcase from '@/components/IdeaLabShowcase';
 import { projectFilmstrip, projectPoster, STARTER_BLUEPRINTS } from '@/lib/project-poster';
 import AspectRatioPicker from '@/components/AspectRatioPicker';
 import IdentityBanksPanel from '@/components/IdentityBanksPanel';
-import { seedHierarchyFromShots, shotsForEpisode, addShotToScene, ensureProjectHierarchy } from '@/lib/episode-hierarchy';
+import { seedHierarchyFromShots, addShotToScene, ensureProjectHierarchy } from '@/lib/episode-hierarchy';
 import { aspectFrameClass, projectAspectRatio, type AspectRatio } from '@/lib/aspect-ratio';
 import { expandFourShotCoverage } from '@/lib/coverage';
 import type { StudioTab } from '@/lib/studio-flow';
@@ -64,6 +64,26 @@ import {
 } from '@/lib/director-controls';
 import ShotClipPreview, { downloadShotClip } from '@/components/ShotClipPreview';
 import ScreeningRoomPlayer from '@/components/ScreeningRoomPlayer';
+import StudioViewSwitcher from '@/components/StudioViewSwitcher';
+import WatchVideosDrawer from '@/components/WatchVideosDrawer';
+import FullProjectView from '@/components/FullProjectView';
+import {
+  applyStudioTabNavigation,
+  buildProjectVideoLibrary,
+  closeWatchVideos,
+  defaultSceneId,
+  firstShotReadyToAnimate,
+  fullProjectViewLabel,
+  jumpToStudioScene,
+  listProjectScenes,
+  openWatchVideos,
+  sceneIdForShot,
+  selectStudioScope,
+  shotsForStudioScene,
+  watchClipNow,
+  type StudioScope,
+  type StudioViewState,
+} from '@/lib/studio-view';
 import {
   applyRuntimeToSynopsis,
   buildRuntimeApiPayload,
@@ -297,6 +317,10 @@ export default function MovieDirector() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('treatment');
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
+  const [studioScope, setStudioScope] = useState<StudioScope>('scenes');
+  const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
+  const [videosOpen, setVideosOpen] = useState(false);
+  const [focusVideoId, setFocusVideoId] = useState<string | null>(null);
   const [trialStillsRemaining, setTrialStillsRemaining] = useState<number>(0);
   const [feedDegraded, setFeedDegraded] = useState(false);
   const [firstAdOpen, setFirstAdOpen] = useState(false);
@@ -612,6 +636,10 @@ export default function MovieDirector() {
         setSelectedProjectId(projectId);
         setCurrentView('workspace');
       }
+      const scope = params.get('scope');
+      if (scope === 'full' || scope === 'scenes') setStudioScope(scope);
+      const sceneId = params.get('scene');
+      if (sceneId) setSelectedSceneId(sceneId);
     };
     queueMicrotask(syncView);
     window.addEventListener('popstate', syncView);
@@ -853,6 +881,35 @@ export default function MovieDirector() {
   }
 
   const selectedProject = projects.find(p => p.id === selectedProjectId);
+  const studioScenes = selectedProject ? listProjectScenes(selectedProject, selectedEpisodeId) : [];
+  const studioSceneId = selectedProject
+    ? defaultSceneId(selectedProject, selectedEpisodeId, selectedSceneId)
+    : null;
+  const studioVideoLibrary = selectedProject
+    ? buildProjectVideoLibrary(selectedProject, selectedEpisodeId)
+    : buildProjectVideoLibrary({ shots: [] });
+  const fullViewLabel = fullProjectViewLabel(selectedProject);
+  const sceneScopedShots = selectedProject
+    ? shotsForStudioScene(selectedProject, studioScope === 'scenes' ? studioSceneId : null, selectedEpisodeId)
+    : [];
+
+  function studioViewState(): StudioViewState {
+    return {
+      scope: studioScope,
+      sceneId: studioSceneId,
+      tab: activeTab,
+      videosOpen,
+      focusVideoId,
+    };
+  }
+
+  function applyStudioView(next: StudioViewState) {
+    setStudioScope(next.scope);
+    setSelectedSceneId(next.sceneId);
+    setActiveTab(next.tab);
+    setVideosOpen(next.videosOpen);
+    setFocusVideoId(next.focusVideoId);
+  }
 
   /** Immediate cloud save — used after generation so hard refresh cannot drop media. */
   async function forceSaveProject(project: Project): Promise<boolean> {
@@ -1036,8 +1093,19 @@ export default function MovieDirector() {
       demoShots[0].videoUrl = '/generated/alex-clip.mp4';
       demoShots[0].characterIds = [demoCharacters[0].id];
     }
+    if (demoShots[1]) {
+      demoShots[1].videoUrl = '/generated/clip1.mp4';
+    }
     if (demoShots[2]) demoShots[2].characterIds = [demoCharacters[0].id]; // emotional close up of Alex
     if (demoShots[5]) demoShots[5].characterIds = [demoCharacters[0].id, demoCharacters[1].id];
+
+    const midpoint = Math.max(1, Math.ceil(demoShots.length / 2));
+    const sceneOneId = 'demo-scene-1';
+    const sceneTwoId = 'demo-scene-2';
+    demoShots.forEach((shot, index) => {
+      shot.sceneId = index < midpoint ? sceneOneId : sceneTwoId;
+      shot.episodeId = 'demo-episode-1';
+    });
 
     return {
       id: 'demo-' + generateId(),
@@ -1050,8 +1118,21 @@ export default function MovieDirector() {
       berserker: false,
       format: 'show',
       generationSettings: { runtimeMinutes: 12, aspectRatio: '16:9' },
+      episodes: [{ id: 'demo-episode-1', number: 1, title: 'Pilot', sceneIds: [sceneOneId, sceneTwoId] }],
+      scenes: [
+        { id: sceneOneId, number: 1, title: 'Scene 1', shotIds: demoShots.slice(0, midpoint).map((shot) => shot.id), episodeId: 'demo-episode-1' },
+        { id: sceneTwoId, number: 2, title: 'Scene 2', shotIds: demoShots.slice(midpoint).map((shot) => shot.id), episodeId: 'demo-episode-1' },
+      ],
       shots: demoShots,
       characters: demoCharacters,
+      masterRenders: [
+        {
+          episodeId: 'demo-episode-1',
+          url: '/generated/alex-clip.mp4',
+          renderedAt: new Date().toISOString(),
+          aspectRatio: '16:9',
+        },
+      ],
       createdAt: new Date(Date.now() - 1000 * 60 * 60 * 3).toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -1155,6 +1236,10 @@ export default function MovieDirector() {
     setSelectedProjectId(project.id);
     setCurrentView('workspace');
     setActiveTab('treatment');
+    setStudioScope('scenes');
+    setSelectedSceneId(defaultSceneId(project, null));
+    setVideosOpen(false);
+    setFocusVideoId(null);
     setIsPlaying(false);
     setCurrentShotIndex(0);
   }
@@ -1292,6 +1377,7 @@ export default function MovieDirector() {
     if (!selectedProject) return;
     const hydrated = ensureProjectHierarchy(selectedProject);
     const scene =
+      (hydrated.scenes || []).find((row) => row.id === studioSceneId) ||
       (hydrated.scenes || []).find((row) => !selectedEpisodeId || row.episodeId === selectedEpisodeId) ||
       hydrated.scenes?.[0];
     const next = addShotToScene(hydrated, scene?.id || '', {
@@ -1915,8 +2001,8 @@ export default function MovieDirector() {
         {
           id: `gen-vid-${shotId}`,
           action: {
-            label: 'Watch Clip',
-            onClick: () => watchShotInScreeningRoom(shotId),
+            label: 'Watch Now',
+            onClick: () => applyStudioView(watchClipNow(studioViewState(), shotId)),
           },
         }
       );
@@ -3104,6 +3190,8 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
     stopPlayback();
     setCurrentShotIndex(idx);
     currentShotIndexRef.current = idx;
+    setStudioScope('scenes');
+    setVideosOpen(false);
     setActiveTab('preview');
     setIsPlaying(true);
     isPlayingRef.current = true;
@@ -3128,7 +3216,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
       return;
     }
 
-    setActiveTab('preview');
+    if (studioScope !== 'full') setActiveTab('preview');
     isPlayingRef.current = true;
     setIsPlaying(true);
     window.setTimeout(() => {
@@ -4201,7 +4289,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
       )}
 
       {/* WORKSPACE — The real director's room */}
-      {currentView === 'workspace' && !currentUser && (
+      {currentView === 'workspace' && !currentUser && !selectedProject && (
         <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8">
           <StudioPreviewBand />
         </div>
@@ -4210,7 +4298,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
         <div className="flex-1 flex flex-col">
           {/* Project Header */}
           <div className="border-b border-white/10 bg-[#0a0a0a]">
-            <div className="max-w-7xl mx-auto px-8 py-5 flex items-center justify-between">
+            <div className="max-w-7xl mx-auto px-4 py-5 flex flex-wrap items-center justify-between gap-4 sm:px-8">
               <div className="flex items-center gap-5">
                 <button onClick={() => { setCurrentView('dashboard'); setSelectedProjectId(null); }} className="btn-ghost p-2 -ml-2">
                   <ArrowLeft className="w-5 h-5" />
@@ -4224,7 +4312,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                 </div>
               </div>
 
-              <div className="flex items-center gap-6 text-sm">
+              <div className="flex flex-wrap items-center gap-4 text-sm sm:gap-6">
                 {token && isValidObjectId(selectedProject.id) && saveStatus !== 'idle' && (
                   <div className={`text-xs ${saveStatus === 'error' ? 'text-red-400' : 'text-white/40'}`}>
                     {saveStatus === 'saving' ? 'Saving…' : 'Save failed'}
@@ -4256,15 +4344,64 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
               activeTab={activeTab}
               onTab={(tab) => {
                 stopPlayback();
-                setActiveTab(tab);
+                applyStudioView(applyStudioTabNavigation(studioViewState(), tab));
               }}
             />
           </div>
 
+            <StudioViewSwitcher
+              scope={studioScope}
+              fullLabel={fullViewLabel}
+              scenes={studioScenes}
+              selectedSceneId={studioSceneId}
+              videoCount={studioVideoLibrary.totalCount}
+              onScope={(scope) => {
+                stopPlayback();
+                applyStudioView(selectStudioScope(studioViewState(), scope));
+              }}
+              onScene={(sceneId) => {
+                stopPlayback();
+                applyStudioView(jumpToStudioScene(studioViewState(), sceneId, activeTab === 'clips' ? 'clips' : 'storyboard'));
+              }}
+              onWatchVideos={() => applyStudioView(openWatchVideos(studioViewState()))}
+            />
+
           {/* TAB CONTENT */}
-          <div className="flex-1 max-w-7xl mx-auto px-8 py-9 w-full">
+          <div className="flex-1 max-w-7xl mx-auto px-4 py-9 w-full sm:px-8">
+            {studioScope === 'full' && (
+              <FullProjectView
+                project={selectedProject}
+                fullLabel={fullViewLabel}
+                scenes={studioScenes}
+                shot={selectedProject.shots[currentShotIndex]}
+                currentShotIndex={currentShotIndex}
+                isPlaying={isPlaying}
+                clipCount={clipCount(selectedProject.shots, selectedEpisodeId)}
+                aspectRatio={projectAspectRatio(selectedProject)}
+                brandWatermark={brandWatermark}
+                watermarkOn={renderWatermarkOn}
+                onPlaySequence={togglePlayback}
+                onSelectShot={(idx) => {
+                  setCurrentShotIndex(idx);
+                  currentShotIndexRef.current = idx;
+                  if (isPlayingRef.current) playShotAt(idx);
+                }}
+                onVideoEnded={advanceShot}
+                onJumpToScene={(sceneId, shotId) => {
+                  applyStudioView(jumpToStudioScene(studioViewState(), sceneId, 'storyboard'));
+                  if (shotId) {
+                    window.setTimeout(() => {
+                      document.getElementById(`shot-card-${shotId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 60);
+                  }
+                }}
+                onRenderWhole={() => openMasterRenderPreview(selectedProject)}
+                onRenderMaster={() => openMasterRenderPreview(selectedProject)}
+                onToggleWatermark={() => setRenderWatermarkOn((v) => !v)}
+              />
+            )}
             {/* CONCEPT LABORATORY — pre-production stations */}
-            {activeTab === 'treatment' && (
+            {studioScope !== 'full' && activeTab === 'treatment' && (
               <div>
                 <ProductionControlDeck
                   project={selectedProject}
@@ -4350,7 +4487,10 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   project={selectedProject}
                   token={token}
                   onUpdate={updateProject}
-                  onGoStoryboard={() => setActiveTab('storyboard')}
+                  onGoStoryboard={() => {
+                    setStudioScope('scenes');
+                    setActiveTab('storyboard');
+                  }}
                   onGoEnsemble={() => setActiveTab('cast')}
                   onGoClips={() => setActiveTab('clips')}
                   onRunAutoBuild={runAutoBuild}
@@ -4455,11 +4595,17 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             )}
 
             {/* STORYBOARD (enhanced with character tags) */}
-            {activeTab === 'storyboard' && (
+            {studioScope !== 'full' && activeTab === 'storyboard' && (
               <div>
                 <div className="flex justify-between items-center mb-6 flex-wrap gap-2">
                   <div>
-                    <div className="text-sm text-white/60">STORYBOARD / SHOT LIST — {selectedProject.shots.length} SHOTS • ONE CONSISTENT WORLD</div>
+                    <div className="text-sm text-white/60">
+                      STORYBOARD / SHOT LIST — {sceneScopedShots.length} SHOTS
+                      {studioScenes.find((scene) => scene.id === studioSceneId)
+                        ? ` · SCENE ${studioScenes.find((scene) => scene.id === studioSceneId)?.number}`
+                        : ''}
+                      {' '}• ONE CONSISTENT WORLD
+                    </div>
                     <div className="font-display text-4xl tracking-tight">Every frame must earn its place.</div>
                     <p className="text-xs text-white/45 mt-1 max-w-xl">
                       Planner edge: lock dialogue, cast tags, and transitions here before spending.
@@ -4517,7 +4663,10 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     onCreditBalance={(n) => setCreditBalance(n)}
                     onAuthRequired={() => setShowAuthModal(true)}
                     compact
-                    onGoStoryboard={() => setActiveTab('storyboard')}
+                    onGoStoryboard={() => {
+                    setStudioScope('scenes');
+                    setActiveTab('storyboard');
+                  }}
                   />
                   <div className="grid lg:grid-cols-2 gap-4 my-4">
                     <DirectorsMarkPanel project={selectedProject} onUpdate={updateProject} />
@@ -4545,7 +4694,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
 
                 <div className="storyboard-grid">
                   <AnimatePresence>
-                    {(selectedEpisodeId ? shotsForEpisode(selectedProject, selectedEpisodeId) : selectedProject.shots).map((shot) => (
+                    {sceneScopedShots.map((shot) => (
                       <div id={`shot-card-${shot.id}`} key={shot.id} className={`shot-card rounded-2xl overflow-hidden flex flex-col ${shot.imageUrl ? 'has-image' : ''}`}>
                         <div className={`${aspectFrameClass(projectAspectRatio(selectedProject))} bg-black relative flex items-center justify-center overflow-hidden`}>
                           {shot.imageUrl || shot.videoUrl ? (
@@ -4950,7 +5099,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             )}
 
             {/* CLIP LAB */}
-            {activeTab === 'clips' && (
+            {studioScope !== 'full' && activeTab === 'clips' && (
               <div className="max-w-3xl">
                 <div className="mb-8">
                   <div className="uppercase text-xs tracking-[3px] text-[var(--cyan)]">CLIP LAB — FULL AI VIDEO</div>
@@ -4989,7 +5138,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                 />
                 {selectedProject.shots.filter(s => s.imageUrl).length === 0 && <div className="p-12 border border-white/10 rounded-3xl text-center text-white/50">Generate frames first.</div>}
                 <div className="space-y-4">
-                  {(selectedEpisodeId ? shotsForEpisode(selectedProject, selectedEpisodeId) : selectedProject.shots).filter(s => s.imageUrl).map(shot => (
+                  {sceneScopedShots.filter(s => s.imageUrl).map(shot => (
                     <div key={shot.id} className="director-card p-6 rounded-2xl flex gap-8 items-center">
                       <div className={`w-80 flex-shrink-0 video-frame rounded-xl overflow-hidden ${aspectFrameClass(projectAspectRatio(selectedProject))}`}>
                         <ShotClipPreview imageUrl={shot.imageUrl} videoUrl={shot.videoUrl} alt={shot.description} />
@@ -5023,7 +5172,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             )}
 
             {/* ENSEMBLE ATELIER — Style DNA + Persona Forge + The Company + Voice Lab */}
-            {activeTab === 'cast' && (
+            {studioScope !== 'full' && activeTab === 'cast' && (
               <div className="max-w-5xl">
                 <div className="mb-8 p-5 rounded-3xl border border-white/10 bg-black/40">
                   <div className="text-[10px] tracking-[3px] uppercase text-[var(--gold)] mb-1">
@@ -5173,7 +5322,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             )}
 
             {/* CAST LOCK — character consistency only */}
-            {activeTab === 'chars' && (
+            {studioScope !== 'full' && activeTab === 'chars' && (
               <>
               <IdentityBanksPanel
                 project={selectedProject}
@@ -5192,7 +5341,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             )}
 
             {/* SETS — environment consistency only */}
-            {activeTab === 'lock' && (
+            {studioScope !== 'full' && activeTab === 'lock' && (
               <ContinuityLockPanel
                 project={selectedProject}
                 token={token}
@@ -5200,7 +5349,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
               />
             )}
 
-            {activeTab === 'sets' && (
+            {studioScope !== 'full' && activeTab === 'sets' && (
               <EnvironmentStudio
                 project={selectedProject}
                 onUpdate={updateProject}
@@ -5210,7 +5359,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             )}
 
             {/* MARKETING STUDIO — short-form / ads / brand */}
-            {activeTab === 'ads' && (
+            {studioScope !== 'full' && activeTab === 'ads' && (
               <div>
                 <CommercialBreakEditor
                   project={selectedProject}
@@ -5221,7 +5370,10 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   <MarketingStudio
                     project={selectedProject}
                     onUpdate={updateProject}
-                    onGoStoryboard={() => setActiveTab('storyboard')}
+                    onGoStoryboard={() => {
+                    setStudioScope('scenes');
+                    setActiveTab('storyboard');
+                  }}
                     onGoClips={() => setActiveTab('clips')}
                     onGoLab={() => setActiveTab('treatment')}
                   />
@@ -5230,7 +5382,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             )}
 
             {/* VOICEOVERS — browser preview + xAI TTS studio voices */}
-            {activeTab === 'voice' && (
+            {studioScope !== 'full' && activeTab === 'voice' && (
               <div className="max-w-3xl">
                 <div className="mb-6">
                   <div className="uppercase tracking-[3px] text-xs text-[var(--violet)]">VOICEOVER STUDIO</div>
@@ -5298,7 +5450,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             )}
 
             {/* ASSEMBLE + MOVIE RENDER (Pro workflow) */}
-            {activeTab === 'timeline' && (
+            {studioScope !== 'full' && activeTab === 'timeline' && (
               <div>
                 <div className="mb-4">
                   <EpisodeReadinessChecklist
@@ -5403,7 +5555,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
               </div>
             )}
 
-            {activeTab === 'preview' && (
+            {studioScope !== 'full' && activeTab === 'preview' && (
               <div>
                 <div className="mb-6">
                   <div className="text-[10px] uppercase tracking-[3px] text-[var(--gold)]">Screening Room</div>
@@ -5429,7 +5581,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             )}
 
             {/* PUBLISH — to Channels + media assets */}
-            {activeTab === 'publish' && (
+            {studioScope !== 'full' && activeTab === 'publish' && (
               <div className="max-w-3xl">
                   {selectedProject.masterRenders?.[0]?.url && (
                     <div className="mb-6 overflow-hidden rounded-3xl border border-white/10 bg-black">
@@ -5496,12 +5648,12 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
               </div>
             )}
 
-            {activeTab === 'trail' && selectedProject && (
+            {studioScope !== 'full' && activeTab === 'trail' && selectedProject && (
               <AuthorshipTrailPanel projectId={selectedProject.id} token={token} />
             )}
 
             {/* API */}
-            {activeTab === 'api' && (
+            {studioScope !== 'full' && activeTab === 'api' && (
               <div className="max-w-3xl">
                 <div className="font-display text-6xl tracking-[-2.5px] mb-4">Director API</div>
                 <p className="text-xl text-white/70">Programmatically direct films. Perfect for agents, studios, and automation.</p>
@@ -5601,6 +5753,36 @@ curl -X POST /api/generate/batch \\
               </div>
             )}
           </div>
+
+          <WatchVideosDrawer
+            open={videosOpen}
+            fullLabel={fullViewLabel}
+            library={studioVideoLibrary}
+            focusVideoId={focusVideoId}
+            posterUrl={selectedProject.shots.find((shot) => shot.imageUrl)?.imageUrl}
+            onClose={() => applyStudioView(closeWatchVideos(studioViewState()))}
+            onWatchInScreeningRoom={(shotId) => {
+              applyStudioView(closeWatchVideos(studioViewState()));
+              watchShotInScreeningRoom(shotId);
+            }}
+            onJumpToScene={(sceneId, shotId) => {
+              applyStudioView(jumpToStudioScene(studioViewState(), sceneId, 'storyboard'));
+              if (shotId) {
+                window.setTimeout(() => {
+                  document.getElementById(`shot-card-${shotId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }, 60);
+              }
+            }}
+            onJumpToAnimate={() => {
+              const shot = firstShotReadyToAnimate(selectedProject, selectedEpisodeId);
+              const sceneId = shot ? sceneIdForShot(selectedProject, shot.id, selectedEpisodeId) : studioSceneId;
+              applyStudioView(jumpToStudioScene(studioViewState(), sceneId || studioSceneId || 'scene-1', shot?.imageUrl ? 'clips' : 'storyboard'));
+              if (shot) {
+                const idx = selectedProject.shots.findIndex((row) => row.id === shot.id);
+                if (idx >= 0) setCurrentShotIndex(idx);
+              }
+            }}
+          />
 
           {/* Footer bar for the workspace */}
           <div className="border-t border-white/10 py-4 text-xs text-white/40 px-8 flex items-center justify-between max-w-7xl mx-auto w-full">
@@ -6034,6 +6216,8 @@ curl -X POST /api/generate/batch \\
           const nextIdx = selectedProject.shots.findIndex((shot) => !shot.videoUrl);
           setCurrentShotIndex(nextIdx >= 0 ? nextIdx : 0);
           setCurrentView('workspace');
+          setStudioScope('scenes');
+          if (nextIdx >= 0) setSelectedSceneId(sceneIdForShot(selectedProject, selectedProject.shots[nextIdx].id, selectedEpisodeId));
           setActiveTab('storyboard');
           setFirstAdOpen(false);
         }}
@@ -6044,6 +6228,7 @@ curl -X POST /api/generate/batch \\
             return;
           }
           setCurrentView('workspace');
+          setStudioScope(action === 'open-preview' || action === 'render-episode' ? 'full' : 'scenes');
           if (action === 'open-fusion') {
             setActiveTab('treatment');
             window.setTimeout(() => {
@@ -6062,6 +6247,8 @@ curl -X POST /api/generate/batch \\
                   action === 'animate-next-shot' ? Boolean(shot.imageUrl) && !shot.videoUrl : !shot.imageUrl
                 );
             setCurrentShotIndex(idx >= 0 ? idx : 0);
+            const targetShot = idx >= 0 ? selectedProject.shots[idx] : null;
+            if (targetShot) setSelectedSceneId(sceneIdForShot(selectedProject, targetShot.id, selectedEpisodeId));
             setActiveTab(action === 'animate-next-shot' ? 'clips' : 'storyboard');
           }
           setFirstAdOpen(false);

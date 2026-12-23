@@ -22,7 +22,7 @@ export type FirstAdAskContext = {
 
 export const FIRST_AD_STARTER_QUESTIONS = [
   'What does 4-Shot Coverage do?',
-  'Where do my animated clips go?',
+  'Where are my videos?',
   'How does Brand Watermark work?',
 ] as const;
 
@@ -58,9 +58,27 @@ export const FIRST_AD_KNOWLEDGE: FirstAdKnowledgeTopic[] = [
   {
     id: 'storyboard-clips',
     title: 'Storyboard and Clips buttons',
-    keywords: ['generate frame', 'retake frame', '4-shot', 'coverage', 'animate', 'continuity bridge', 'watch', 'download', 'copy video prompt', 're-breakdown', 'play sequence', 'clips', 'director controls', 'camera motion', 'lens', 'emotion', 'look', 'dolly', 'anamorphic'],
+    keywords: ['generate frame', 'retake frame', '4-shot', 'coverage', 'animate', 'continuity bridge', 'watch', 'download', 'copy video prompt', 're-breakdown', 'play sequence', 'clips', 'director controls', 'camera motion', 'lens', 'emotion', 'look', 'dolly', 'anamorphic', 'watch videos', 'watch now'],
     answer:
-      'Storyboard: GENERATE FRAME / RETAKE FRAME makes the still. 4-SHOT COVERAGE expands one locked still into wide, over-the-shoulder, close-up, and insert. ANIMATE TO VIDEO (or Retake Clip) makes motion. + Continuity bridge → next shot inserts an image-edit bridge between neighbor A and B frames. After a clip exists, the card shows an inline player, Watch in Screening Room, Download Clip, and Retake Clip. COPY VIDEO PROMPT copies the motion prompt. RE-BREAKDOWN rebuilds synopsis and shot list. PLAY SEQUENCE jumps to the Screening Room preview player. Each shot card has a compact Director Controls bar, Auto by default: camera motion (static, dolly in, dolly out, tracking pan, handheld, crane orbit, whip pan), lens framing (wide 24mm, classic 35mm, portrait 50mm, close-up 85mm, anamorphic), performance emotion (focused, joy, tension, anger, vulnerability, deadpan), and visual look (modern cinema, 1970s film, 1980s neon, 1990s 35mm, noir contrast, commercial gloss). Non-Auto choices append a short cinematography directive to the frame and video prompts.',
+      'Storyboard: GENERATE FRAME / RETAKE FRAME makes the still. 4-SHOT COVERAGE expands one locked still into wide, over-the-shoulder, close-up, and insert. ANIMATE TO VIDEO (or Retake Clip) makes motion. + Continuity bridge → next shot inserts an image-edit bridge between neighbor A and B frames. After a clip exists, the card shows an inline player, Watch in Screening Room, Download Clip, and Retake Clip. Clip-ready toasts include Watch Now, which opens that clip in All Project Videos. COPY VIDEO PROMPT copies the motion prompt. RE-BREAKDOWN rebuilds synopsis and shot list. PLAY SEQUENCE jumps to the Screening Room preview player. Watch Videos (N) in the sticky studio bar opens every clip and full render from any scene. Each shot card has a compact Director Controls bar, Auto by default: camera motion (static, dolly in, dolly out, tracking pan, handheld, crane orbit, whip pan), lens framing (wide 24mm, classic 35mm, portrait 50mm, close-up 85mm, anamorphic), performance emotion (focused, joy, tension, anger, vulnerability, deadpan), and visual look (modern cinema, 1970s film, 1980s neon, 1990s 35mm, noir contrast, commercial gloss). Non-Auto choices append a short cinematography directive to the frame and video prompts.',
+  },
+  {
+    id: 'studio-views-videos',
+    title: 'Scenes, Full Episode, Full Movie, and Watch Videos',
+    keywords: [
+      'where are my videos',
+      'where do my videos',
+      'see the whole episode',
+      'see the whole movie',
+      'full episode',
+      'full movie',
+      'scenes switcher',
+      'watch videos',
+      'all project videos',
+      'scene jump',
+    ],
+    answer:
+      'The sticky studio bar has a Scenes | Full Episode or Full Movie switcher. Movies use Full Movie. Series and episodic projects use Full Episode. If format is unset, the switcher stays on Full Episode. Scenes is for one scene at a time: storyboard cards, Director Controls, frames, and clips, with Scene 1 / Scene 2 pills to jump. Full Episode or Full Movie opens the whole cut in scene and shot order, with Screening Room PLAY SEQUENCE, Episode Readiness, Render Whole Episode, and Render Master Episode. Watch Videos (N) sits beside that switcher on desktop and mobile, including while you edit a single scene. It opens All Project Videos: full renders with Download MP4, then every scene clip with an inline player, Watch in Screening Room, Jump to Scene, and Download MP4. After ANIMATE TO VIDEO, the success toast Watch Now opens that clip immediately.',
   },
   {
     id: 'director-controls',
@@ -126,7 +144,7 @@ export function matchFirstAdKnowledge(question: string): FirstAdKnowledgeTopic {
       title: 'Studio overview',
       keywords: [],
       answer:
-        'I can explain any MovieDirector.ai control: Feed, Studio, Production Area runtime and budget quote, Script Presets, Storyboard, Director Controls, Clips, Screening Room, Ensemble, engines, Episode Readiness, Brand Watermark, and Publish. Ask about a specific button or tab.',
+        'I can explain any MovieDirector.ai control: Feed, Studio, Production Area runtime and budget quote, Script Presets, Storyboard, Director Controls, Clips, Screening Room, Watch Videos, Scenes / Full Episode / Full Movie, Ensemble, engines, Episode Readiness, Brand Watermark, and Publish. Ask about a specific button or tab.',
     };
   }
   return best;
@@ -186,6 +204,9 @@ export function knowledgeCoversRequiredSurfaces(): boolean {
     'continuity bridge',
     'watch in screening room',
     'play sequence',
+    'watch videos',
+    'full episode',
+    'full movie',
     'style dna',
     'persona forge',
     'voice lab',
