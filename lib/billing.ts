@@ -545,11 +545,11 @@ export async function getBillingSnapshot(userId: string) {
       freePlanning: true,
       creditsRollOver: false,
       allotmentPolicy:
-        'Membership fee = access to the studio. Credits = monthly allotment (use it or lose it — same idea as Claude/Grok). Unused included credits do not roll over so MD stays part of your week, not a vault.',
+        'Membership fee = access to the studio. Credits = monthly allotment (use it or lose it). Unused included credits do not roll over, so the studio stays in your weekly production rhythm.',
       newcomerHint:
-        'Stay on DRAFT while exploring. Final is for hero shots. External Grok Imagine gens can attach free; MD credits power in-app Grok, TTS, and platform features.',
+        'Stay on DRAFT while exploring. Final is for hero shots. External Grok Imagine gens can attach free; credits power in-app Grok, voice, and studio features.',
       episodeNote:
-        'xAI video ≈ $0.05/s. Pure 15 min ≈ $45 API; pure 25 min ≈ $75. Creator $39 targets ~8–12 min finished (+ hybrid cut). Pro $99 ≈ one 15-min episode class. Studio ≈ 2–3.',
+        'xAI video ≈ $0.05/s. Pure 15 min ≈ $45 API; pure 25 min ≈ $75. Creator $39 targets ~8–12 min finished (+ hybrid cut). Pro $99 ≈ one 15-min episode. Studio ≈ 2–3.',
       final8s: videoCreditsFor(8, 'final', false),
       draft5s: videoCreditsFor(5, 'draft', false),
       pureFinalMinutesCreator: Math.round((getPlan('creator').monthlyCredits / 2 / 60) * 10) / 10,

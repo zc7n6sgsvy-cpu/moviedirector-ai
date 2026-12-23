@@ -1,6 +1,16 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  allowedDevOrigins: ['127.0.0.1'],
+  async redirects() {
+    return [
+      {
+        source: '/pricing',
+        destination: '/?view=billing',
+        permanent: false,
+      },
+    ];
+  },
   async headers() {
     return [
       {

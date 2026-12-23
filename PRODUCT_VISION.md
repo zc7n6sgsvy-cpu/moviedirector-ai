@@ -33,6 +33,7 @@ Differentiation:
    - Empty slate opens a cinema-studio starter flow, not a blank canvas.
    - **1-Click Starter Show**: *The Last Frequency* — 3-scene sci-fi/noir pilot, Continuity Lock slots, 15s of 1.5 Lite prompts, mid-roll sponsor ready to preview or swap.
    - Workspace is a 5-step rail: Concept & Script → Cast, Sets & Props → Episode Shots → Sponsor Breaks → Render & Publish.
+   - Sticky Scenes | Full Episode / Full Movie switcher, scene-jump pills, and Watch Videos (N) keep single-scene work and whole-cut playback one click apart.
    - First-film trial bundles stills (`TRIAL_STILLS_GRANT`) with the 15s 1.5 Lite video grant so a new director can finish a first film.
 
 3. **Free First Cut (genius sample)**
@@ -78,7 +79,9 @@ Differentiation:
 6. **Assemble & Export**
    - Play full sequence.
    - One-click **Render Master Episode** bakes ordered shots, transitions, sponsor breaks, optional opener/credits, and loudness-normalized audio into a Blob MP4.
+   - Directors can upload a Brand Watermark on the studio profile and stamp it onto full-episode renders, with a one-click On/Off switch for a clean master.
    - `/watch/[id]` plays the master when it exists, otherwise the clip playlist.
+   - Native Editor (`/studio/editor`) opens any clip for shot-level changes, honest execution badges, and split-compare review.
 
 7. **Launch (Distribution)**
    - Publish to main feed (discovery for others).
@@ -114,6 +117,8 @@ Differentiation:
 - Runway and fal.ai adapters behind the existing provider layer.
 - Starter trial tokens grant new users lite 480p generations, with a daily spend guardrail.
 - Authorship Trail certificates are live for studio export and public watch pages.
+- Directing-agent training events (First AD, Script Presets, Pro Beats, Narrative Engine) log to a portable JSONL unload path, with sanitization, opt-out, and admin export.
+- Brand Watermark upload and automatic full-episode overlay, with a per-render On/Off switch.
 
 ## Success Metrics for v1 Onboarding
 - New user creates project → generates at least 3 clips → publishes → shares profile link in < 15 minutes.

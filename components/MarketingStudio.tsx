@@ -74,11 +74,10 @@ export default function MarketingStudio({
         <div className="text-[10px] tracking-[3px] uppercase text-[var(--cyan)] mb-1">
           Marketing Studio · Short-form / ads
         </div>
-        <div className="font-display text-4xl sm:text-5xl tracking-tight">Brand desk, not random clips</div>
+        <div className="font-display text-4xl sm:text-5xl tracking-tight">Direct the spot. Lock every beat.</div>
         <p className="text-sm text-white/55 mt-2 max-w-2xl leading-relaxed">
-          Higgs/Kling sell model buffets. Here every second has a job: hook, product, offer, CTA — with the
-          same cast, style DNA, and spend controls as a sitcom pilot. Plan free. Draft cheap. Final when
-          the spot is locked.
+          Give every second a job: hook, product, offer, CTA — with the same cast, style DNA, and spend
+          controls as a sitcom pilot. Plan free. Draft cheap. Cut the final when the spot is locked.
         </p>
       </div>
 
@@ -223,8 +222,8 @@ export default function MarketingStudio({
         </button>
       </div>
       <p className="text-[11px] text-white/40 mt-4 max-w-xl">
-        Precision edge: one job per beat, brand “never” list, cast from Ensemble, draft first. Same $20
-        that buys random Seedance clips elsewhere can fund a full short pilot or several locked ads here.
+        One job per beat, a brand “never” list, cast from Ensemble, draft first. Lock the plan, then
+        spend on the cut.
       </p>
 
       <style jsx>{`

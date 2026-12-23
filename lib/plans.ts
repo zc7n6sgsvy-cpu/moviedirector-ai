@@ -8,7 +8,7 @@
  * What we promise instead (see lib/episode-economy.ts):
  *   Creator $39  — short episode / cold open cycle: ~8–12 min finished video,
  *                  hybrid assemble can feel like 12–15 min with stills + VO.
- *   Pro $99      — one 15-min episode class with retake buffer.
+ *   Pro $99      — one 15-min episode with retake buffer.
  *   Studio $299  — 2–3× 15-min episodes.
  *
  * Credits meter usage; the fee is the real budget. We size credits so maxing
@@ -114,7 +114,7 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
       `${Math.max(1500, creditsForBreakEvenFinal(39, 1.0)).toLocaleString()} credits / month (use it or lose it)`,
       'Membership fee separate from allotment — credits do not roll over',
       creatorPromise.headline,
-      'Plan free · external Grok Imagine attach free · MD credits for in-app gen + TTS',
+      'Plan free. Attach external Grok Imagine clips at no credit cost. Credits power in-app Grok and voice.',
       'Cast memory + continuity bridges + Marketing Studio',
     ],
     episodePromise: creatorPromise.headline,
@@ -127,7 +127,7 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
   pro: {
     id: 'pro',
     name: 'Pro',
-    tagline: 'One full 15-minute episode class / month.',
+    tagline: 'One full 15-minute episode each month.',
     priceMonthlyUsd: 99,
     /** 15 min pure ≈ $45; with 1.5× waste ≈ $67.50 — fits $99 with margin */
     monthlyCredits: Math.max(4000, creditsForBreakEvenFinal(99, 1.15)),
@@ -158,7 +158,7 @@ export const PLANS: Record<PlanId, PlanDefinition> = {
       `${Math.max(12000, creditsForBreakEvenFinal(299, 1.1)).toLocaleString()} credits / month`,
       studioPromise.headline,
       'Series / channel production volume',
-      'Highest throughput · success path',
+      'Highest throughput for series production',
       'Custom / annual invoicing (contact)',
     ],
     episodePromise: studioPromise.headline,

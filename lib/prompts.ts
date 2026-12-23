@@ -22,6 +22,8 @@ import {
 import { injectCastMemoryIntoPrompt } from '@/lib/character-memory';
 import { injectConsistencyIntoPrompt } from '@/lib/consistency-packs';
 import { isTransitionShot, buildBridgePrompt } from '@/lib/transitions';
+import { appendBrandFusionDirective } from '@/lib/brand-fusion';
+import { appendDirectorDirective } from '@/lib/director-controls';
 
 export const DEFAULT_TREATMENTS: Record<
   ProjectType,
@@ -160,7 +162,11 @@ export function generateFramePrompt(project: Project, shot: Shot): string {
       shot,
       injectCastMemoryIntoPrompt(project, shot, buildBridgePrompt(project, shot, from, to, 'frame'))
     );
-    return applyMasterPromptWrap(body, project, shot.rawPrompt);
+    return applyMasterPromptWrap(
+      appendDirectorDirective(body, shot.directorControls, 'frame'),
+      project,
+      shot.rawPrompt
+    );
   }
   const override = shot.framePromptOverride?.trim();
   let body = override
@@ -171,6 +177,8 @@ export function generateFramePrompt(project: Project, shot: Shot): string {
   // Soften berserker on frames that are continuity-critical
   body = injectCastMemoryIntoPrompt(project, shot, body);
   body = injectConsistencyIntoPrompt(project, shot, body);
+  if (!shot.rawPrompt) body = appendBrandFusionDirective(body, project.brandFusion);
+  body = appendDirectorDirective(body, shot.directorControls, 'frame');
   return applyMasterPromptWrap(body, project, shot.rawPrompt);
 }
 
@@ -249,10 +257,14 @@ export function generateVideoPrompt(project: Project, shot: Shot): string {
     const to = (project.shots || []).find((s) => s.id === shot.bridgeToShotId);
     const bridge = buildBridgePrompt(project, shot, from, to, 'video');
     return applyMasterPromptWrap(
-      injectConsistencyIntoPrompt(
-        project,
-        shot,
-        injectCastMemoryIntoPrompt(project, shot, bridge)
+      appendDirectorDirective(
+        injectConsistencyIntoPrompt(
+          project,
+          shot,
+          injectCastMemoryIntoPrompt(project, shot, bridge)
+        ),
+        shot.directorControls,
+        'video'
       ),
       project,
       shot.rawPrompt
@@ -266,6 +278,8 @@ export function generateVideoPrompt(project: Project, shot: Shot): string {
       : buildAutoVideoPrompt(project, shot);
   body = injectCastMemoryIntoPrompt(project, shot, body);
   body = injectConsistencyIntoPrompt(project, shot, body);
+  if (!shot.rawPrompt) body = appendBrandFusionDirective(body, project.brandFusion);
+  body = appendDirectorDirective(body, shot.directorControls, 'video');
   return applyMasterPromptWrap(body, project, shot.rawPrompt);
 }
 

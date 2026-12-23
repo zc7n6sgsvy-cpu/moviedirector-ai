@@ -9,7 +9,10 @@ import {
   parseFeedQuery,
   publishedAtCursor,
   rankPoolSize,
+  serializeLatestFeedItems,
 } from '@/lib/feed';
+
+export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/feed
@@ -20,17 +23,49 @@ import {
  * Public: authenticated and unauthenticated callers both get 200.
  *
  * Query:
- *  - limit (default 24, max 50)
+ *  - limit (default 24, max 50; latest mode max 24)
  *  - offset (default 0) — preferred for ranked catalog pages
  *  - cursor — legacy publishedAt cursor (still works as offset fallback)
  *  - mode=chrono — escape hatch: pure newest-first
+ *  - sort=latest — newest-first by createdAt, Cache-Control: no-store
  */
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
-  const { limit, offset, cursor, mode } = parseFeedQuery(searchParams);
+  const { limit, offset, cursor, mode, sort } = parseFeedQuery(searchParams);
+  const latest = sort === 'latest';
+
+  const json = (body: unknown) => {
+    const res = NextResponse.json(body);
+    if (latest) res.headers.set('Cache-Control', 'no-store');
+    return res;
+  };
 
   try {
     await dbConnect();
+
+    if (latest) {
+      const raw = await FeedItem.aggregate([
+        {
+          $addFields: {
+            _latestAt: { $ifNull: ['$createdAt', '$publishedAt'] },
+          },
+        },
+        { $sort: { createdAt: -1, _latestAt: -1, publishedAt: -1 } },
+        { $skip: offset },
+        { $limit: limit + 1 },
+      ]);
+      const hasMore = raw.length > limit;
+      const page = hasMore ? raw.slice(0, limit) : raw;
+      const items = serializeLatestFeedItems(page);
+      return json({
+        items,
+        nextCursor: null,
+        hasMore,
+        offset,
+        nextOffset: hasMore ? offset + limit : null,
+        algorithm: { ...FEED_ALGORITHM_META, mode: 'latest' },
+      });
+    }
 
     if (mode === 'chrono') {
       const query: Record<string, unknown> = {};
@@ -74,8 +109,8 @@ export async function GET(req: NextRequest) {
   } catch (err) {
     console.error('GET /api/feed failed:', err);
     // Public catalog should not 500 the homepage for guests or signed-in users.
-    return NextResponse.json({
-      ...emptyFeedPayload(mode, offset),
+    return json({
+      ...emptyFeedPayload(mode, offset, sort),
       degraded: true,
     });
   }

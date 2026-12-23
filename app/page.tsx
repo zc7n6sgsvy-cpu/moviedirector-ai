@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { 
   Play, Pause, Plus, Trash2, Edit3, Film, Wand2, 
   ArrowLeft, Copy, Download, Users, Zap, Globe, Share2 
@@ -32,16 +32,79 @@ import ShowMovieBoard from '@/components/ShowMovieBoard';
 import AuthorshipTrailPanel from '@/components/AuthorshipTrailPanel';
 import EnginePicker from '@/components/EnginePicker';
 import StudioRail from '@/components/StudioRail';
+import LiveFeedPreview from '@/components/LiveFeedPreview';
+import ChannelsPreviewBand from '@/components/ChannelsPreviewBand';
+import StudioPreviewBand from '@/components/StudioPreviewBand';
+import SocialStudioShowcase from '@/components/SocialStudioShowcase';
+import IdeaLabShowcase from '@/components/IdeaLabShowcase';
+import { projectFilmstrip, projectPoster, STARTER_BLUEPRINTS } from '@/lib/project-poster';
 import AspectRatioPicker from '@/components/AspectRatioPicker';
 import IdentityBanksPanel from '@/components/IdentityBanksPanel';
-import { seedHierarchyFromShots, shotsForEpisode, addShotToScene, ensureProjectHierarchy } from '@/lib/episode-hierarchy';
+import { seedHierarchyFromShots, addShotToScene, ensureProjectHierarchy } from '@/lib/episode-hierarchy';
 import { aspectFrameClass, projectAspectRatio, type AspectRatio } from '@/lib/aspect-ratio';
 import { expandFourShotCoverage } from '@/lib/coverage';
 import type { StudioTab } from '@/lib/studio-flow';
+import { STUDIO_TAB_LABELS } from '@/lib/studio-flow';
+import { buildProjectIndex } from '@/lib/studio-pulse';
+import StudioPulseNode from '@/components/StudioPulseNode';
+import FirstADBar, { type FirstADMode } from '@/components/FirstADBar';
 import { writeSession } from '@/lib/session';
 import { hasPaidGenerationAccess } from '@/lib/trial-tokens';
+import { engineSpec } from '@/lib/video/engines';
 import { PRODUCT_TOUR_STEPS } from '@/lib/product-tour';
 import { isValidObjectId } from '@/lib/ids';
+import BrandWatermarkOverlay from '@/components/BrandWatermarkOverlay';
+import ProductionControlDeck from '@/components/ProductionControlDeck';
+import DirectorControlsBar from '@/components/DirectorControlsBar';
+import EpisodeReadinessChecklist from '@/components/EpisodeReadinessChecklist';
+import {
+  DEFAULT_DIRECTOR_CONTROLS,
+  directorTrainingPayload,
+  normalizeDirectorControls,
+} from '@/lib/director-controls';
+import ShotClipPreview, { downloadShotClip } from '@/components/ShotClipPreview';
+import ScreeningRoomPlayer from '@/components/ScreeningRoomPlayer';
+import StudioViewSwitcher from '@/components/StudioViewSwitcher';
+import WatchVideosDrawer from '@/components/WatchVideosDrawer';
+import FullProjectView from '@/components/FullProjectView';
+import {
+  applyStudioTabNavigation,
+  buildProjectVideoLibrary,
+  closeWatchVideos,
+  defaultSceneId,
+  firstShotReadyToAnimate,
+  fullProjectViewLabel,
+  jumpToStudioScene,
+  listProjectScenes,
+  openWatchVideos,
+  sceneIdForShot,
+  selectStudioScope,
+  shotsForStudioScene,
+  watchClipNow,
+  type StudioScope,
+  type StudioViewState,
+} from '@/lib/studio-view';
+import {
+  applyRuntimeToSynopsis,
+  buildRuntimeApiPayload,
+  defaultRuntimeMinutes,
+  resolveRuntimeFormat,
+  type RuntimeMinutes,
+} from '@/lib/runtime-formats';
+import {
+  clipCount,
+  firstPlayableIndex,
+  nextPlayableIndex,
+  playSequenceLabel,
+  stillPlaybackMs,
+} from '@/lib/sequence-playback';
+import { fireFirstAdPulse, fireTrainingFeedback } from '@/lib/training-feedback';
+import type { LabStationId } from '@/lib/concept-lab';
+import {
+  DEFAULT_BRAND_WATERMARK,
+  normalizeBrandWatermark,
+  type BrandWatermarkSettings,
+} from '@/lib/brand-watermark';
 import type { ProjectType, Shot, Character, StyleTemplate, Channel, Project } from '@/lib/types';
 import { PROJECT_TYPES as SHARED_PROJECT_TYPES } from '@/lib/types';
 import {
@@ -67,6 +130,17 @@ import {
   ensureShotContinuityBindings,
   promoteFrameToEnvPlate,
 } from '@/lib/continuity-refs';
+import {
+  BRAND_FUSION_EDIT_REF_CAP,
+  BRAND_FUSION_VIDEO_REF_CAP,
+  mergeBrandFusionReferenceUrls,
+  shouldOfferBrandFusion,
+} from '@/lib/brand-fusion';
+import BrandFusionUploader from '@/components/BrandFusionUploader';
+import {
+  snapshotProjectForCoach,
+  type FirstAdCoachAction,
+} from '@/lib/first-ad-coach';
 import { resolveVideoModeAndPayload } from '@/lib/scene-refs';
 import {
   insertTransitionAfter,
@@ -243,8 +317,14 @@ export default function MovieDirector() {
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<StudioTab>('treatment');
   const [selectedEpisodeId, setSelectedEpisodeId] = useState<string | null>(null);
+  const [studioScope, setStudioScope] = useState<StudioScope>('scenes');
+  const [selectedSceneId, setSelectedSceneId] = useState<string | null>(null);
+  const [videosOpen, setVideosOpen] = useState(false);
+  const [focusVideoId, setFocusVideoId] = useState<string | null>(null);
   const [trialStillsRemaining, setTrialStillsRemaining] = useState<number>(0);
   const [feedDegraded, setFeedDegraded] = useState(false);
+  const [firstAdOpen, setFirstAdOpen] = useState(false);
+  const [firstAdMode, setFirstAdMode] = useState<FirstADMode>('focused');
 
   // Channels modal / state
   const [showChannelModal, setShowChannelModal] = useState(false);
@@ -261,14 +341,30 @@ export default function MovieDirector() {
     styleHint: '',         // Quick style
     berserker: false,
     aspectRatio: '16:9' as AspectRatio,
+    runtimeMinutes: 12 as RuntimeMinutes,
   });
 
   // Workspace state
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentShotIndex, setCurrentShotIndex] = useState(0);
+  const playbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isPlayingRef = useRef(false);
+  const currentShotIndexRef = useRef(0);
+  const [sendingBrief, setSendingBrief] = useState(false);
+  const [labStationRequest, setLabStationRequest] = useState<LabStationId | undefined>(undefined);
+  const [beatLockStatus, setBeatLockStatus] = useState({
+    boxesLocked: 0,
+    boxesTotal: 3,
+    beatsLocked: 0,
+    beatsTotal: 0,
+    episodeLocked: false,
+  });
   const [editingShotId, setEditingShotId] = useState<string | null>(null);
   const [showMovieRender, setShowMovieRender] = useState(false);
   const [movieRenderProgress, setMovieRenderProgress] = useState(0);
+  const [movieRenderPhase, setMovieRenderPhase] = useState<'preview' | 'running'>('preview');
+  const [brandWatermark, setBrandWatermark] = useState<BrandWatermarkSettings>(DEFAULT_BRAND_WATERMARK);
+  const [renderWatermarkOn, setRenderWatermarkOn] = useState(false);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [resetToken, setResetToken] = useState<string | null>(null);
   const [newPassword, setNewPassword] = useState('');
@@ -540,6 +636,10 @@ export default function MovieDirector() {
         setSelectedProjectId(projectId);
         setCurrentView('workspace');
       }
+      const scope = params.get('scope');
+      if (scope === 'full' || scope === 'scenes') setStudioScope(scope);
+      const sceneId = params.get('scene');
+      if (sceneId) setSelectedSceneId(sceneId);
     };
     queueMicrotask(syncView);
     window.addEventListener('popstate', syncView);
@@ -706,10 +806,26 @@ export default function MovieDirector() {
 
   // Load conversations when user signs in or views messages
   useEffect(() => {
-    if (currentUser && token && currentView === 'messages') {
+    if (currentUser && token) {
       loadConversations(token).then(setConversations);
     }
   }, [currentUser, token, currentView]);
+
+  useEffect(() => {
+    if (!token) {
+      setBrandWatermark(DEFAULT_BRAND_WATERMARK);
+      setRenderWatermarkOn(false);
+      return;
+    }
+    fetch('/api/users/me', { headers: { Authorization: `Bearer ${token}` } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((me) => {
+        const next = normalizeBrandWatermark(me?.brandWatermark);
+        setBrandWatermark(next);
+        setRenderWatermarkOn(Boolean(next.enabled && next.imageUrl));
+      })
+      .catch(() => {});
+  }, [token]);
 
   function requireAuth(action: string): boolean {
     if (currentUser && token) return true;
@@ -765,6 +881,35 @@ export default function MovieDirector() {
   }
 
   const selectedProject = projects.find(p => p.id === selectedProjectId);
+  const studioScenes = selectedProject ? listProjectScenes(selectedProject, selectedEpisodeId) : [];
+  const studioSceneId = selectedProject
+    ? defaultSceneId(selectedProject, selectedEpisodeId, selectedSceneId)
+    : null;
+  const studioVideoLibrary = selectedProject
+    ? buildProjectVideoLibrary(selectedProject, selectedEpisodeId)
+    : buildProjectVideoLibrary({ shots: [] });
+  const fullViewLabel = fullProjectViewLabel(selectedProject);
+  const sceneScopedShots = selectedProject
+    ? shotsForStudioScene(selectedProject, studioScope === 'scenes' ? studioSceneId : null, selectedEpisodeId)
+    : [];
+
+  function studioViewState(): StudioViewState {
+    return {
+      scope: studioScope,
+      sceneId: studioSceneId,
+      tab: activeTab,
+      videosOpen,
+      focusVideoId,
+    };
+  }
+
+  function applyStudioView(next: StudioViewState) {
+    setStudioScope(next.scope);
+    setSelectedSceneId(next.sceneId);
+    setActiveTab(next.tab);
+    setVideosOpen(next.videosOpen);
+    setFocusVideoId(next.focusVideoId);
+  }
 
   /** Immediate cloud save — used after generation so hard refresh cannot drop media. */
   async function forceSaveProject(project: Project): Promise<boolean> {
@@ -789,6 +934,7 @@ export default function MovieDirector() {
           continuity: project.continuity,
           generationSettings: project.generationSettings,
           brandKit: project.brandKit,
+          brandFusion: project.brandFusion,
           adFormatId: project.adFormatId,
           environments: project.environments,
           defaultEnvironmentId: project.defaultEnvironmentId,
@@ -875,6 +1021,31 @@ export default function MovieDirector() {
     return () => clearTimeout(timeout);
   }, [selectedProject, token]);
 
+  useEffect(() => {
+    isPlayingRef.current = isPlaying;
+  }, [isPlaying]);
+
+  useEffect(() => {
+    currentShotIndexRef.current = currentShotIndex;
+  }, [currentShotIndex]);
+
+  useEffect(() => {
+    return () => {
+      if (playbackTimerRef.current) clearTimeout(playbackTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (activeTab === 'preview' || activeTab === 'timeline') return;
+    stopPlayback();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  useEffect(() => {
+    stopPlayback();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selectedProjectId]);
+
   function createDemoProject(): Project {
     const treatment = DEFAULT_TREATMENTS.sitcom(
       "THE LAST PITCH", 
@@ -922,8 +1093,19 @@ export default function MovieDirector() {
       demoShots[0].videoUrl = '/generated/alex-clip.mp4';
       demoShots[0].characterIds = [demoCharacters[0].id];
     }
+    if (demoShots[1]) {
+      demoShots[1].videoUrl = '/generated/clip1.mp4';
+    }
     if (demoShots[2]) demoShots[2].characterIds = [demoCharacters[0].id]; // emotional close up of Alex
     if (demoShots[5]) demoShots[5].characterIds = [demoCharacters[0].id, demoCharacters[1].id];
+
+    const midpoint = Math.max(1, Math.ceil(demoShots.length / 2));
+    const sceneOneId = 'demo-scene-1';
+    const sceneTwoId = 'demo-scene-2';
+    demoShots.forEach((shot, index) => {
+      shot.sceneId = index < midpoint ? sceneOneId : sceneTwoId;
+      shot.episodeId = 'demo-episode-1';
+    });
 
     return {
       id: 'demo-' + generateId(),
@@ -932,10 +1114,25 @@ export default function MovieDirector() {
       logline: "A failing ad agency tries to win the biggest client of their lives by pitching a campaign entirely made with AI — then falls in love with the humanity they were trying to fake.",
       concept: "Cinematic office sitcom trailer in the style of 1970s-80s classic television with modern sharp wit. One consistent world, warm practical lighting, filmic.",
       style: { description: "35mm film, warm 1970s television aesthetic, slight film grain, rich color grading, horizontal 16:9" },
-      synopsis: treatment.synopsis,
+      synopsis: applyRuntimeToSynopsis(treatment.synopsis, resolveRuntimeFormat(12, 'sitcom', 'show')),
       berserker: false,
+      format: 'show',
+      generationSettings: { runtimeMinutes: 12, aspectRatio: '16:9' },
+      episodes: [{ id: 'demo-episode-1', number: 1, title: 'Pilot', sceneIds: [sceneOneId, sceneTwoId] }],
+      scenes: [
+        { id: sceneOneId, number: 1, title: 'Scene 1', shotIds: demoShots.slice(0, midpoint).map((shot) => shot.id), episodeId: 'demo-episode-1' },
+        { id: sceneTwoId, number: 2, title: 'Scene 2', shotIds: demoShots.slice(midpoint).map((shot) => shot.id), episodeId: 'demo-episode-1' },
+      ],
       shots: demoShots,
       characters: demoCharacters,
+      masterRenders: [
+        {
+          episodeId: 'demo-episode-1',
+          url: '/generated/alex-clip.mp4',
+          renderedAt: new Date().toISOString(),
+          aspectRatio: '16:9',
+        },
+      ],
       createdAt: new Date(Date.now() - 1000 * 60 * 60 * 3).toISOString(),
       updatedAt: new Date().toISOString(),
     };
@@ -953,11 +1150,17 @@ export default function MovieDirector() {
       return;
     }
 
+    const runtimeSpec = resolveRuntimeFormat(
+      newProject.runtimeMinutes,
+      newProject.type,
+      newProject.format
+    );
     const treatment = DEFAULT_TREATMENTS[newProject.type](
       newProject.title.trim(),
       newProject.logline.trim(),
       newProject.berserker
     );
+    treatment.synopsis = applyRuntimeToSynopsis(treatment.synopsis, runtimeSpec);
 
     const episodeId = generateId();
     const sceneId = generateId();
@@ -982,6 +1185,7 @@ export default function MovieDirector() {
         workflowMode: 'auto' as const,
         defaultQuality: 'draft' as const,
         aspectRatio: newProject.aspectRatio || '16:9',
+        runtimeMinutes: runtimeSpec.minutes,
       },
       format: newProject.format,
       episodes: newProject.format === 'show' ? [{ id: episodeId, number: 1, title: 'Pilot', sceneIds: [sceneId] }] : [],
@@ -1015,7 +1219,7 @@ export default function MovieDirector() {
       setCurrentView('workspace');
       setActiveTab('treatment'); // LAB — Auto mode by default
       setShowNewModal(false);
-      setNewProject({ title: '', type: 'film', format: 'movie', concept: '', logline: '', styleHint: '', berserker: false, aspectRatio: '16:9' });
+      setNewProject({ title: '', type: 'film', format: 'movie', concept: '', logline: '', styleHint: '', berserker: false, aspectRatio: '16:9', runtimeMinutes: 12 });
 
       toast.success(`${project.title} is in pre-production.`, {
         id: 'create-project',
@@ -1032,6 +1236,10 @@ export default function MovieDirector() {
     setSelectedProjectId(project.id);
     setCurrentView('workspace');
     setActiveTab('treatment');
+    setStudioScope('scenes');
+    setSelectedSceneId(defaultSceneId(project, null));
+    setVideosOpen(false);
+    setFocusVideoId(null);
     setIsPlaying(false);
     setCurrentShotIndex(0);
   }
@@ -1137,6 +1345,11 @@ export default function MovieDirector() {
     );
     if (!ok) return;
 
+    const runtimeSpec = resolveRuntimeFormat(
+      selectedProject.generationSettings?.runtimeMinutes,
+      selectedProject.type,
+      selectedProject.format
+    );
     const treatment = DEFAULT_TREATMENTS[selectedProject.type](
       selectedProject.title,
       selectedProject.logline,
@@ -1146,7 +1359,7 @@ export default function MovieDirector() {
     const shots = preserveMediaOntoNewShots(selectedProject.shots, fresh);
     updateProject((p) => ({
       ...p,
-      synopsis: treatment.synopsis,
+      synopsis: applyRuntimeToSynopsis(treatment.synopsis, runtimeSpec),
       shots,
       // never clear lab / media vault fields
     }));
@@ -1164,6 +1377,7 @@ export default function MovieDirector() {
     if (!selectedProject) return;
     const hydrated = ensureProjectHierarchy(selectedProject);
     const scene =
+      (hydrated.scenes || []).find((row) => row.id === studioSceneId) ||
       (hydrated.scenes || []).find((row) => !selectedEpisodeId || row.episodeId === selectedEpisodeId) ||
       hydrated.scenes?.[0];
     const next = addShotToScene(hydrated, scene?.id || '', {
@@ -1204,8 +1418,12 @@ export default function MovieDirector() {
     );
     if (!ok) return;
 
-    const numShots =
-      selectedProject.type === 'commercial' ? 6 : selectedProject.type === 'sitcom' ? 8 : 12;
+    const runtimeSpec = resolveRuntimeFormat(
+      selectedProject.generationSettings?.runtimeMinutes,
+      selectedProject.type,
+      selectedProject.format
+    );
+    const numShots = runtimeSpec.targetShotCount;
 
     const baseShots = Array.from({ length: numShots }, (_, i) => {
       const num = i + 1;
@@ -1265,11 +1483,17 @@ export default function MovieDirector() {
     }
 
     const logline = selectedProject.logline?.trim() || selectedProject.concept || selectedProject.title;
+    const runtimeSpec = resolveRuntimeFormat(
+      selectedProject.generationSettings?.runtimeMinutes,
+      selectedProject.type,
+      selectedProject.format
+    );
     const treatment = DEFAULT_TREATMENTS[selectedProject.type](
       selectedProject.title,
       logline,
       selectedProject.berserker
     );
+    treatment.synopsis = applyRuntimeToSynopsis(treatment.synopsis, runtimeSpec);
     const fresh = createShotsFromTreatment(treatment.shots);
     const shots = preserveMediaOntoNewShots(selectedProject.shots, fresh);
     updateProject((p) => ({
@@ -1462,16 +1686,20 @@ export default function MovieDirector() {
           )
         : referenceImageUrls;
 
+    const fusedFrameUrls = isTransitionShot(shot)
+      ? continuityUrls
+      : mergeBrandFusionReferenceUrls(continuityUrls, selectedProject.brandFusion, BRAND_FUSION_EDIT_REF_CAP);
+
     const genMode = isTransitionShot(shot)
       ? 'bridge'
-      : continuityUrls.length
+      : fusedFrameUrls.length
         ? 'continuity'
         : 'generate';
 
     toast.loading(
       isTransitionShot(shot)
         ? `Editing bridge from neighbor frames (−${cost} cr)…`
-        : continuityUrls.length
+        : fusedFrameUrls.length
           ? `Surgical continuity edit (−${cost} cr)…`
           : `Generating ${genQuality} frame (−${cost} cr)…`,
       { id: `gen-img-${shotId}` }
@@ -1487,7 +1715,7 @@ export default function MovieDirector() {
           quality: genQuality,
           aspectRatio: projectAspectRatio(selectedProject),
           mode: genMode,
-          referenceImageUrls: continuityUrls.length ? continuityUrls : undefined,
+          referenceImageUrls: fusedFrameUrls.length ? fusedFrameUrls : undefined,
         }),
       });
       const data = await res.json();
@@ -1639,7 +1867,11 @@ export default function MovieDirector() {
 
     const referenceImageUrls = isTransitionShot(shot)
       ? bridgeReferenceImages(selectedProject, shot, fromShot, toShot)
-      : scenePayload?.referenceImageUrls || [];
+      : mergeBrandFusionReferenceUrls(
+          scenePayload?.referenceImageUrls || [],
+          selectedProject.brandFusion,
+          BRAND_FUSION_VIDEO_REF_CAP
+        );
 
     const referenceVoiceIds = isTransitionShot(shot)
       ? []
@@ -1669,12 +1901,13 @@ export default function MovieDirector() {
       return;
     }
 
-    if (videoEngine.includes('seedance')) {
+    const selectedEngine = engineSpec(videoEngine);
+    if (selectedEngine && !selectedEngine.caps.pinsWithRefs) {
       const hasPin = Boolean(seedImage || shot.imageUrl || scenePayload?.lastFrameUrl);
       const hasRefs = Boolean((referenceImageUrls.length ? referenceImageUrls : scenePayload?.referenceImageUrls || []).length);
       if (hasPin && hasRefs) {
-        toast.error('Seedance cannot combine first/last frame pins with reference images', {
-          description: 'Use Grok Imagine Video 1.5 for Continuity Lock, or clear one of the two Seedance modes.',
+        toast.error('This engine cannot combine first/last frame pins with reference images', {
+          description: 'Use Grok Imagine Video 1.5 for Continuity Lock, or clear one of the two modes.',
         });
         return;
       }
@@ -1703,10 +1936,11 @@ export default function MovieDirector() {
       return;
     }
 
+    const engineLabel = selectedEngine?.label || 'Grok Imagine Video 1.5';
     toast.loading(
       isTransitionShot(shot)
         ? `Generating continuity bridge (−${cost} cr)…`
-        : `Generating ${genQuality} clip on Video 1.5 (−${cost} cr)…`,
+        : `Generating ${genQuality} clip on ${engineLabel} (−${cost} cr)…`,
       { id: `gen-vid-${shotId}` }
     );
     try {
@@ -1764,8 +1998,25 @@ export default function MovieDirector() {
           : data.creditsCharged
             ? `Clip ready (−${data.creditsCharged} cr${data.isRetake ? ', retake' : ''})`
             : 'Video clip ready',
-        { id: `gen-vid-${shotId}` }
+        {
+          id: `gen-vid-${shotId}`,
+          action: {
+            label: 'Watch Now',
+            onClick: () => applyStudioView(watchClipNow(studioViewState(), shotId)),
+          },
+        }
       );
+      if (data.engine?.fallback) {
+        const usedLabel = engineSpec(data.engine.used)?.label || data.engine.used || 'Grok Imagine';
+        toast.message(`Fell back to ${usedLabel}`, {
+          description:
+            data.engine.fallback.reason === 'not_configured'
+              ? 'The selected engine is coming soon, so this clip used Grok Imagine.'
+              : data.engine.fallback.reason === 'unknown_engine'
+                ? 'The selected engine was not recognized, so this clip used Grok Imagine.'
+                : 'The selected engine failed, so this clip retried on Grok Imagine.',
+        });
+      }
       if (
         data.freeSample &&
         (data.firstCut?.freeVideosRemaining ?? 1) === 0
@@ -2198,17 +2449,17 @@ export default function MovieDirector() {
     });
   }
 
-  /** External Grok Imagine path — $0 MD credits: copy prompt, paste asset URL. */
+  /** External Grok Imagine path — 0 credits: copy prompt, paste asset URL. */
   function attachExternalAsset(shotId: string, url: string) {
     const val = url.trim();
     if (!val) return;
     const isVid = /\.mp4($|\?)/i.test(val) || /\/video/i.test(val);
     if (isVid) {
       updateShot(shotId, { videoUrl: val });
-      toast.success('External clip attached (0 MD credits)');
+      toast.success('External clip attached (0 credits)');
     } else {
       updateShot(shotId, { imageUrl: val });
-      toast.success('External frame attached (0 MD credits)');
+      toast.success('External frame attached (0 credits)');
     }
   }
 
@@ -2525,9 +2776,9 @@ export default function MovieDirector() {
   function createSocialRelease(projectId: string, note?: string) {
     const proj = projects.find(p => p.id === projectId);
     if (!proj) return;
-    const releaseText = `Just dropped my new ${proj.type} "${proj.title}" as part of my personal brand. Made with Grok. Watch the full thing + more in my channel.`;
+    const releaseText = `Now screening "${proj.title}" on MovieDirector.ai. Made with Grok Imagine. Watch the full picture on the repertory feed.`;
     navigator.clipboard.writeText(releaseText + "\n\n" + proj.logline);
-    toast.success(`Social drop prepared for "${proj.title}"`, { description: "Caption copied. Use the Social Studio to export platform packs." });
+    toast.success(`Caption pack copied for "${proj.title}"`, { description: "Paste the caption, then download the master MP4 from Publish." });
     // Switch user to social view
     setCurrentView('social');
   }
@@ -2556,6 +2807,26 @@ export default function MovieDirector() {
     }));
   }
 
+  function openMasterRenderPreview(project: Project) {
+    const clips = project.shots.map(s => s.videoUrl).filter(Boolean) as string[];
+    const stills = project.shots.filter((s) => s.imageUrl).length;
+
+    if (clips.length < 1 && stills < 1) {
+      toast.error('Need at least one generated frame or clip to render a master episode.');
+      return;
+    }
+
+    if (!token) {
+      toast.error('Sign in to render your film');
+      setShowAuthModal(true);
+      return;
+    }
+
+    setMovieRenderPhase('preview');
+    setMovieRenderProgress(0);
+    setShowMovieRender(true);
+  }
+
   async function renderFullMovie(project: Project) {
     const clips = project.shots.map(s => s.videoUrl).filter(Boolean) as string[];
     const stills = project.shots.filter((s) => s.imageUrl).length;
@@ -2572,6 +2843,7 @@ export default function MovieDirector() {
     }
 
     setShowMovieRender(true);
+    setMovieRenderPhase('running');
     setMovieRenderProgress(5);
 
     try {
@@ -2586,6 +2858,7 @@ export default function MovieDirector() {
           episodeId: selectedEpisodeId || project.episodes?.[0]?.id,
           includeOpener: true,
           includeCredits: true,
+          watermark: renderWatermarkOn ? 'on' : 'off',
         }),
       });
       const data = await res.json();
@@ -2601,12 +2874,15 @@ export default function MovieDirector() {
               url: data.outputUrl,
               renderedAt: new Date().toISOString(),
               aspectRatio: projectAspectRatio(p),
+              watermarkApplied: Boolean(data.watermarkApplied),
+              watermarkPosition: data.watermarkPosition,
+              watermarkImageUrl: data.watermarkImageUrl,
             },
           ],
         }));
         setMovieRenderProgress(100);
         toast.success('Master episode MP4 is ready');
-        setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); }, 1200);
+        setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); setMovieRenderPhase('preview'); }, 1200);
         return;
       }
 
@@ -2632,13 +2908,12 @@ export default function MovieDirector() {
         zip.file('README.txt', 
 `MovieDirector Export
 Project: ${project.title}
-To stitch into a single MP4 (requires ffmpeg):
+
+Master episode MP4 is the primary export. If this ZIP arrived, stitch locally with ffmpeg:
 
 1. Download all clips referenced in manifest.
 2. Put them in a folder.
 3. Run: ffmpeg -f concat -safe 0 -i clips.txt -c copy ${project.title.toLowerCase().replace(/\s+/g, '-')}.mp4
-
-Alternative: Set up Render worker for one-click server-side render.
 `);
         const content = await zip.generateAsync({ type: 'blob' });
         const url = URL.createObjectURL(content);
@@ -2648,7 +2923,7 @@ Alternative: Set up Render worker for one-click server-side render.
         a.click();
         setMovieRenderProgress(100);
         toast.success('Export package ready (includes ffmpeg instructions)');
-        setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); }, 1200);
+        setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); setMovieRenderPhase('preview'); }, 1200);
         return;
       }
 
@@ -2672,6 +2947,9 @@ Alternative: Set up Render worker for one-click server-side render.
                 url: job.outputUrl,
                 renderedAt: new Date().toISOString(),
                 aspectRatio: projectAspectRatio(p),
+                watermarkApplied: Boolean(job.watermarkApplied),
+                watermarkPosition: job.watermarkPosition,
+                watermarkImageUrl: job.watermarkImageUrl,
               },
             ],
           }));
@@ -2680,18 +2958,20 @@ Alternative: Set up Render worker for one-click server-side render.
           a.download = `${project.title.toLowerCase().replace(/\s+/g, '-')}.mp4`;
           a.click();
           toast.success('Full movie rendered!');
-          setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); }, 1200);
+          setTimeout(() => { setShowMovieRender(false); setMovieRenderProgress(0); setMovieRenderPhase('preview'); }, 1200);
         } else if (job.status === 'failed') {
           clearInterval(poll);
           toast.error(job.error || 'Render failed');
           setShowMovieRender(false);
           setMovieRenderProgress(0);
+          setMovieRenderPhase('preview');
         }
       }, 5000);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Render failed');
       setShowMovieRender(false);
       setMovieRenderProgress(0);
+      setMovieRenderPhase('preview');
     }
   }
 
@@ -2844,49 +3124,188 @@ Alternative: Set up Render worker for one-click server-side render.
     reorderShots(idx, newIdx);
   }
 
+  function clearPlaybackTimer() {
+    if (playbackTimerRef.current) {
+      clearTimeout(playbackTimerRef.current);
+      playbackTimerRef.current = null;
+    }
+  }
+
+  function stopPlayback() {
+    clearPlaybackTimer();
+    isPlayingRef.current = false;
+    setIsPlaying(false);
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  }
+
+  function speakShot(shot: Shot) {
+    const speakText = shot.voiceoverScript || shot.caption;
+    if (speakText && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const utterance = new SpeechSynthesisUtterance(speakText);
+      utterance.rate = 0.92;
+      window.speechSynthesis.speak(utterance);
+    }
+  }
+
+  function scheduleStillAdvance(shot: Shot) {
+    clearPlaybackTimer();
+    if (shot.videoUrl) return;
+    playbackTimerRef.current = setTimeout(() => {
+      advanceShot();
+    }, stillPlaybackMs(shot.duration));
+  }
+
+  function playShotAt(index: number) {
+    if (!selectedProject) return;
+    const shot = selectedProject.shots[index];
+    if (!shot) {
+      stopPlayback();
+      return;
+    }
+    currentShotIndexRef.current = index;
+    setCurrentShotIndex(index);
+    speakShot(shot);
+    scheduleStillAdvance(shot);
+  }
+
+  function advanceShot() {
+    if (!selectedProject || !isPlayingRef.current) return;
+    const next = nextPlayableIndex(
+      selectedProject.shots,
+      currentShotIndexRef.current + 1,
+      selectedEpisodeId
+    );
+    if (next < 0) {
+      stopPlayback();
+      return;
+    }
+    playShotAt(next);
+  }
+
+  function watchShotInScreeningRoom(shotId: string) {
+    if (!selectedProject) return;
+    const idx = selectedProject.shots.findIndex((shot) => shot.id === shotId);
+    if (idx < 0) return;
+    stopPlayback();
+    setCurrentShotIndex(idx);
+    currentShotIndexRef.current = idx;
+    setStudioScope('scenes');
+    setVideosOpen(false);
+    setActiveTab('preview');
+    setIsPlaying(true);
+    isPlayingRef.current = true;
+    window.setTimeout(() => {
+      document.getElementById('screening-room-player')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      playShotAt(idx);
+    }, 50);
+  }
+
   // Playback of sequence (uses videoUrls when available, otherwise images + captions + voiceovers)
   function togglePlayback() {
     if (!selectedProject || selectedProject.shots.length === 0) return;
-    
+
     if (isPlaying) {
-      setIsPlaying(false);
-      if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+      stopPlayback();
       return;
     }
-    
+
+    const start = firstPlayableIndex(selectedProject.shots, selectedEpisodeId);
+    if (start < 0) {
+      toast.error('Generate at least one frame or clip first to play a sequence');
+      return;
+    }
+
+    if (studioScope !== 'full') setActiveTab('preview');
+    isPlayingRef.current = true;
     setIsPlaying(true);
-    setCurrentShotIndex(0);
+    window.setTimeout(() => {
+      document.getElementById('screening-room-player')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      playShotAt(start);
+    }, 50);
+  }
 
-    let index = 0;
-    const playNext = () => {
-      if (index >= selectedProject.shots.length) {
-        setIsPlaying(false);
-        setCurrentShotIndex(0);
-        if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-        return;
+  async function sendBriefToFirstAd() {
+    if (!selectedProject) return;
+    const premise = selectedProject.logline?.trim() || selectedProject.concept?.trim();
+    if (!premise) {
+      toast.error('Add a premise or logline before sending the brief to the First AD.');
+      return;
+    }
+    const payload = buildRuntimeApiPayload({
+      runtimeMinutes: selectedProject.generationSettings?.runtimeMinutes,
+      projectType: selectedProject.type,
+      productionFormat: selectedProject.format,
+    });
+    setSendingBrief(true);
+    setLabStationRequest('script');
+    fireFirstAdPulse(token, {
+      mode: 'focused',
+      action: 'send_brief',
+      projectId: selectedProject.id,
+      isDemo: String(selectedProject.id).startsWith('demo-'),
+      context: {
+        projectTitle: selectedProject.title,
+        projectType: selectedProject.type,
+        format: selectedProject.format,
+        runtimeMinutes: payload.runtimeMinutes,
+        structure: payload.structure,
+        premise,
+        tone: selectedProject.worldBible?.tone || selectedProject.generationSettings?.directorNotes,
+      },
+    });
+    try {
+      if (token) {
+        const res = await fetch('/api/generate/script', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({
+            action: 'generate',
+            sentence: premise.slice(0, 400),
+            scope: selectedProject.format === 'show' ? 'episode' : 'episode',
+            presetId: 'auto',
+            projectId: selectedProject.id,
+            runtimeMinutes: payload.runtimeMinutes,
+            customNote: `${payload.structure.formatName}. ${payload.structure.structureLine}`.slice(0, 400),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok && data.draft) {
+          const boxes = data.draft.boxes || {};
+          const teleplay = ['beginning', 'middle', 'end']
+            .map((key) => `${key.toUpperCase()}\n${boxes[key]?.text || ''}`)
+            .join('\n\n');
+          updateProject((p) => ({
+            ...p,
+            script: teleplay,
+            synopsis: applyRuntimeToSynopsis(data.draft.logline || p.synopsis || premise, payload.structure),
+          }));
+        }
       }
-
-      setCurrentShotIndex(index);
-
-      const shot = selectedProject.shots[index];
-      
-      // Speak voiceover or caption if present
-      const speakText = shot.voiceoverScript || shot.caption;
-      if (speakText && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(speakText);
-        u.rate = 0.92;
-        window.speechSynthesis.speak(u);
-      }
-
-      const delay = Math.max(700, (shot.duration || 4) * 650);
-      setTimeout(() => {
-        index++;
-        playNext();
-      }, delay);
-    };
-
-    playNext();
+      const numShots = payload.structure.targetShotCount;
+      const baseShots = Array.from({ length: numShots }, (_, i) => {
+        const act = payload.structure.acts[Math.min(payload.structure.acts.length - 1, Math.floor((i / numShots) * payload.structure.acts.length))];
+        return {
+          id: generateId(),
+          number: i + 1,
+          description: `Shot ${i + 1} · ${act.label}: ${premise.slice(0, 90)}`,
+          camera: i % 3 === 0 ? 'Wide establishing' : i % 2 === 0 ? 'Medium tracking' : 'Intimate close-up',
+          duration: payload.structure.avgShotSeconds,
+        };
+      });
+      updateProject((p) => ({
+        ...p,
+        shots: preserveMediaOntoNewShots(p.shots, baseShots),
+        generationSettings: { ...p.generationSettings, runtimeMinutes: payload.runtimeMinutes },
+      }));
+      toast.success('First AD brief sent', {
+        description: `${payload.structure.minutes}m ${payload.structure.formatName} · ${numShots} planned shots. Lock beats before rendering.`,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not send brief to First AD');
+    } finally {
+      setSendingBrief(false);
+    }
   }
 
   // Export functions (future real render)
@@ -2931,6 +3350,44 @@ Alternative: Set up Render worker for one-click server-side render.
     ? Math.round((selectedProject.shots.filter(s => s.imageUrl).length / Math.max(1, selectedProject.shots.length)) * 100)
     : 0;
 
+  const liveProjectIds = useMemo(
+    () =>
+      (feed || [])
+        .map((item: { projectId?: string; project?: { id?: string } | null }) => item.projectId || item.project?.id || '')
+        .filter(Boolean),
+    [feed]
+  );
+  const pulseIndex = useMemo(
+    () => buildProjectIndex(projects, { liveProjectIds }),
+    [projects, liveProjectIds]
+  );
+  const unreadInbox = useMemo(
+    () => conversations.reduce((sum: number, row: { unread?: number }) => sum + (row.unread || 0), 0),
+    [conversations]
+  );
+  const activeRenders = (activeGenJob ? 1 : 0) + (showMovieRender ? 1 : 0);
+  const selectedShot = selectedProject?.shots[currentShotIndex];
+  const firstAdContext = {
+    projectTitle: selectedProject?.title,
+    projectType: selectedProject?.type,
+    viewLabel: currentView,
+    stationLabel: currentView === 'workspace' ? STUDIO_TAB_LABELS[activeTab] : undefined,
+    shotLabel: selectedShot ? `Shot ${selectedShot.number}` : undefined,
+    draftSummary: (selectedProject?.logline || selectedProject?.concept || '').slice(0, 140) || undefined,
+    runtimeMinutes: selectedProject?.generationSettings?.runtimeMinutes,
+    format: selectedProject?.format,
+  };
+
+  function jumpToProject(projectId: string) {
+    const project = projects.find((row) => row.id === projectId);
+    if (!project) {
+      setCurrentView('dashboard');
+      setSelectedProjectId(null);
+      return;
+    }
+    openProject(project);
+  }
+
   // Render
   return (
     <div className="min-h-screen flex flex-col bg-[#050505] text-white film-grain">
@@ -2938,10 +3395,21 @@ Alternative: Set up Render worker for one-click server-side render.
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
           <div className="text-xs uppercase tracking-[0.22em] text-white/45">Director console</div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
+            <StudioPulseNode
+              signedIn={Boolean(currentUser)}
+              index={pulseIndex}
+              activeRenders={activeRenders}
+              unreadInbox={unreadInbox}
+              onJump={(projectId) => jumpToProject(projectId)}
+              onOpenAllProjects={() => {
+                setFirstAdMode('all');
+                setFirstAdOpen(true);
+              }}
+            />
             <button onClick={() => { setCurrentView('dashboard'); setSelectedProjectId(null); }} className="btn-ghost rounded-full px-3 py-1">Projects</button>
             <button onClick={() => setCurrentView('ideas')} className="btn-ghost rounded-full px-3 py-1">Idea Lab</button>
             <button onClick={() => setCurrentView('social')} className="btn-ghost rounded-full px-3 py-1">Social</button>
-            <button onClick={() => { if (!currentUser) { setShowAuthModal(true); return; } setCurrentView('billing'); }} className="btn-ghost rounded-full px-3 py-1 text-[var(--gold)]">
+            <button onClick={() => setCurrentView('billing')} className="btn-ghost rounded-full px-3 py-1 text-[var(--gold)]">
               {currentUser && creditBalance !== null ? `${creditBalance} cr` : 'Pricing'}
             </button>
             <button onClick={startProductTour} className="btn-outline rounded-full px-3 py-1 text-[var(--gold)]">Tour</button>
@@ -2967,7 +3435,7 @@ Alternative: Set up Render worker for one-click server-side render.
 
             <div className="inline-flex flex-wrap items-center justify-center gap-2 mb-4">
               <div className="inline-flex items-center gap-2 px-4 py-1 rounded-full border border-white/20 text-xs tracking-[3px]">
-                GROK IMAGINE + VIDEO • UNCHAINED CREATIVE ENGINE
+                THE STUDIO FOR MOVIE DIRECTORS
               </div>
               <button
                 onClick={startProductTour}
@@ -2977,15 +3445,15 @@ Alternative: Set up Render worker for one-click server-side render.
               </button>
             </div>
 
-            <h1 className="font-display text-[72px] leading-[0.9] tracking-[-4px] font-medium mb-4">
-              MAKE THE<br />IMPOSSIBLE<br />WATCHABLE.
+            <h1 className="font-display text-[64px] md:text-[72px] leading-[0.9] tracking-[-4px] font-medium mb-4">
+              DIRECT THE<br />WHOLE PICTURE.
             </h1>
             
-            <p className="max-w-[620px] mx-auto text-2xl text-white/70 tracking-tight mb-12">
-              Create real films and sitcoms with Grok. Drop them as your personal brand content across every social platform. Your episodes become your feed.
+            <p className="max-w-[680px] mx-auto text-2xl text-white/70 tracking-tight mb-12">
+              Lock Continuity. Generate with Grok Imagine. Place sponsor breaks. Export the master episode MP4. Screen the cut on the repertory feed.
             </p>
 
-            <div className="flex flex-col sm:flex-row gap-4 justify-center">
+            <div className="flex flex-col sm:flex-row gap-4 justify-center items-center">
               <button
                 onClick={() => {
                   if (!currentUser) {
@@ -2996,53 +3464,64 @@ Alternative: Set up Render worker for one-click server-side render.
                 }}
                 className="btn-gold px-10 py-4 text-lg rounded-full flex items-center justify-center gap-3"
               >
-                CREATE YOUR FREE FIRST CUT <Wand2 className="w-5 h-5" />
+                DIRECT YOUR FREE FIRST CUT <Wand2 className="w-5 h-5" />
               </button>
-              {!currentUser && (
-                <button
-                  onClick={() => setShowAuthModal(true)}
-                  className="btn-outline px-9 py-4 text-lg rounded-full"
-                >
-                  JOIN FREE — NO CARD
-                </button>
-              )}
               <button 
                 onClick={() => {
-                  if (projects.length > 0) {
-                    openProject(projects[0]);
-                  } else if (currentUser) {
-                    setShowFirstCut(true);
+                  if (currentUser) {
+                    setCurrentView('dashboard');
+                    setSelectedProjectId(null);
                   } else {
                     setShowAuthModal(true);
                   }
                 }}
-                className="btn-outline px-9 py-4 text-lg rounded-full flex items-center justify-center gap-3"
+                className="text-sm text-white/60 hover:text-white underline-offset-4 hover:underline"
               >
-                ENTER THE VAULT
+                Open My Productions
               </button>
             </div>
             <p className="mt-6 text-sm text-white/45 max-w-xl mx-auto">
-              Free forever for planning. Free sample generations for a sitcom pilot, short film, commercial, or launch trailer.
-              Then a 7-day Creator trial → paid membership.
+              First Cut includes 5 free frames + 3 free clips. Plan for free, then start a 7-day Creator trial when you want full episode volume.
             </p>
 
-            <div className="mt-20 flex flex-wrap justify-center gap-x-12 gap-y-3 text-xs tracking-[2px] text-white/50">
-              <div>LAUNCH FILMS AS YOUR PERSONAL BRAND</div>
-              <div>SHARE EVERYWHERE — TIKTOK, REELS, X, LINKEDIN</div>
-              <div>SITCOMS AS THE NEW SOCIAL FEED</div>
-              <div>PRIVATE CHANNELS + PUBLIC DROPS</div>
-              <div>POWERED BY GROK VIDEO</div>
+            <div className="mt-16 flex flex-wrap justify-center gap-3">
+              <a
+                href="/?view=feed"
+                className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
+              >
+                REPERTORY FEED
+              </a>
+              <a
+                href="/?view=messages"
+                className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
+              >
+                DIRECTOR INBOX
+              </a>
+              <a
+                href="/commercials"
+                className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
+              >
+                SPONSOR BREAKS
+              </a>
+              <a
+                href="/?view=social"
+                className="rounded-full border border-white/15 px-4 py-2 text-[11px] tracking-[2px] text-white/70 hover:border-[var(--gold)]/50 hover:text-white"
+              >
+                SHARE EVERYWHERE — CAPTIONS + LINKS FOR TIKTOK, REELS, X, LINKEDIN
+              </a>
             </div>
           </div>
+
+          <LiveFeedPreview heading="Latest 5 Releases" kicker="Live from the repertory" />
 
           {/* Pricing teaser on landing */}
           {publicPlans.length > 0 && (
             <div className="relative z-10 w-full max-w-6xl mx-auto mt-24 mb-16 px-4 text-left">
               <div className="text-center mb-8">
                 <div className="uppercase tracking-[3px] text-xs text-[var(--gold)] mb-2">MEMBERSHIP + USAGE</div>
-                <div className="font-display text-4xl md:text-5xl tracking-tight">Plans built for big MRR</div>
+                <div className="font-display text-4xl md:text-5xl tracking-tight">Membership for the slate you direct</div>
                 <p className="text-white/50 mt-2 text-sm max-w-xl mx-auto">
-                  Monthly membership for base access. Credits for every frame and clip. Top up anytime — you control spend.
+                  Hold a monthly membership for studio access. Spend credits on every frame and clip. Top up anytime and keep spend visible.
                 </p>
               </div>
               <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -3070,10 +3549,7 @@ Alternative: Set up Render worker for one-click server-side render.
                       ))}
                     </ul>
                     <button
-                      onClick={() => {
-                        if (!currentUser) { setShowAuthModal(true); return; }
-                        setCurrentView('billing');
-                      }}
+                      onClick={() => setCurrentView('billing')}
                       className={`w-full py-2 rounded-2xl text-xs ${plan.highlighted ? 'btn-gold text-black' : 'btn-outline'}`}
                     >
                       {plan.id === 'free' ? 'Start free' : 'Choose plan'}
@@ -3086,7 +3562,7 @@ Alternative: Set up Render worker for one-click server-side render.
 
           {/* Teaser strip */}
           <div className="relative z-10 text-[10px] text-white/40 tracking-[4px] mb-8">
-            YOUR FILMS ARE YOUR PERSONAL BRAND. SHARE EVERYWHERE.
+            PUBLISH TO THE REPERTORY. COPY CAPTIONS. SCREEN THE CUT.
           </div>
         </div>
       )}
@@ -3184,19 +3660,75 @@ Alternative: Set up Render worker for one-click server-side render.
           </div>
 
           {projects.length === 0 ? (
-            <div className="text-center py-20 border border-white/10 rounded-3xl">
-              <p className="text-white/50">No projects yet. The slate is blank.</p>
+            <div>
+              <div className="mb-4 text-xs uppercase tracking-[3px] text-white/45">Starter Blueprints</div>
+              <div className="grid grid-cols-1 gap-5 md:grid-cols-2 lg:grid-cols-4">
+                {STARTER_BLUEPRINTS.map((blueprint) => (
+                  <button
+                    key={blueprint.id}
+                    type="button"
+                    onClick={() => {
+                      if (!currentUser) {
+                        setShowAuthModal(true);
+                        return;
+                      }
+                      setNewProject({
+                        title: blueprint.title,
+                        type: blueprint.type,
+                        format: blueprint.format,
+                        concept: blueprint.concept,
+                        logline: blueprint.logline,
+                        styleHint: '',
+                        berserker: false,
+                        aspectRatio: '16:9',
+                        runtimeMinutes: defaultRuntimeMinutes(blueprint.type, blueprint.format),
+                      });
+                      setShowNewModal(true);
+                    }}
+                    className="director-card overflow-hidden rounded-3xl text-left"
+                  >
+                    <div className="relative">
+                      <img src={blueprint.poster} alt="" className="aspect-video w-full object-cover" />
+                      <span className="starter-preview-badge absolute left-3 top-3">Starter Preview</span>
+                    </div>
+                    <div className="p-5">
+                      <div className="font-display text-2xl tracking-tight">{blueprint.title}</div>
+                      <p className="mt-2 line-clamp-2 text-sm text-white/60">{blueprint.logline}</p>
+                      <div className="mt-4 text-xs uppercase tracking-widest text-white/40">
+                        {blueprint.shots} shots · {blueprint.runtime}
+                      </div>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
               {projects.map((project) => {
-                const progress = Math.round((project.shots.filter(s => s.imageUrl).length / project.shots.length) * 100);
+                const progress = Math.round((project.shots.filter(s => s.imageUrl).length / Math.max(1, project.shots.length)) * 100);
+                const poster = projectPoster(project);
+                const strip = projectFilmstrip(project);
+                const runtimeSec = project.shots.reduce((sum, shot) => sum + (shot.duration || 0), 0);
                 return (
                   <div 
                     key={project.id} 
                     onClick={() => openProject(project)}
-                    className="director-card group p-6 rounded-3xl cursor-pointer flex flex-col"
+                    className="director-card group relative overflow-hidden rounded-3xl cursor-pointer flex flex-col"
                   >
+                    <div className="relative">
+                      <img src={poster.url} alt="" className="aspect-video w-full object-cover" />
+                      {poster.sample && (
+                        <span className="sample-poster-pill absolute left-3 top-3">Sample Poster</span>
+                      )}
+                    </div>
+                    <div className="flex gap-1 px-4 pt-3">
+                      {strip.map((src, idx) => (
+                        <div key={`${project.id}-strip-${idx}`} className="h-10 flex-1 overflow-hidden rounded-md border border-white/10 bg-white/5">
+                          {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : null}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex flex-1 flex-col p-6 pt-4">
                     <div className="flex justify-between items-start mb-4">
                       <div className={`type-pill ${TYPE_STYLES[project.type]}`}>{PROJECT_TYPES.find(t => t.value === project.type)?.label}</div>
                       {project.berserker && (
@@ -3209,16 +3741,17 @@ Alternative: Set up Render worker for one-click server-side render.
                     </div>
                     <p className="text-white/70 line-clamp-2 text-[15px] mb-6">{project.logline}</p>
 
-                    <div className="mt-auto pt-5 border-t border-white/10 flex items-center justify-between text-sm">
-                      <div className="flex items-center gap-2 text-white/60">
-                        <div className="flex -space-x-1">
-                          {Array.from({ length: Math.min(5, project.shots.length) }).map((_, i) => (
-                            <div key={i} className="w-2 h-2 rounded-full bg-white/30 ring-1 ring-[#050505]" />
-                          ))}
-                        </div>
-                        {project.shots.length} SHOTS • {Math.floor(totalRuntime / 60)}m
+                    <div className="mt-auto pt-5 border-t border-white/10">
+                      <div className="mb-2 h-1.5 overflow-hidden rounded-full bg-white/10">
+                        <div className="h-full rounded-full bg-[var(--gold)]" style={{ width: `${progress}%` }} />
+                      </div>
+                      <div className="flex items-center justify-between text-sm">
+                      <div className="text-white/60">
+                        {project.shots.length} SHOTS • {Math.floor(runtimeSec / 60)}m
                       </div>
                       <div className="text-[var(--gold)] text-xs tracking-widest">{progress}% BOARDED</div>
+                      </div>
+                    </div>
                     </div>
 
                     <div onClick={(e) => { e.stopPropagation(); deleteProject(project.id); }} 
@@ -3254,13 +3787,13 @@ Alternative: Set up Render worker for one-click server-side render.
       {/* CHANNELS — Optional Director's Club (not paywall-first identity) */}
       {currentView === 'channels' && (
         <div className="max-w-7xl mx-auto px-8 py-12">
+          {!currentUser && <ChannelsPreviewBand />}
           <div className="flex items-end justify-between mb-8">
             <div>
-              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">OPTIONAL · DIRECTOR&apos;S CLUB</div>
-              <div className="text-6xl font-display tracking-[-2.5px]">Your Channels</div>
+              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">SERIES HOME</div>
+              <div className="text-6xl font-display tracking-[-2.5px]">Your Series</div>
               <p className="text-white/60 text-sm mt-2 max-w-xl">
-                Public feed first — that&apos;s how you feel like a director. Channels are optional deep cuts
-                (full seasons, extras) when you&apos;re ready. Beta: free; payments later.
+                Publish to the repertory feed first. Open a series when you want a home for full seasons, extras, and returning viewers.
               </p>
             </div>
             <button onClick={() => setShowChannelModal(true)} className="btn-gold px-8 py-3 rounded-full flex items-center gap-2">
@@ -3288,11 +3821,11 @@ Alternative: Set up Render worker for one-click server-side render.
           {channels.length === 0 ? (
             <div className="p-16 text-center border border-white/10 rounded-3xl">
               <Globe className="mx-auto mb-4 opacity-40" />
-              <p className="text-xl">No club yet — and that&apos;s fine.</p>
+              <p className="text-xl">No series yet. Direct the first episode.</p>
               <p className="text-white/50 text-sm mt-2 max-w-md mx-auto">
-                Publish to the public repertory first. Open a Director&apos;s Club only if you want a home for full seasons or extras.
+                Publish to the repertory first. Open a series when you want a home for full seasons or extras.
               </p>
-              <button onClick={() => setShowChannelModal(true)} className="mt-6 btn-outline px-6 py-2 rounded-2xl">Optional: start a series club</button>
+              <button onClick={() => setShowChannelModal(true)} className="mt-6 btn-outline px-6 py-2 rounded-2xl">Start a series</button>
               <button onClick={() => setCurrentView('feed')} className="mt-3 block mx-auto text-sm text-[var(--gold)] hover:underline">See the public feed →</button>
             </div>
           ) : (
@@ -3304,7 +3837,7 @@ Alternative: Set up Render worker for one-click server-side render.
                     <div className="flex justify-between">
                       <div>
                         <div className="font-display text-4xl tracking-tight">{ch.name}</div>
-                        <div className="text-white/60 mt-1">Beta • ${ch.price ?? 9}/mo • {ch.projectIds.length} episodes • {ch.subscriberCount ?? 0} subscribers</div>
+                        <div className="text-white/60 mt-1">{ch.projectIds.length} episodes • {ch.subscriberCount ?? 0} subscribers</div>
                       </div>
                       <div className="text-right text-xs text-white/50">PRIVATE</div>
                     </div>
@@ -3332,7 +3865,7 @@ Alternative: Set up Render worker for one-click server-side render.
                     </div>
 
                     <div className="mt-6 pt-4 border-t border-white/10 text-xs text-white/50 flex justify-between items-center">
-                      <div>{ch.subscriberCount ?? 0} subscribers • $${ch.price ?? 9}/mo (beta)</div>
+                      <div>{ch.subscriberCount ?? 0} subscribers</div>
                       <button
                         onClick={() => {
                           if (!currentUser) return;
@@ -3377,206 +3910,123 @@ Alternative: Set up Render worker for one-click server-side render.
 
       {/* IDEA LAB — Full AI for turning ideas into sitcoms, movies, commercials */}
       {currentView === 'ideas' && (
-        <div className="max-w-5xl mx-auto px-8 py-12">
-          <div className="font-display text-7xl tracking-[-3px] mb-2">Idea Lab</div>
-          <p className="text-2xl text-white/70 max-w-xl">Use Grok to turn any spark into full shows, commercials, and consistent universes.</p>
-
-          <div className="grid md:grid-cols-2 gap-6 mt-12">
-            <div className="director-card p-8 rounded-3xl">
-              <div className="uppercase tracking-widest text-xs text-[var(--gold)]">SITCOM MODE</div>
-              <div className="text-3xl font-display mt-3 mb-6 tracking-tight">Turn anything into a serialized sitcom</div>
-              <div className="space-y-3 text-sm text-white/80">
-                <div>• Generate season arc + 8 episode ideas</div>
-                <div>• Create recurring characters with consistency baked in</div>
-                <div>• Cold opens, A/B plots, tags automatically</div>
-                <div>• "Everyone has an episode" publishing model</div>
-              </div>
-              <button onClick={() => { setCurrentView('dashboard'); setShowNewModal(true); }} className="mt-8 btn-gold px-8 py-2.5 rounded-2xl text-sm">Start a new sitcom project</button>
-            </div>
-
-            <div className="director-card p-8 rounded-3xl">
-              <div className="uppercase tracking-widest text-xs text-[var(--cyan)]">COMMERCIAL + MOVIE MODE</div>
-              <div className="text-3xl font-display mt-3 mb-6 tracking-tight">Fast high-impact assets</div>
-              <ul className="space-y-2 text-sm">
-                <li>Brand fusion movies</li>
-                <li>15s / 30s / 60s variants</li>
-                <li>Multiple tones from same script</li>
-                <li>Reusable media assets across campaigns</li>
-              </ul>
-              <button onClick={() => { setCurrentView('dashboard'); }} className="mt-8 btn-outline px-8 py-2.5 rounded-2xl text-sm">Go to projects</button>
-            </div>
-          </div>
-
-          <div className="mt-10 text-xs text-white/50">Open any project and use the new CAST + VOICE + GENERATE SITCOM IDEAS buttons for powerful AI-assisted creation.</div>
-        </div>
+        <IdeaLabShowcase
+          signedIn={Boolean(currentUser)}
+          token={token}
+          onAuthRequired={() => setShowAuthModal(true)}
+          onCreatedProject={(raw) => {
+            const project = normalizeProject(raw);
+            if (!isValidObjectId(project.id)) {
+              toast.error('Server returned an invalid project id. Try again.');
+              return;
+            }
+            setProjects((prev) => [project, ...prev.filter((p) => !String(p.id).startsWith('demo-'))]);
+            setSelectedProjectId(project.id);
+            setCurrentView('workspace');
+            setActiveTab('treatment');
+          }}
+          onFirstCut={() => {
+            if (!currentUser) {
+              setShowAuthModal(true);
+              return;
+            }
+            setShowFirstCut(true);
+          }}
+          onViewPricing={() => setCurrentView('billing')}
+          onStartFree={() => {
+            if (!currentUser) {
+              setShowAuthModal(true);
+              return;
+            }
+            setCurrentView('dashboard');
+          }}
+        />
       )}
 
       {/* SOCIAL STUDIO — Personal brand films + social drops */}
       {currentView === 'social' && (
-        <div className="max-w-7xl mx-auto px-8 py-12">
-          {!currentUser && (
-            <div className="mb-8 p-5 rounded-2xl border border-[var(--gold)]/30 bg-[#111] text-center">
-              <p className="text-white/70 mb-3">Sign in to share your production series across TikTok, Reels, X, LinkedIn, and more.</p>
-              <button onClick={() => setShowAuthModal(true)} className="btn-gold px-8 py-2 rounded-full text-sm text-black">Join free</button>
-            </div>
-          )}
-          <div className="flex items-end justify-between mb-8">
-            <div>
-              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">PERSONAL BRAND CINEMA</div>
-              <div className="text-6xl font-display tracking-[-2.5px]">Social Studio</div>
-              <p className="text-xl text-white/70 mt-2 max-w-xl">Turn your films into personal brand content. Drop episodes, teasers, and full movies across every platform.</p>
-            </div>
-            <button onClick={() => setCurrentView('dashboard')} className="btn-outline px-6 py-3 rounded-full">Browse your films</button>
-          </div>
-
-          {/* Quick Launch from existing projects */}
-          <div className="mb-12">
-            <div className="uppercase tracking-[3px] text-xs text-white/50 mb-3">LAUNCH A FILM AS YOUR PERSONAL BRAND</div>
-            <div className="grid md:grid-cols-3 gap-4">
-              {projects.length > 0 ? projects.slice(0,6).map(proj => (
-                <div key={proj.id} onClick={() => { setSelectedProjectId(proj.id); setCurrentView('workspace'); setActiveTab('publish'); }} 
-                     className="director-card p-6 rounded-3xl cursor-pointer hover:border-[var(--gold)] transition-all group">
-                  <div className={`type-pill ${TYPE_STYLES[proj.type]} mb-3`}>{proj.type.toUpperCase()}</div>
-                  <div className="font-display text-3xl tracking-tight group-hover:text-[var(--gold)]">{proj.title}</div>
-                  <div className="text-sm text-white/60 mt-2 line-clamp-2">{proj.logline}</div>
-                  <div className="mt-4 text-[var(--gold)] text-sm flex items-center gap-2">Launch to social →</div>
-                </div>
-              )) : <div className="text-white/50">Create a project first to launch it socially.</div>}
-            </div>
-          </div>
-
-          {/* Social Cuts + Platform Tools */}
-          <div className="mb-12">
-            <div className="font-display text-4xl tracking-tight mb-4">Platform-Optimized Cuts</div>
-            <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-5">
-              {PLATFORMS.map(p => (
-                <div key={p.id} className="director-card p-6 rounded-3xl">
-                  <div className="flex justify-between items-start">
-                    <div>
-                      <div className="font-semibold text-xl">{p.label}</div>
-                      <div className="text-[var(--cyan)] text-sm">{p.ratio}</div>
-                    </div>
-                    <div className="text-xs px-3 py-1 border border-white/20 rounded">{p.desc}</div>
-                  </div>
-                  <div className="mt-6 text-sm text-white/70">
-                    Vertical/social cuts are made <strong className="text-white/90">inside MovieDirector</strong> with the same Grok engine — never leave the site.
-                  </div>
-                  <button
-                    onClick={() => {
-                      const proj = projects.find((pr) => isValidObjectId(pr.id)) || projects[0];
-                      if (!proj) {
-                        toast.error('Create a project first');
-                        setShowNewModal(true);
-                        return;
-                      }
-                      if (!token || !isValidObjectId(proj.id)) {
-                        toast.error('Open a cloud-saved project, then generate the cut in Clips');
-                        setShowNewModal(true);
-                        return;
-                      }
-                      setSelectedProjectId(proj.id);
-                      setCurrentView('workspace');
-                      setActiveTab('clips');
-                      toast.success(`${p.label} cut — generate in MovieDirector`, {
-                        description: `9:16 / short-hook energy. Use GENERATE FRAME then GENERATE VIDEO on your best shot. Everything runs on MD (Grok API under the hood).`,
-                      });
-                    }}
-                    className="mt-4 btn-gold text-black px-5 py-1.5 text-sm rounded-2xl"
-                  >
-                    GENERATE {p.label.toUpperCase()} CUT ON MD
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* Personal Brand Pack + Captions */}
-          <div>
-            <div className="font-display text-4xl tracking-tight mb-4">Personal Brand Pack Generator</div>
-            <p className="text-white/70 mb-6">Instant ready-to-post packages. Pick a film and get hooks, full captions, thumbnails, and CTAs for every platform.</p>
-
-            {projects[0] && (
-              <div className="director-card p-8 rounded-3xl">
-                <div className="mb-4">Using: <span className="font-semibold">{projects[0].title}</span></div>
-                
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div>
-                    <div className="uppercase text-xs tracking-widest mb-2 text-white/50">SAMPLE CAPTIONS (click to copy full pack)</div>
-                    {PLATFORMS.slice(0,4).map(plat => {
-                      const cap = generateSocialCaptions(projects[0], plat.id);
-                      return (
-                        <button key={plat.id} onClick={() => { navigator.clipboard.writeText(cap); toast.success(`Copied ${plat.label} caption`); }}
-                                className="block w-full text-left mb-3 p-4 rounded-2xl bg-black/40 hover:bg-black/60 text-sm border border-white/10">
-                          <span className="font-semibold text-[var(--gold)]">{plat.label}:</span> {cap.slice(0, 120)}...
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <div>
-                    <div className="uppercase text-xs tracking-widest mb-2 text-white/50">THUMBNAIL PROMPTS</div>
-                    <button
-                      onClick={() => {
-                        const proj = projects[0];
-                        if (!proj || !token || !isValidObjectId(proj.id)) {
-                          toast.error('Need a cloud-saved project to generate thumbnails on MD');
-                          return;
-                        }
-                        setSelectedProjectId(proj.id);
-                        setCurrentView('workspace');
-                        setActiveTab('clips');
-                        toast.success('Thumbnail = Generate Frame on MD', {
-                          description: 'Use GENERATE FRAME on a key shot. No external Grok site required.',
-                        });
-                      }}
-                      className="btn-outline w-full mb-4 py-3 text-left px-5 rounded-2xl"
-                    >
-                      Generate scroll-stopping thumbnail on MD
-                    </button>
-
-                    <div className="uppercase text-xs tracking-widest mb-2 text-white/50">ONE-CLICK ACTIONS</div>
-                    <div className="flex flex-wrap gap-3">
-                      <button onClick={() => createSocialRelease(projects[0].id)} className="btn-gold text-black px-6 py-2 rounded-2xl text-sm">LAUNCH AS PERSONAL BRAND DROP</button>
-                      <button onClick={() => { const cuts = generateSocialCuts(projects[0]); navigator.clipboard.writeText(JSON.stringify(cuts, null, 2)); toast("Social cut plan copied"); }} className="btn-outline px-5 py-2 rounded-2xl text-sm">Export Cut Plan</button>
-                    </div>
-
-                    <div className="mt-6 text-xs text-white/50">People will discover your films through your personal brand on TikTok, Reels, X, LinkedIn, etc. Each drop points back to your channel for the full series.</div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Vision callout */}
-          <div className="mt-12 text-center text-white/60 text-sm">
-            This is how creators will build audiences in 2026. One film at a time. Your episodes become your content feed.
-          </div>
-        </div>
+        <SocialStudioShowcase
+          signedIn={Boolean(currentUser)}
+          projects={projects}
+          platforms={PLATFORMS.map((platform, idx) => ({
+            ...platform,
+            poster: ['/generated/alex-ref.jpg', '/generated/1.jpg', '/generated/2.jpg', '/generated/3.jpg', '/generated/4.jpg', '/generated/1.jpg'][idx],
+            vertical: platform.ratio.startsWith('9:16'),
+          }))}
+          onAuthRequired={() => setShowAuthModal(true)}
+          onBrowseProjects={() => setCurrentView('dashboard')}
+          onOpenPublish={(proj) => {
+            setSelectedProjectId(proj.id);
+            setCurrentView('workspace');
+            setActiveTab('publish');
+          }}
+          onGenerateCut={(platform) => {
+            const proj = projects.find((pr) => isValidObjectId(pr.id)) || projects[0];
+            if (!proj) {
+              toast.error('Create a project first');
+              setShowNewModal(true);
+              return;
+            }
+            if (!token || !isValidObjectId(proj.id)) {
+              toast.error('Open a cloud-saved project, then generate the cut in Clips');
+              setShowNewModal(true);
+              return;
+            }
+            setSelectedProjectId(proj.id);
+            setCurrentView('workspace');
+            setActiveTab('clips');
+            toast.success(`${platform.label} cut — generate in MovieDirector`, {
+              description: '9:16 / short-hook energy. Use GENERATE FRAME then GENERATE VIDEO on your best shot, then download the MP4.',
+            });
+          }}
+          onCopyCaption={(project, platformId, label) => {
+            navigator.clipboard.writeText(generateSocialCaptions(project, platformId));
+            toast.success(`Copied ${label} caption`);
+          }}
+          onCopyPack={(project) => createSocialRelease(project.id)}
+          onExportCutPlan={(project) => {
+            navigator.clipboard.writeText(JSON.stringify(generateSocialCuts(project), null, 2));
+            toast('Social cut plan copied');
+          }}
+          onGenerateThumbnail={(proj) => {
+            if (!token || !isValidObjectId(proj.id)) {
+              toast.error('Need a cloud-saved project to generate thumbnails in the studio');
+              return;
+            }
+            setSelectedProjectId(proj.id);
+            setCurrentView('workspace');
+            setActiveTab('clips');
+            toast.success('Thumbnail = Generate Frame in the studio', {
+              description: 'Use GENERATE FRAME on a key shot. No external Grok site required.',
+            });
+          }}
+          captionFor={generateSocialCaptions}
+        />
       )}
 
       {/* MAIN FEED — Repertory catalog (anti-decay), not a death-by-timeline social feed */}
       {currentView === 'feed' && (
         <div className="max-w-6xl mx-auto px-8 py-12">
-          <div className="flex flex-wrap items-end justify-between gap-4 mb-4">
+          <LiveFeedPreview heading="Latest 5 Releases" kicker="Latest posted" embedded />
+          <div className="mt-12 flex flex-wrap items-end justify-between gap-4 mb-4">
             <div>
-              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">THE SOCIAL FEED</div>
-              <div className="text-6xl font-display tracking-[-2.5px]">Everyone&apos;s Films</div>
+              <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">REPERTORY FEED</div>
+              <div className="text-6xl font-display tracking-[-2.5px]">Now Screening</div>
             </div>
             <div className="text-sm text-white/60 max-w-xs text-right">
-              Revolving repertory — if people still watch it, it can return to the marquee.
+              Screen the work. Rate the craft. Message the director.
             </div>
           </div>
-          <p className="text-[11px] text-white/40 mb-8 max-w-2xl leading-relaxed">
-            Not a death-timeline. A year-old film that still gets watched can pop up again.
-            Ranked by craft, <em>still playing</em> (recent watches/rewatches), second screenings for under-seen work,
-            and a light premiere spotlight — never a penalty for age.
+          <p className="text-sm text-white/55 mb-8 max-w-2xl leading-relaxed">
+            A repertory for directors. Premieres take the marquee, still-playing titles return, and strong work stays in rotation.
+            Sign in to rate, discuss, and open the Director Inbox.
           </p>
 
           {!currentUser && (
             <div className="mb-6 p-6 bg-[#111] rounded-2xl text-center border border-[var(--gold)]/20">
-              <p className="text-white/80 mb-3">Join like any social platform — rate films, discuss, message creators, and share your series.</p>
+              <p className="text-white/80 mb-3">Join the repertory. Rate films, discuss the cut, and message directors in the Inbox.</p>
               <button onClick={() => setShowAuthModal(true)} className="btn-gold px-8 py-2 rounded-full text-sm text-black">
-                Create free account
+                Direct your free First Cut
               </button>
             </div>
           )}
@@ -3589,11 +4039,9 @@ Alternative: Set up Render worker for one-click server-side render.
 
           {feed.length === 0 ? (
             <div className="text-center py-20 border border-white/10 rounded-3xl px-6">
-              <p className="text-white/60 mb-2">{feedDegraded ? 'No titles available while the archive reconnects.' : 'No films in the feed yet.'}</p>
+              <p className="text-white/60 mb-2">{feedDegraded ? 'No titles available while the archive reconnects.' : 'The repertory is waiting for its first premiere.'}</p>
               <p className="text-sm text-white/40 mb-6 max-w-md mx-auto">
-                Path: create a cloud project → generate at least one frame or clip → workspace{' '}
-                <strong className="text-white/60">LAUNCH</strong> tab →{' '}
-                <strong className="text-white/60">Publish to Main Public Feed</strong>.
+                Direct a picture, generate a frame or clip, then publish to the repertory feed.
               </p>
               {currentUser ? (
                 <button
@@ -3729,8 +4177,7 @@ Alternative: Set up Render worker for one-click server-side render.
           )}
 
           <div className="mt-12 text-xs text-white/50 text-center max-w-lg mx-auto leading-relaxed">
-            Social heart of the studio: publish once, stay in the repertory. Great work keeps circulating —
-            it does not expire because the algorithm got bored.
+            Publish once. Stay in the repertory. Strong work keeps screening.
           </div>
         </div>
       )}
@@ -3738,13 +4185,14 @@ Alternative: Set up Render worker for one-click server-side render.
       {/* MESSAGES — Direct messaging system between users/creators */}
       {currentView === 'messages' && (
         <div className="max-w-5xl mx-auto px-8 py-12">
-          <div className="font-display text-5xl tracking-[-2px] mb-2">Messages</div>
-          <p className="text-white/60 text-sm mb-8">Connect with creators. Discuss films. Build your audience.</p>
+          <div className="uppercase tracking-[4px] text-xs text-[var(--gold)] mb-1">SIGNED-IN DIRECTORS</div>
+          <div className="font-display text-5xl tracking-[-2px] mb-2">Director Inbox</div>
+          <p className="text-white/60 text-sm mb-8">Message directors 1:1. Open a thread from a film, keep unread counts in view, and answer the people who screened your work.</p>
           
           {!currentUser ? (
             <div className="director-card p-8 rounded-3xl text-center">
-              <p className="text-white/70 mb-4">Messaging works like any social app — sign in to chat with filmmakers.</p>
-              <button onClick={() => setShowAuthModal(true)} className="btn-gold px-8 py-2 rounded-full text-sm text-black">Create account</button>
+              <p className="text-white/70 mb-4">Sign in to open the Director Inbox and message filmmakers directly.</p>
+              <button onClick={() => setShowAuthModal(true)} className="btn-gold px-8 py-2 rounded-full text-sm text-black">Open the Inbox</button>
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -3777,7 +4225,7 @@ Alternative: Set up Render worker for one-click server-side render.
                   </div>
                 )}
                 {conversations.length === 0 ? (
-                  <div className="text-sm text-white/60">No conversations yet. Open a film in the Feed and message the creator.</div>
+                  <div className="text-sm text-white/60">No threads yet. Open a film on the repertory feed and message the director.</div>
                 ) : (
                   conversations.map((c: { userId: string; username: string; displayName?: string; lastMessage: string; unread: number }) => (
                     <div 
@@ -3841,11 +4289,16 @@ Alternative: Set up Render worker for one-click server-side render.
       )}
 
       {/* WORKSPACE — The real director's room */}
+      {currentView === 'workspace' && !currentUser && !selectedProject && (
+        <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8">
+          <StudioPreviewBand />
+        </div>
+      )}
       {currentView === 'workspace' && selectedProject && (
         <div className="flex-1 flex flex-col">
           {/* Project Header */}
           <div className="border-b border-white/10 bg-[#0a0a0a]">
-            <div className="max-w-7xl mx-auto px-8 py-5 flex items-center justify-between">
+            <div className="max-w-7xl mx-auto px-4 py-5 flex flex-wrap items-center justify-between gap-4 sm:px-8">
               <div className="flex items-center gap-5">
                 <button onClick={() => { setCurrentView('dashboard'); setSelectedProjectId(null); }} className="btn-ghost p-2 -ml-2">
                   <ArrowLeft className="w-5 h-5" />
@@ -3859,7 +4312,7 @@ Alternative: Set up Render worker for one-click server-side render.
                 </div>
               </div>
 
-              <div className="flex items-center gap-6 text-sm">
+              <div className="flex flex-wrap items-center gap-4 text-sm sm:gap-6">
                 {token && isValidObjectId(selectedProject.id) && saveStatus !== 'idle' && (
                   <div className={`text-xs ${saveStatus === 'error' ? 'text-red-400' : 'text-white/40'}`}>
                     {saveStatus === 'saving' ? 'Saving…' : 'Save failed'}
@@ -3882,19 +4335,128 @@ Alternative: Set up Render worker for one-click server-side render.
                 </button>
                 <button onClick={togglePlayback} className="btn-gold flex items-center gap-2 px-7 py-2 rounded-full text-base">
                   {isPlaying ? <Pause className="w-4 h-4"/> : <Play className="w-4 h-4"/>} 
-                  PLAY SEQUENCE
+                  {playSequenceLabel(isPlaying, clipCount(selectedProject.shots, selectedEpisodeId))}
                 </button>
               </div>
             </div>
 
-            <StudioRail activeTab={activeTab} onTab={setActiveTab} />
+            <StudioRail
+              activeTab={activeTab}
+              onTab={(tab) => {
+                stopPlayback();
+                applyStudioView(applyStudioTabNavigation(studioViewState(), tab));
+              }}
+            />
           </div>
 
+            <StudioViewSwitcher
+              scope={studioScope}
+              fullLabel={fullViewLabel}
+              scenes={studioScenes}
+              selectedSceneId={studioSceneId}
+              videoCount={studioVideoLibrary.totalCount}
+              onScope={(scope) => {
+                stopPlayback();
+                applyStudioView(selectStudioScope(studioViewState(), scope));
+              }}
+              onScene={(sceneId) => {
+                stopPlayback();
+                applyStudioView(jumpToStudioScene(studioViewState(), sceneId, activeTab === 'clips' ? 'clips' : 'storyboard'));
+              }}
+              onWatchVideos={() => applyStudioView(openWatchVideos(studioViewState()))}
+            />
+
           {/* TAB CONTENT */}
-          <div className="flex-1 max-w-7xl mx-auto px-8 py-9 w-full">
+          <div className="flex-1 max-w-7xl mx-auto px-4 py-9 w-full sm:px-8">
+            {studioScope === 'full' && (
+              <FullProjectView
+                project={selectedProject}
+                fullLabel={fullViewLabel}
+                scenes={studioScenes}
+                shot={selectedProject.shots[currentShotIndex]}
+                currentShotIndex={currentShotIndex}
+                isPlaying={isPlaying}
+                clipCount={clipCount(selectedProject.shots, selectedEpisodeId)}
+                aspectRatio={projectAspectRatio(selectedProject)}
+                brandWatermark={brandWatermark}
+                watermarkOn={renderWatermarkOn}
+                onPlaySequence={togglePlayback}
+                onSelectShot={(idx) => {
+                  setCurrentShotIndex(idx);
+                  currentShotIndexRef.current = idx;
+                  if (isPlayingRef.current) playShotAt(idx);
+                }}
+                onVideoEnded={advanceShot}
+                onJumpToScene={(sceneId, shotId) => {
+                  applyStudioView(jumpToStudioScene(studioViewState(), sceneId, 'storyboard'));
+                  if (shotId) {
+                    window.setTimeout(() => {
+                      document.getElementById(`shot-card-${shotId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                    }, 60);
+                  }
+                }}
+                onRenderWhole={() => openMasterRenderPreview(selectedProject)}
+                onRenderMaster={() => openMasterRenderPreview(selectedProject)}
+                onToggleWatermark={() => setRenderWatermarkOn((v) => !v)}
+              />
+            )}
             {/* CONCEPT LABORATORY — pre-production stations */}
-            {activeTab === 'treatment' && (
+            {studioScope !== 'full' && activeTab === 'treatment' && (
               <div>
+                <ProductionControlDeck
+                  project={selectedProject}
+                  videoEngine={videoEngine}
+                  genQuality={genQuality}
+                  watermarkOn={renderWatermarkOn}
+                  brandWatermark={brandWatermark}
+                  beatLockStatus={{
+                    ...beatLockStatus,
+                    episodeLocked: Boolean(selectedProject.generationSettings?.beatsLocked),
+                  }}
+                  sendingBrief={sendingBrief}
+                  onChangeType={(type) =>
+                    updateProject((p) => ({
+                      ...p,
+                      type,
+                      generationSettings: {
+                        ...p.generationSettings,
+                        runtimeMinutes: defaultRuntimeMinutes(type, p.format),
+                      },
+                    }))
+                  }
+                  onChangeFormat={(format) =>
+                    updateProject((p) => ({
+                      ...p,
+                      format,
+                      type: format === 'show' ? 'sitcom' : p.type,
+                      generationSettings: {
+                        ...p.generationSettings,
+                        runtimeMinutes: defaultRuntimeMinutes(format === 'show' ? 'sitcom' : p.type, format),
+                      },
+                    }))
+                  }
+                  onChangeRuntime={(minutes) =>
+                    updateProject((p) => {
+                      const spec = resolveRuntimeFormat(minutes, p.type, p.format);
+                      return {
+                        ...p,
+                        synopsis: applyRuntimeToSynopsis(p.synopsis || p.logline, spec),
+                        generationSettings: { ...p.generationSettings, runtimeMinutes: minutes },
+                      };
+                    })
+                  }
+                  onSendBrief={() => void sendBriefToFirstAd()}
+                  onLockBeats={() => {
+                    updateProject((p) => ({
+                      ...p,
+                      generationSettings: { ...p.generationSettings, beatsLocked: true },
+                    }));
+                    toast.success('Beats and shots locked', {
+                      description: 'Refine pins if needed, then render the whole episode when you are ready.',
+                    });
+                  }}
+                  onRenderEpisode={() => openMasterRenderPreview(selectedProject)}
+                />
                 <ShowMovieBoard
                   project={selectedProject}
                   selectedEpisodeId={selectedEpisodeId}
@@ -3912,16 +4474,32 @@ Alternative: Set up Render worker for one-click server-side render.
                     }
                   />
                 </div>
+                {shouldOfferBrandFusion(selectedProject.type) && (
+                  <BrandFusionUploader
+                    project={selectedProject}
+                    token={token}
+                    onUpdate={updateProject}
+                    onAuthRequired={() => setShowAuthModal(true)}
+                    prominent={selectedProject.type === 'brand-fusion'}
+                  />
+                )}
                 <ConceptLaboratory
                   project={selectedProject}
                   token={token}
                   onUpdate={updateProject}
-                  onGoStoryboard={() => setActiveTab('storyboard')}
+                  onGoStoryboard={() => {
+                    setStudioScope('scenes');
+                    setActiveTab('storyboard');
+                  }}
                   onGoEnsemble={() => setActiveTab('cast')}
                   onGoClips={() => setActiveTab('clips')}
                   onRunAutoBuild={runAutoBuild}
                   onCreditBalance={(n) => setCreditBalance(n)}
                   onAuthRequired={() => setShowAuthModal(true)}
+                  requestedStation={labStationRequest}
+                  onBeatLockStatus={(status) =>
+                    setBeatLockStatus((prev) => ({ ...prev, ...status }))
+                  }
                 />
 
                 <div className="max-w-5xl mt-10 pt-8 border-t border-white/10 space-y-6">
@@ -4017,11 +4595,17 @@ Alternative: Set up Render worker for one-click server-side render.
             )}
 
             {/* STORYBOARD (enhanced with character tags) */}
-            {activeTab === 'storyboard' && (
+            {studioScope !== 'full' && activeTab === 'storyboard' && (
               <div>
                 <div className="flex justify-between items-center mb-6 flex-wrap gap-2">
                   <div>
-                    <div className="text-sm text-white/60">STORYBOARD / SHOT LIST — {selectedProject.shots.length} SHOTS • ONE CONSISTENT WORLD</div>
+                    <div className="text-sm text-white/60">
+                      STORYBOARD / SHOT LIST — {sceneScopedShots.length} SHOTS
+                      {studioScenes.find((scene) => scene.id === studioSceneId)
+                        ? ` · SCENE ${studioScenes.find((scene) => scene.id === studioSceneId)?.number}`
+                        : ''}
+                      {' '}• ONE CONSISTENT WORLD
+                    </div>
                     <div className="font-display text-4xl tracking-tight">Every frame must earn its place.</div>
                     <p className="text-xs text-white/45 mt-1 max-w-xl">
                       Planner edge: lock dialogue, cast tags, and transitions here before spending.
@@ -4079,7 +4663,10 @@ Alternative: Set up Render worker for one-click server-side render.
                     onCreditBalance={(n) => setCreditBalance(n)}
                     onAuthRequired={() => setShowAuthModal(true)}
                     compact
-                    onGoStoryboard={() => setActiveTab('storyboard')}
+                    onGoStoryboard={() => {
+                    setStudioScope('scenes');
+                    setActiveTab('storyboard');
+                  }}
                   />
                   <div className="grid lg:grid-cols-2 gap-4 my-4">
                     <DirectorsMarkPanel project={selectedProject} onUpdate={updateProject} />
@@ -4107,11 +4694,16 @@ Alternative: Set up Render worker for one-click server-side render.
 
                 <div className="storyboard-grid">
                   <AnimatePresence>
-                    {(selectedEpisodeId ? shotsForEpisode(selectedProject, selectedEpisodeId) : selectedProject.shots).map((shot) => (
+                    {sceneScopedShots.map((shot) => (
                       <div id={`shot-card-${shot.id}`} key={shot.id} className={`shot-card rounded-2xl overflow-hidden flex flex-col ${shot.imageUrl ? 'has-image' : ''}`}>
                         <div className={`${aspectFrameClass(projectAspectRatio(selectedProject))} bg-black relative flex items-center justify-center overflow-hidden`}>
-                          {shot.imageUrl ? (
-                            <img src={shot.imageUrl} alt={shot.description} className="w-full h-full object-cover" />
+                          {shot.imageUrl || shot.videoUrl ? (
+                            <ShotClipPreview
+                              imageUrl={shot.imageUrl}
+                              videoUrl={shot.videoUrl}
+                              alt={shot.description}
+                              compact
+                            />
                           ) : (
                             <div className="text-center px-6">
                               <Film className="mx-auto mb-3 w-9 h-9 text-white/30" />
@@ -4144,6 +4736,34 @@ Alternative: Set up Render worker for one-click server-side render.
                           )}
 
                           <div className="text-xs text-white/60 mb-2 font-mono">{shot.camera} • {shot.duration}s</div>
+
+                          <DirectorControlsBar
+                            value={normalizeDirectorControls(shot.directorControls || DEFAULT_DIRECTOR_CONTROLS)}
+                            onChange={(directorControls) => {
+                              const previous = normalizeDirectorControls(shot.directorControls);
+                              updateShot(shot.id, { directorControls });
+                              const payload = directorTrainingPayload({
+                                shotId: shot.id,
+                                shotNumber: shot.number,
+                                controls: directorControls,
+                                target: 'video',
+                              });
+                              if (!payload) return;
+                              fireTrainingFeedback(token, {
+                                surface: 'director_controls',
+                                action: 'edit',
+                                mode: 'shot',
+                                projectId: selectedProject.id,
+                                isDemo: String(selectedProject.id).startsWith('demo-'),
+                                beforeText: JSON.stringify(previous),
+                                afterText: payload.summary,
+                                chosenOutput: payload.directive,
+                                rejectedOutput: JSON.stringify(previous),
+                                input: payload,
+                                output: { directive: payload.directive },
+                              });
+                            }}
+                          />
 
                           {/* Script control — dialogue always editable (from Lab or inline) */}
                           <div className="mb-2">
@@ -4392,9 +5012,27 @@ Alternative: Set up Render worker for one-click server-side render.
                                   ? 'RETAKE BRIDGE CLIP'
                                   : 'ANIMATE BRIDGE'
                                 : shot.videoUrl
-                                  ? 'RETAKE VIDEO'
+                                  ? 'Retake Clip'
                                   : 'ANIMATE TO VIDEO'}
                             </button>
+                            {shot.videoUrl && (
+                              <>
+                                <button
+                                  type="button"
+                                  onClick={() => watchShotInScreeningRoom(shot.id)}
+                                  className="flex-1 btn-gold text-xs py-2 rounded-xl min-w-[40%] text-black"
+                                >
+                                  Watch in Screening Room
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => downloadShotClip(shot.videoUrl!, shot.number)}
+                                  className="flex-1 btn-outline text-xs py-2 rounded-xl min-w-[40%]"
+                                >
+                                  Download Clip
+                                </button>
+                              </>
+                            )}
                             <button onClick={() => deleteShot(shot.id)} className="btn-ghost p-2 text-white/50 hover:text-red-500"><Trash2 className="w-3.5 h-3.5"/></button>
                           </div>
                           {!isTransitionShot(shot) && (
@@ -4432,7 +5070,7 @@ Alternative: Set up Render worker for one-click server-side render.
 
                           <div className="mt-2 p-2 rounded-xl border border-white/10 bg-black/50 space-y-1">
                             <div className="text-[9px] uppercase tracking-wider text-white/40">
-                              External Grok Imagine · 0 MD credits
+                              External Grok Imagine · 0 credits
                             </div>
                             <input
                               placeholder="Paste frame or .mp4 URL from grok.com / Imagine"
@@ -4448,7 +5086,7 @@ Alternative: Set up Render worker for one-click server-side render.
                               }}
                             />
                             <div className="text-[9px] text-white/35 leading-snug">
-                              MD credits = in-app Grok + TTS. Free: plan, cast, bridges, paste Imagine assets, then
+                              Credits power in-app Grok and voice. Free: plan, cast, bridges, paste Imagine assets, then
                               assemble.
                             </div>
                           </div>
@@ -4461,7 +5099,7 @@ Alternative: Set up Render worker for one-click server-side render.
             )}
 
             {/* CLIP LAB */}
-            {activeTab === 'clips' && (
+            {studioScope !== 'full' && activeTab === 'clips' && (
               <div className="max-w-3xl">
                 <div className="mb-8">
                   <div className="uppercase text-xs tracking-[3px] text-[var(--cyan)]">CLIP LAB — FULL AI VIDEO</div>
@@ -4492,25 +5130,40 @@ Alternative: Set up Render worker for one-click server-side render.
                   paidAccess={hasPaidGenerationAccess({ plan: userPlan, creditBalance })}
                   trialTokensRemaining={trialTokensRemaining}
                   seedanceConflict={Boolean(
-                    videoEngine.includes('seedance') &&
+                    engineSpec(videoEngine) &&
+                    !engineSpec(videoEngine)?.caps.pinsWithRefs &&
                     selectedProject.shots.some((s) => s.imageUrl) &&
                     ((selectedProject.assetRig?.plates || []).length > 0)
                   )}
                 />
                 {selectedProject.shots.filter(s => s.imageUrl).length === 0 && <div className="p-12 border border-white/10 rounded-3xl text-center text-white/50">Generate frames first.</div>}
                 <div className="space-y-4">
-                  {(selectedEpisodeId ? shotsForEpisode(selectedProject, selectedEpisodeId) : selectedProject.shots).filter(s => s.imageUrl).map(shot => (
+                  {sceneScopedShots.filter(s => s.imageUrl).map(shot => (
                     <div key={shot.id} className="director-card p-6 rounded-2xl flex gap-8 items-center">
-                      <div className={`w-64 flex-shrink-0 video-frame rounded-xl overflow-hidden ${aspectFrameClass(projectAspectRatio(selectedProject))}`}><img src={shot.imageUrl} className="w-full" alt="" /></div>
+                      <div className={`w-80 flex-shrink-0 video-frame rounded-xl overflow-hidden ${aspectFrameClass(projectAspectRatio(selectedProject))}`}>
+                        <ShotClipPreview imageUrl={shot.imageUrl} videoUrl={shot.videoUrl} alt={shot.description} />
+                      </div>
                       <div className="flex-1">
                         <div className="font-mono text-xs text-white/50">SHOT {shot.number}</div>
                         <div className="text-lg tracking-tight mb-1 line-clamp-2">{shot.description}</div>
                         <div className="text-sm text-white/60 mb-4">{shot.camera} • {shot.duration}s</div>
-                        <div className="flex gap-3">
-                          <button onClick={() => generateVideoClip(shot.id)} disabled={!!shot.videoUrl} className="btn-gold px-7 py-1.5 rounded-2xl text-sm text-black">GENERATE GROK VIDEO CLIP</button>
+                        <div className="flex flex-wrap gap-3">
+                          <button onClick={() => generateVideoClip(shot.id)} className="btn-gold px-7 py-1.5 rounded-2xl text-sm text-black">
+                            {shot.videoUrl ? 'Retake Clip' : 'GENERATE GROK VIDEO CLIP'}
+                          </button>
                           <button onClick={() => { navigator.clipboard.writeText(generateVideoPrompt(shot)); toast("Prompt copied"); }} className="btn-outline px-5 py-1.5 rounded-2xl text-sm">COPY VIDEO PROMPT</button>
+                          {shot.videoUrl && (
+                            <>
+                              <button type="button" onClick={() => watchShotInScreeningRoom(shot.id)} className="btn-outline px-5 py-1.5 rounded-2xl text-sm">
+                                Watch in Screening Room
+                              </button>
+                              <button type="button" onClick={() => downloadShotClip(shot.videoUrl!, shot.number)} className="btn-outline px-5 py-1.5 rounded-2xl text-sm">
+                                Download Clip
+                              </button>
+                            </>
+                          )}
                         </div>
-                        {shot.videoUrl && <div className="text-xs text-[var(--cyan)] mt-2">Clip ready — reusable media asset</div>}
+                        {shot.videoUrl && <div className="text-xs text-[var(--cyan)] mt-2">Clip ready — play it here, watch in the Screening Room, or download.</div>}
                       </div>
                     </div>
                   ))}
@@ -4519,7 +5172,7 @@ Alternative: Set up Render worker for one-click server-side render.
             )}
 
             {/* ENSEMBLE ATELIER — Style DNA + Persona Forge + The Company + Voice Lab */}
-            {activeTab === 'cast' && (
+            {studioScope !== 'full' && activeTab === 'cast' && (
               <div className="max-w-5xl">
                 <div className="mb-8 p-5 rounded-3xl border border-white/10 bg-black/40">
                   <div className="text-[10px] tracking-[3px] uppercase text-[var(--gold)] mb-1">
@@ -4669,7 +5322,7 @@ Alternative: Set up Render worker for one-click server-side render.
             )}
 
             {/* CAST LOCK — character consistency only */}
-            {activeTab === 'chars' && (
+            {studioScope !== 'full' && activeTab === 'chars' && (
               <>
               <IdentityBanksPanel
                 project={selectedProject}
@@ -4688,7 +5341,7 @@ Alternative: Set up Render worker for one-click server-side render.
             )}
 
             {/* SETS — environment consistency only */}
-            {activeTab === 'lock' && (
+            {studioScope !== 'full' && activeTab === 'lock' && (
               <ContinuityLockPanel
                 project={selectedProject}
                 token={token}
@@ -4696,7 +5349,7 @@ Alternative: Set up Render worker for one-click server-side render.
               />
             )}
 
-            {activeTab === 'sets' && (
+            {studioScope !== 'full' && activeTab === 'sets' && (
               <EnvironmentStudio
                 project={selectedProject}
                 onUpdate={updateProject}
@@ -4706,7 +5359,7 @@ Alternative: Set up Render worker for one-click server-side render.
             )}
 
             {/* MARKETING STUDIO — short-form / ads / brand */}
-            {activeTab === 'ads' && (
+            {studioScope !== 'full' && activeTab === 'ads' && (
               <div>
                 <CommercialBreakEditor
                   project={selectedProject}
@@ -4717,7 +5370,10 @@ Alternative: Set up Render worker for one-click server-side render.
                   <MarketingStudio
                     project={selectedProject}
                     onUpdate={updateProject}
-                    onGoStoryboard={() => setActiveTab('storyboard')}
+                    onGoStoryboard={() => {
+                    setStudioScope('scenes');
+                    setActiveTab('storyboard');
+                  }}
                     onGoClips={() => setActiveTab('clips')}
                     onGoLab={() => setActiveTab('treatment')}
                   />
@@ -4726,7 +5382,7 @@ Alternative: Set up Render worker for one-click server-side render.
             )}
 
             {/* VOICEOVERS — browser preview + xAI TTS studio voices */}
-            {activeTab === 'voice' && (
+            {studioScope !== 'full' && activeTab === 'voice' && (
               <div className="max-w-3xl">
                 <div className="mb-6">
                   <div className="uppercase tracking-[3px] text-xs text-[var(--violet)]">VOICEOVER STUDIO</div>
@@ -4794,8 +5450,15 @@ Alternative: Set up Render worker for one-click server-side render.
             )}
 
             {/* ASSEMBLE + MOVIE RENDER (Pro workflow) */}
-            {activeTab === 'timeline' && (
+            {studioScope !== 'full' && activeTab === 'timeline' && (
               <div>
+                <div className="mb-4">
+                  <EpisodeReadinessChecklist
+                    project={selectedProject}
+                    brandWatermark={brandWatermark}
+                    renderWatermarkOn={renderWatermarkOn}
+                  />
+                </div>
                 <div className="flex justify-between items-center mb-6">
                   <div>
                     <div className="font-display text-4xl tracking-tight">Assemble &amp; Render Full Movie</div>
@@ -4811,8 +5474,18 @@ Alternative: Set up Render worker for one-click server-side render.
                     >
                       {activeGenJob ? `GENERATING ${activeGenJob.progress}%` : 'BATCH GENERATE ALL CLIPS'}
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setRenderWatermarkOn((v) => !v)}
+                      className={`rounded-2xl px-4 py-2 text-xs uppercase tracking-widest ${
+                        renderWatermarkOn ? 'bg-[var(--gold)] text-black' : 'btn-outline'
+                      }`}
+                      title="Flip Brand Watermark off for a clean master"
+                    >
+                      Brand Watermark: {renderWatermarkOn ? 'On' : 'Off'}
+                    </button>
                     <button 
-                      onClick={() => renderFullMovie(selectedProject)} 
+                      onClick={() => openMasterRenderPreview(selectedProject)} 
                       disabled={selectedProject.shots.filter(s => s.videoUrl || s.imageUrl).length < 1}
                       className="btn-gold px-8 py-2 rounded-2xl text-sm text-black flex items-center gap-2 disabled:opacity-40"
                       title="Bake a master episode MP4 with opener, commercials, and loudness normalize"
@@ -4821,6 +5494,15 @@ Alternative: Set up Render worker for one-click server-side render.
                     </button>
                   </div>
                 </div>
+
+                {!brandWatermark.imageUrl && currentUser && (
+                  <div className="mb-4 text-xs text-white/50">
+                    No Brand Watermark yet.{' '}
+                    <button type="button" className="text-[var(--gold)] underline" onClick={() => openProfile(currentUser.username)}>
+                      Upload a logo in Studio Profile
+                    </button>
+                  </div>
+                )}
 
                 <div className="mb-4 p-4 rounded-2xl border border-[var(--gold)]/25 bg-[var(--gold)]/5 text-sm text-white/65 max-w-3xl">
                   <strong className="text-[var(--gold)]">AI render</strong> stitches your live clips in
@@ -4856,36 +5538,50 @@ Alternative: Set up Render worker for one-click server-side render.
                   </div>
                 </div>
 
-                <div className={`video-frame ${aspectFrameClass(projectAspectRatio(selectedProject))} rounded-3xl mb-6 overflow-hidden flex items-center justify-center bg-black max-h-[440px]`}>
-                  {selectedProject.shots[currentShotIndex] ? (
-                    <div className="relative w-full h-full flex items-center justify-center">
-                      {selectedProject.shots[currentShotIndex].videoUrl ? (
-                        <video src={selectedProject.shots[currentShotIndex].videoUrl} className="max-h-full" autoPlay={isPlaying} controls={!isPlaying} />
-                      ) : selectedProject.shots[currentShotIndex].imageUrl ? (
-                        <img src={selectedProject.shots[currentShotIndex].imageUrl} className="max-h-full object-contain" />
-                      ) : <div className="text-white/40">No media</div>}
+                <ScreeningRoomPlayer
+                  shot={selectedProject.shots[currentShotIndex]}
+                  shots={selectedProject.shots}
+                  currentShotIndex={currentShotIndex}
+                  isPlaying={isPlaying}
+                  aspectRatio={projectAspectRatio(selectedProject)}
+                  brandWatermark={brandWatermark}
+                  watermarkOn={renderWatermarkOn}
+                  onSelectShot={(idx) => {
+                    setCurrentShotIndex(idx);
+                    currentShotIndexRef.current = idx;
+                  }}
+                  onVideoEnded={advanceShot}
+                />
+              </div>
+            )}
 
-                      {selectedProject.shots[currentShotIndex].voiceoverScript && (
-                        <div className="absolute bottom-8 left-1/2 -translate-x-1/2 bg-black/80 px-6 py-2 max-w-[80%] text-center italic text-sm">{selectedProject.shots[currentShotIndex].voiceoverScript}</div>
-                      )}
-                    </div>
-                  ) : null}
+            {studioScope !== 'full' && activeTab === 'preview' && (
+              <div>
+                <div className="mb-6">
+                  <div className="text-[10px] uppercase tracking-[3px] text-[var(--gold)]">Screening Room</div>
+                  <div className="font-display text-4xl tracking-tight">Play the sequence</div>
+                  <p className="mt-2 text-sm text-white/55">Clips play to the end, then the sequence advances. Stills hold for the shot duration.</p>
                 </div>
-
-                <div className="timeline-strip p-4 rounded-3xl flex gap-2 overflow-x-auto">
-                  {selectedProject.shots.map((shot, idx) => (
-                    <div key={shot.id} onClick={() => { setCurrentShotIndex(idx); }} className={`timeline-shot min-w-[160px] p-3 rounded-xl text-xs ${idx===currentShotIndex ? 'ring ring-[var(--gold)]' : ''}`}>
-                      <div>SHOT {shot.number} • {shot.duration}s</div>
-                      <div className="line-clamp-2 text-white/70 mt-1">{shot.description}</div>
-                      {shot.voiceoverScript && <div className="text-[10px] text-[var(--violet)] mt-1">VO</div>}
-                    </div>
-                  ))}
-                </div>
+                <ScreeningRoomPlayer
+                  shot={selectedProject.shots[currentShotIndex]}
+                  shots={selectedProject.shots}
+                  currentShotIndex={currentShotIndex}
+                  isPlaying={isPlaying}
+                  aspectRatio={projectAspectRatio(selectedProject)}
+                  brandWatermark={brandWatermark}
+                  watermarkOn={renderWatermarkOn}
+                  onSelectShot={(idx) => {
+                    setCurrentShotIndex(idx);
+                    currentShotIndexRef.current = idx;
+                    if (isPlayingRef.current) playShotAt(idx);
+                  }}
+                  onVideoEnded={advanceShot}
+                />
               </div>
             )}
 
             {/* PUBLISH — to Channels + media assets */}
-            {activeTab === 'publish' && (
+            {studioScope !== 'full' && activeTab === 'publish' && (
               <div className="max-w-3xl">
                   {selectedProject.masterRenders?.[0]?.url && (
                     <div className="mb-6 overflow-hidden rounded-3xl border border-white/10 bg-black">
@@ -4893,13 +5589,13 @@ Alternative: Set up Render worker for one-click server-side render.
                     </div>
                   )}
                   <div className="text-5xl font-display tracking-tight mb-3">Publish &amp; Monetize</div>
-                <p className="text-white/70">Turn finished projects into private subscription series.</p>
+                <p className="text-white/70">Publish to the repertory feed, place sponsor breaks, and add the picture to your series.</p>
 
                 <div className="mt-9">
                   <div className="uppercase text-xs tracking-widest mb-3">YOUR CHANNELS</div>
                   {channels.length > 0 ? channels.map(ch => (
                     <div key={ch.id} className="flex items-center justify-between bg-[#111] p-4 rounded-2xl mb-3">
-                      <div>{ch.name} — Beta, free</div>
+                      <div>{ch.name}</div>
                       <button onClick={() => addProjectToChannel(ch.id, selectedProject.id)} className="btn-gold text-xs px-5 py-1.5 rounded-xl text-black">ADD THIS PROJECT TO CHANNEL</button>
                     </div>
                   )) : <div className="text-white/50">Create a channel from the top nav.</div>}
@@ -4952,12 +5648,12 @@ Alternative: Set up Render worker for one-click server-side render.
               </div>
             )}
 
-            {activeTab === 'trail' && selectedProject && (
+            {studioScope !== 'full' && activeTab === 'trail' && selectedProject && (
               <AuthorshipTrailPanel projectId={selectedProject.id} token={token} />
             )}
 
             {/* API */}
-            {activeTab === 'api' && (
+            {studioScope !== 'full' && activeTab === 'api' && (
               <div className="max-w-3xl">
                 <div className="font-display text-6xl tracking-[-2.5px] mb-4">Director API</div>
                 <p className="text-xl text-white/70">Programmatically direct films. Perfect for agents, studios, and automation.</p>
@@ -4968,8 +5664,40 @@ Alternative: Set up Render worker for one-click server-side render.
                     <div>Create project with title, logline, type, concept. Returns projectId.</div>
                   </div>
                   <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/generate/engines</div>
+                    <div>List Grok Imagine, Seedance, and additional video engines with capability chips. Unconfigured engines stay disabled as Coming soon.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/generate/video</div>
+                    <div>Generate one shot. Pass model as a catalog id such as grok-imagine-video-1.5, bytedance/seedance-2.5, bytedance/seedance-2.6, bytedance/seedance-2.6-flash, meta/muse-video-2, runway/gen-4.5, runway/seedance-2.5, minimax/h3, ltx/2.5-fast, pixverse/v7, wan/2.7, or wan/3.0-prime. Response includes engine.requested, engine.used, and engine.fallback. Unknown or unconfigured engines fall back to Grok Imagine. Pin and reference conflicts stay 400.</div>
+                  </div>
+                  <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/generate/batch</div>
                     <div>Queue Grok video generation for multiple shots. Polling via /api/generate/jobs/:id</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/generate/script</div>
+                    <div>Write or refine a free script draft from one sentence. Body: action generate|refine, sentence, scope scene|episode|season, presetId auto or a preset id. Returns draft, presetMatched, presetAuto.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/training/feedback</div>
+                    <div>Record director accept, edit, beat lock, regenerate, or publish feedback for the directing agent. Requires a signed-in session. Skips demo projects and opted-out accounts.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/first-ad</div>
+                    <div>Log a First AD / Studio Pulse planning interaction. No generation spend.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/admin/training-data/export</div>
+                    <div>Admin unload of PII-stripped training JSONL. Query: format raw|sft|dpo, surface, since, until, limit. Auth: ops bearer key.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/admin/training-data/stats</div>
+                    <div>Admin counts for training events by surface and type, plus SFT-ready and DPO-ready pair totals.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/health</div>
+                    <div>Launch readiness probe. Includes videoEngines booleans for each provider and the list of enabled engine ids.</div>
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/publish</div>
@@ -4993,7 +5721,11 @@ Alternative: Set up Render worker for one-click server-side render.
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/render</div>
-                    <div>Bake a master episode MP4 (masterEpisode, episodeId) or queue the stitch worker. Poll GET /api/render/:id.</div>
+                    <div>Bake a master episode MP4 (masterEpisode, episodeId). Pass watermark on|off to stamp or skip the Brand Watermark. Poll GET /api/render/:id. ZIP package is the fallback export.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET/PATCH /api/users/me · POST/DELETE /api/users/me/watermark</div>
+                    <div>Read and update Brand Watermark settings. Upload a PNG, WebP, or JPEG logo up to 2MB, or remove the current mark.</div>
                   </div>
                   <div>
                     <div className="font-mono text-[var(--gold)] mb-1">Channels &amp; Social</div>
@@ -5002,7 +5734,7 @@ Alternative: Set up Render worker for one-click server-side render.
                 </div>
 
                 <div className="mt-6 p-4 border border-white/10 rounded-2xl text-xs text-white/60">
-                  Current auth: Bearer JWT (from login). Dedicated API keys coming in this phase.
+                  Authenticate with the Bearer JWT from login.
                 </div>
 
                 <div className="mt-4 text-xs">
@@ -5017,15 +5749,45 @@ curl -X POST /api/generate/batch \\
                 </div>
 
                 <button onClick={copyApiExample} className="btn-gold mt-6 px-8 py-3 rounded-2xl text-sm text-black">COPY CURL EXAMPLE</button>
-                <div className="text-[10px] mt-2 text-white/40">These routes are production-ready. Next: proper API keys + /v1 surface.</div>
+                <div className="text-[10px] mt-2 text-white/40">Use these routes with your signed-in session token.</div>
               </div>
             )}
           </div>
 
+          <WatchVideosDrawer
+            open={videosOpen}
+            fullLabel={fullViewLabel}
+            library={studioVideoLibrary}
+            focusVideoId={focusVideoId}
+            posterUrl={selectedProject.shots.find((shot) => shot.imageUrl)?.imageUrl}
+            onClose={() => applyStudioView(closeWatchVideos(studioViewState()))}
+            onWatchInScreeningRoom={(shotId) => {
+              applyStudioView(closeWatchVideos(studioViewState()));
+              watchShotInScreeningRoom(shotId);
+            }}
+            onJumpToScene={(sceneId, shotId) => {
+              applyStudioView(jumpToStudioScene(studioViewState(), sceneId, 'storyboard'));
+              if (shotId) {
+                window.setTimeout(() => {
+                  document.getElementById(`shot-card-${shotId}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                }, 60);
+              }
+            }}
+            onJumpToAnimate={() => {
+              const shot = firstShotReadyToAnimate(selectedProject, selectedEpisodeId);
+              const sceneId = shot ? sceneIdForShot(selectedProject, shot.id, selectedEpisodeId) : studioSceneId;
+              applyStudioView(jumpToStudioScene(studioViewState(), sceneId || studioSceneId || 'scene-1', shot?.imageUrl ? 'clips' : 'storyboard'));
+              if (shot) {
+                const idx = selectedProject.shots.findIndex((row) => row.id === shot.id);
+                if (idx >= 0) setCurrentShotIndex(idx);
+              }
+            }}
+          />
+
           {/* Footer bar for the workspace */}
           <div className="border-t border-white/10 py-4 text-xs text-white/40 px-8 flex items-center justify-between max-w-7xl mx-auto w-full">
-            <div>Every episode becomes social currency. One day posts will feel small.</div>
-            <div>POWERED BY GROK • BERSERKER EDITION</div>
+            <div>Publish to the repertory. Credit your sponsors. Keep directing.</div>
+            <div>POWERED BY GROK IMAGINE</div>
           </div>
         </div>
       )}
@@ -5110,7 +5872,10 @@ curl -X POST /api/generate/batch \\
                       <div className="mb-4 grid grid-cols-2 gap-3">
                         <button
                           type="button"
-                          onClick={() => setNewProject({ ...newProject, format: 'movie', type: newProject.type === 'sitcom' ? 'film' : newProject.type })}
+                          onClick={() => {
+                            const type = newProject.type === 'sitcom' ? 'film' : newProject.type;
+                            setNewProject({ ...newProject, format: 'movie', type, runtimeMinutes: defaultRuntimeMinutes(type, 'movie') });
+                          }}
                           className={`rounded-2xl border p-4 text-left ${newProject.format === 'movie' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
                         >
                           <div className="text-sm font-semibold tracking-wider">MOVIE</div>
@@ -5118,7 +5883,7 @@ curl -X POST /api/generate/batch \\
                         </button>
                         <button
                           type="button"
-                          onClick={() => setNewProject({ ...newProject, format: 'show', type: 'sitcom' })}
+                          onClick={() => setNewProject({ ...newProject, format: 'show', type: 'sitcom', runtimeMinutes: defaultRuntimeMinutes('sitcom', 'show') })}
                           className={`rounded-2xl border p-4 text-left ${newProject.format === 'show' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
                         >
                           <div className="text-sm font-semibold tracking-wider">SHOW</div>
@@ -5137,7 +5902,7 @@ curl -X POST /api/generate/batch \\
                           <button
                             key={t.value}
                             type="button"
-                            onClick={() => setNewProject({ ...newProject, type: t.value })}
+                            onClick={() => setNewProject({ ...newProject, type: t.value, runtimeMinutes: defaultRuntimeMinutes(t.value, newProject.format) })}
                             className={`rounded-2xl border p-4 text-left transition-all sm:p-5 ${
                               newProject.type === t.value
                                 ? 'border-[var(--gold)] bg-white/5'
@@ -5145,9 +5910,30 @@ curl -X POST /api/generate/batch \\
                             }`}
                           >
                             <div className="mb-1 text-sm font-semibold tracking-wider">{t.label}</div>
-                            <div className="text-sm text-white/60">{t.desc}</div>
+                            <div className="text-sm text-white/60">
+                              {t.value === newProject.type
+                                ? `${defaultRuntimeMinutes(t.value, newProject.format)}m default · ${t.desc}`
+                                : t.desc}
+                            </div>
                           </button>
                         ))}
+                      </div>
+                      <div className="mt-5">
+                        <div className="mb-2 text-xs tracking-widest text-white/50">RUNTIME LENGTH</div>
+                        <div className="flex flex-wrap gap-2">
+                          {([5, 7, 12, 18, 22] as RuntimeMinutes[]).map((minutes) => (
+                            <button
+                              key={minutes}
+                              type="button"
+                              onClick={() => setNewProject({ ...newProject, runtimeMinutes: minutes })}
+                              className={`rounded-full px-4 py-2 text-sm ${
+                                newProject.runtimeMinutes === minutes ? 'bg-[var(--gold)] text-black' : 'border border-white/15 text-white/70'
+                              }`}
+                            >
+                              {minutes}m
+                            </button>
+                          ))}
+                        </div>
                       </div>
                     </div>
 
@@ -5200,14 +5986,68 @@ curl -X POST /api/generate/batch \\
       {/* Movie Render Progress Modal (realistic orchestration UX) */}
       <AnimatePresence>
         {showMovieRender && (
-          <div className="fixed inset-0 bg-black/95 z-[200] flex items-center justify-center">
-            <div className="text-center max-w-md">
-              <div className="text-2xl mb-4">Rendering Full Film...</div>
-              <div className="h-2 bg-white/10 rounded mb-3 overflow-hidden">
-                <div className="h-2 bg-[var(--gold)] transition-all" style={{width: `${movieRenderProgress}%`}} />
-              </div>
-              <div className="text-sm text-white/60">{movieRenderProgress}% — Stitching {selectedProject?.shots.filter(s=>s.videoUrl).length || 0} clips into one coherent movie</div>
-              <div className="mt-6 text-xs text-white/40">This is the magic: Grok Imagine generates the footage. We orchestrate the film.</div>
+          <div className="fixed inset-0 bg-black/95 z-[200] flex items-center justify-center p-6">
+            <div className="w-full max-w-lg text-center">
+              {movieRenderPhase === 'preview' ? (
+                <>
+                  <div className="text-2xl mb-4">Review master episode</div>
+                  <div className="relative mb-4 overflow-hidden rounded-2xl border border-white/10 bg-black aspect-video">
+                    {selectedProject?.shots[currentShotIndex]?.videoUrl ? (
+                      <video src={selectedProject.shots[currentShotIndex].videoUrl} className="h-full w-full object-contain" muted playsInline />
+                    ) : selectedProject?.shots[currentShotIndex]?.imageUrl ? (
+                      <img src={selectedProject.shots[currentShotIndex].imageUrl} alt="" className="h-full w-full object-contain" />
+                    ) : (
+                      <div className="flex h-full items-center justify-center text-white/40">Episode preview</div>
+                    )}
+                    <BrandWatermarkOverlay settings={brandWatermark} enabled={renderWatermarkOn} />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRenderWatermarkOn((v) => !v)}
+                    className={`mb-4 rounded-full px-4 py-1.5 text-xs uppercase tracking-widest ${
+                      renderWatermarkOn ? 'bg-[var(--gold)] text-black' : 'border border-white/20 text-white/70'
+                    }`}
+                  >
+                    Brand Watermark: {renderWatermarkOn ? 'On' : 'Off'}
+                  </button>
+                  {!brandWatermark.imageUrl && currentUser && (
+                    <div className="mb-4 text-xs text-white/50">
+                      <button type="button" className="text-[var(--gold)] underline" onClick={() => { setShowMovieRender(false); openProfile(currentUser.username); }}>
+                        Upload a Brand Watermark in Studio Profile
+                      </button>
+                    </div>
+                  )}
+                  {selectedProject && (
+                    <div className="mb-4 text-left">
+                      <EpisodeReadinessChecklist
+                        project={selectedProject}
+                        brandWatermark={brandWatermark}
+                        renderWatermarkOn={renderWatermarkOn}
+                        compact
+                      />
+                    </div>
+                  )}
+                  <div className="flex justify-center gap-3">
+                    <button type="button" onClick={() => setShowMovieRender(false)} className="btn-outline rounded-xl px-5 py-2 text-sm">Cancel</button>
+                    <button
+                      type="button"
+                      onClick={() => selectedProject && renderFullMovie(selectedProject)}
+                      className="btn-gold rounded-xl px-5 py-2 text-sm text-black"
+                    >
+                      Render Master Episode
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="text-2xl mb-4">Rendering Full Film...</div>
+                  <div className="h-2 bg-white/10 rounded mb-3 overflow-hidden">
+                    <div className="h-2 bg-[var(--gold)] transition-all" style={{width: `${movieRenderProgress}%`}} />
+                  </div>
+                  <div className="text-sm text-white/60">{movieRenderProgress}% — Stitching {selectedProject?.shots.filter(s=>s.videoUrl).length || 0} clips into one coherent movie</div>
+                  <div className="mt-6 text-xs text-white/40">This is the magic: Grok Imagine generates the footage. We orchestrate the film.</div>
+                </>
+              )}
             </div>
           </div>
         )}
@@ -5218,10 +6058,9 @@ curl -X POST /api/generate/batch \\
         {showChannelModal && (
           <div className="fixed inset-0 bg-black/90 z-[110] flex items-center justify-center p-6">
             <motion.div initial={{opacity:0, y:20}} animate={{opacity:1,y:0}} className="bg-[#0a0a0a] border border-white/10 rounded-3xl max-w-md w-full p-8">
-              <div className="font-display text-4xl tracking-tight mb-2">Director&apos;s Club</div>
+              <div className="font-display text-4xl tracking-tight mb-2">Your Series</div>
               <p className="text-sm text-white/60 mb-8">
-                Optional series home — not required to be a director. Keep your best work free on the public feed;
-                stash full seasons or extras here when you want. Beta: free while we build payments.
+                Open a series home for full seasons and extras. Keep premieres on the repertory feed, then add titles here when the slate grows.
               </p>
 
               <input value={newChannel.name} onChange={e => setNewChannel({...newChannel, name: e.target.value})} placeholder="Series name e.g. Night Shift at the Museum" className="director-input w-full px-5 py-3 text-xl rounded-2xl mb-4" />
@@ -5229,7 +6068,7 @@ curl -X POST /api/generate/batch \\
 
               <div className="flex gap-3">
                 <button onClick={() => setShowChannelModal(false)} className="flex-1 py-3 text-white/70">Cancel</button>
-                <button onClick={createChannel} className="flex-1 btn-gold py-3 rounded-2xl text-black">CREATE CLUB</button>
+                <button onClick={createChannel} className="flex-1 btn-gold py-3 rounded-2xl text-black">CREATE SERIES</button>
               </div>
             </motion.div>
           </div>
@@ -5273,7 +6112,7 @@ curl -X POST /api/generate/batch \\
           await refreshBilling(data.token);
           const bal = (data.user as { creditBalance?: number }).creditBalance;
           toast.success(`Welcome, Director @${data.user.username}`, {
-            description: 'Create your free First Cut sample — no card required.',
+            description: 'Direct your free First Cut — 5 free frames + 3 free clips. Join the repertory feed and the Director Inbox.',
           });
 
           // New directors → First Cut walkthrough (genius free path)
@@ -5339,6 +6178,85 @@ curl -X POST /api/generate/batch \\
         onNext={goTourNext}
         onPrev={goTourPrev}
         onGoTo={(i) => setTourStep(i)}
+      />
+
+      <FirstADBar
+        signedIn={Boolean(currentUser)}
+        token={token}
+        projectId={selectedProject?.id || selectedProjectId}
+        project={
+          selectedProject
+            ? snapshotProjectForCoach(selectedProject, {
+                brandWatermarkEnabled: brandWatermark.enabled,
+                brandWatermarkHasImage: Boolean(brandWatermark.imageUrl),
+              })
+            : null
+        }
+        open={firstAdOpen}
+        mode={firstAdMode}
+        context={firstAdContext}
+        index={pulseIndex}
+        onOpenChange={setFirstAdOpen}
+        onModeChange={setFirstAdMode}
+        onBuildFromSentence={() => {
+          setCurrentView('ideas');
+          setFirstAdOpen(false);
+        }}
+        onTightenCliffhanger={() => {
+          setCurrentView(selectedProject ? 'workspace' : 'ideas');
+          if (selectedProject) setActiveTab('treatment');
+          setFirstAdOpen(false);
+        }}
+        onResumeNextShot={() => {
+          if (!selectedProject) {
+            setCurrentView('dashboard');
+            setFirstAdOpen(false);
+            return;
+          }
+          const nextIdx = selectedProject.shots.findIndex((shot) => !shot.videoUrl);
+          setCurrentShotIndex(nextIdx >= 0 ? nextIdx : 0);
+          setCurrentView('workspace');
+          setStudioScope('scenes');
+          if (nextIdx >= 0) setSelectedSceneId(sceneIdForShot(selectedProject, selectedProject.shots[nextIdx].id, selectedEpisodeId));
+          setActiveTab('storyboard');
+          setFirstAdOpen(false);
+        }}
+        onCoachJump={(action: FirstAdCoachAction, shotId?: string) => {
+          if (!selectedProject) {
+            setCurrentView('dashboard');
+            setFirstAdOpen(false);
+            return;
+          }
+          setCurrentView('workspace');
+          setStudioScope(action === 'open-preview' || action === 'render-episode' ? 'full' : 'scenes');
+          if (action === 'open-fusion') {
+            setActiveTab('treatment');
+            window.setTimeout(() => {
+              document.getElementById('brand-fusion-uploader')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }, 80);
+          } else if (action === 'open-cast') {
+            setActiveTab('cast');
+          } else if (action === 'open-preview') {
+            setActiveTab('preview');
+          } else if (action === 'render-episode') {
+            openMasterRenderPreview(selectedProject);
+          } else {
+            const idx = shotId
+              ? selectedProject.shots.findIndex((shot) => shot.id === shotId)
+              : selectedProject.shots.findIndex((shot) =>
+                  action === 'animate-next-shot' ? Boolean(shot.imageUrl) && !shot.videoUrl : !shot.imageUrl
+                );
+            setCurrentShotIndex(idx >= 0 ? idx : 0);
+            const targetShot = idx >= 0 ? selectedProject.shots[idx] : null;
+            if (targetShot) setSelectedSceneId(sceneIdForShot(selectedProject, targetShot.id, selectedEpisodeId));
+            setActiveTab(action === 'animate-next-shot' ? 'clips' : 'storyboard');
+          }
+          setFirstAdOpen(false);
+        }}
+        onJumpProject={(projectId) => {
+          jumpToProject(projectId);
+          setFirstAdOpen(false);
+        }}
       />
     </div>
   );

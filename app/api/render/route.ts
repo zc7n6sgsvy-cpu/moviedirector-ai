@@ -16,6 +16,12 @@ import { persistBufferAsset } from '@/lib/storage';
 import { loadOwnedCommercialSpots, commercialIdsFromBreaks } from '@/lib/commercial-spots';
 import type { Project as ProjectShape } from '@/lib/types';
 import { RETURN_AFTER } from '@/lib/mongo-options';
+import {
+  normalizeBrandWatermark,
+  parseWatermarkOverride,
+  shouldApplyBrandWatermark,
+  watermarkSnapshot,
+} from '@/lib/brand-watermark';
 
 export const maxDuration = 300;
 
@@ -29,7 +35,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { projectId, dropStillBridges, aiAssemble, masterEpisode, episodeId, includeOpener, includeCredits } = body as {
+  const { projectId, dropStillBridges, aiAssemble, masterEpisode, episodeId, includeOpener, includeCredits, watermark } = body as {
     projectId?: string;
     dropStillBridges?: boolean;
     aiAssemble?: boolean;
@@ -37,6 +43,7 @@ export async function POST(req: NextRequest) {
     episodeId?: string;
     includeOpener?: boolean;
     includeCredits?: boolean;
+    watermark?: unknown;
   };
   if (!projectId) return NextResponse.json({ error: 'projectId required' }, { status: 400 });
   if (!isValidObjectId(projectId)) return NextResponse.json({ error: 'Invalid projectId' }, { status: 400 });
@@ -71,7 +78,11 @@ export async function POST(req: NextRequest) {
 
   const wantsMaster = Boolean(masterEpisode || aiAssemble);
   const commercials = await loadOwnedCommercialSpots(auth.userId, commercialIdsFromBreaks(project.commercialBreaks));
-  const user = await User.findById(auth.userId).select('crew');
+  const user = await User.findById(auth.userId).select('crew brandWatermark');
+  const brandWatermark = normalizeBrandWatermark(user?.brandWatermark);
+  const watermarkOverride = parseWatermarkOverride(watermark);
+  const applyWatermark = wantsMaster && shouldApplyBrandWatermark(brandWatermark, watermarkOverride);
+  const plannedWatermark = watermarkSnapshot(brandWatermark, applyWatermark);
   const plan = wantsMaster
     ? buildMasterEpisodePlan({
         project: project.toObject() as unknown as ProjectShape,
@@ -117,6 +128,7 @@ export async function POST(req: NextRequest) {
     masterEpisode: wantsMaster,
     aspectRatio: plan?.aspectRatio,
     assemblyPlan: plan || undefined,
+    ...plannedWatermark,
   });
 
   const workerUrl = process.env.RENDER_WORKER_URL;
@@ -134,6 +146,8 @@ export async function POST(req: NextRequest) {
         aiAssemble: !!aiAssemble,
         masterEpisode: wantsMaster,
         assemblyPlan: plan,
+        brandWatermark: applyWatermark ? brandWatermark : { ...brandWatermark, enabled: false },
+        watermark: watermarkOverride || (applyWatermark ? 'on' : 'off'),
         shots: shots.map((s) => ({
           number: s.number,
           description: s.description,
@@ -150,15 +164,23 @@ export async function POST(req: NextRequest) {
       job.status = 'processing';
       job.progress = 15;
       await job.save();
-      const buffer = await renderMasterEpisodeFile(plan);
+      const rendered = await renderMasterEpisodeFile(plan, {
+        settings: brandWatermark,
+        override: watermarkOverride,
+      });
       const stored = await persistBufferAsset(
-        buffer,
+        rendered.buffer,
         `renders/${projectId}/${plan.episodeId || 'feature'}.mp4`,
         'video/mp4'
       );
       job.status = 'done';
       job.progress = 100;
       job.outputUrl = stored.url;
+      job.watermarkApplied = rendered.watermark.watermarkApplied;
+      job.watermarkPosition = rendered.watermark.watermarkPosition;
+      job.watermarkImageUrl = rendered.watermark.watermarkImageUrl;
+      job.watermarkOpacity = rendered.watermark.watermarkOpacity;
+      job.watermarkScale = rendered.watermark.watermarkScale;
       await job.save();
       const existing = ((project.masterRenders || []) as Array<{ episodeId?: string }>).filter(
         (row) => (row.episodeId || '') !== (plan.episodeId || '')
@@ -174,6 +196,7 @@ export async function POST(req: NextRequest) {
                 url: stored.url,
                 renderedAt: new Date().toISOString(),
                 aspectRatio: plan.aspectRatio,
+                ...rendered.watermark,
               },
             ],
           },
@@ -199,5 +222,8 @@ export async function POST(req: NextRequest) {
     error: refreshed?.error,
     droppedStillBridges: !!(dropStillBridges || aiAssemble),
     plan,
+    watermarkApplied: Boolean(refreshed?.watermarkApplied),
+    watermarkPosition: refreshed?.watermarkPosition,
+    watermarkImageUrl: refreshed?.watermarkImageUrl,
   });
 }

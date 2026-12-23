@@ -10,18 +10,31 @@ export type FeedQuery = {
   offset: number;
   cursor: string | null;
   mode: string;
+  sort: string;
 };
 
+export const LATEST_FEED_MAX_LIMIT = 24;
+
+export function clampFeedLimit(rawLimit: number, max: number, fallback: number): number {
+  if (!Number.isFinite(rawLimit)) return fallback;
+  return Math.min(max, Math.max(1, Math.floor(rawLimit)));
+}
+
 export function parseFeedQuery(searchParams: URLSearchParams): FeedQuery {
+  const sort = (searchParams.get('sort') || '').trim().toLowerCase();
+  const latest = sort === 'latest';
   const rawLimit = Number(searchParams.get('limit') || 24);
   const rawOffset = Number(searchParams.get('offset') || 0);
-  const limit = Number.isFinite(rawLimit) ? Math.min(50, Math.max(1, Math.floor(rawLimit))) : 24;
+  const limit = latest
+    ? clampFeedLimit(rawLimit, LATEST_FEED_MAX_LIMIT, 24)
+    : clampFeedLimit(rawLimit, 50, 24);
   const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0;
   return {
     limit,
     offset,
     cursor: searchParams.get('cursor'),
     mode: searchParams.get('mode') || 'repertoire',
+    sort: latest ? 'latest' : '',
   };
 }
 
@@ -139,7 +152,29 @@ export function publishedAtCursor(value: unknown): string | null {
   return null;
 }
 
-export function emptyFeedPayload(mode: string, offset: number) {
+export function serializeLatestFeedItems(raw: unknown[]) {
+  const items = [];
+  for (const doc of raw) {
+    if (!doc || typeof doc !== 'object') continue;
+    try {
+      items.push(serializeFeedItem(doc as object));
+    } catch (err) {
+      console.error('Skipping unserializable latest feed item', err);
+    }
+  }
+  return items;
+}
+
+export function emptyFeedPayload(mode: string, offset: number, sort = '') {
+  if (sort === 'latest') {
+    return {
+      items: [] as unknown[],
+      nextCursor: null,
+      hasMore: false,
+      offset,
+      algorithm: { ...FEED_ALGORITHM_META, mode: 'latest' as const },
+    };
+  }
   if (mode === 'chrono') {
     return {
       items: [] as unknown[],

@@ -3,14 +3,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import type { ProgramClip } from '@/lib/commercials';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
+import BrandWatermarkOverlay from '@/components/BrandWatermarkOverlay';
+import type { BrandWatermarkSettings } from '@/lib/brand-watermark';
 
 type CinemaPlayerProps = {
   playlist: ProgramClip[];
   title: string;
   aspectRatio?: string;
+  brandWatermark?: BrandWatermarkSettings | null;
 };
 
-export default function CinemaPlayer({ playlist, title, aspectRatio }: CinemaPlayerProps) {
+export default function CinemaPlayer({ playlist, title, aspectRatio, brandWatermark }: CinemaPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [index, setIndex] = useState(0);
   const [remaining, setRemaining] = useState(0);
@@ -77,6 +80,7 @@ export default function CinemaPlayer({ playlist, title, aspectRatio }: CinemaPla
         ) : (
           <div className="flex h-full items-center justify-center text-white/40">Missing media</div>
         )}
+        {!isAd && <BrandWatermarkOverlay settings={brandWatermark} />}
 
         {isAd && (
           <div className="absolute inset-x-0 top-0 flex items-start justify-between p-4">

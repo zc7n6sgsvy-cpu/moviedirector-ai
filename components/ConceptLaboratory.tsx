@@ -12,6 +12,7 @@ import {
   type LabStationId,
 } from '@/lib/concept-lab';
 import NarrativeEnginePanel from '@/components/NarrativeEnginePanel';
+import ScriptBuilderPanel from '@/components/ScriptBuilderPanel';
 
 type Props = {
   project: Project;
@@ -24,6 +25,13 @@ type Props = {
   onRunAutoBuild: () => void;
   onCreditBalance?: (n: number) => void;
   onAuthRequired?: () => void;
+  requestedStation?: LabStationId;
+  onBeatLockStatus?: (status: {
+    boxesLocked: number;
+    boxesTotal: number;
+    beatsLocked: number;
+    beatsTotal: number;
+  }) => void;
 };
 
 export default function ConceptLaboratory({
@@ -36,6 +44,8 @@ export default function ConceptLaboratory({
   onRunAutoBuild,
   onCreditBalance,
   onAuthRequired,
+  requestedStation,
+  onBeatLockStatus,
 }: Props) {
   const mode = project.generationSettings?.workflowMode || 'lab';
   const [station, setStation] = useState<LabStationId>(mode === 'auto' ? 'auto' : 'world');
@@ -44,6 +54,13 @@ export default function ConceptLaboratory({
   const cast = project.characters || [];
   const readiness = useMemo(() => labReadiness(project), [project]);
   const mediaCount = (project.shots || []).filter((s) => s.imageUrl || s.videoUrl).length;
+  const [scriptBuilderOpen, setScriptBuilderOpen] = useState(false);
+
+  React.useEffect(() => {
+    if (!requestedStation) return;
+    setStation(requestedStation);
+    if (requestedStation === 'script') setScriptBuilderOpen(true);
+  }, [requestedStation]);
 
   function setMode(workflowMode: 'auto' | 'lab') {
     onUpdate((p) => ({
@@ -351,6 +368,34 @@ export default function ConceptLaboratory({
 
       {station === 'script' && (
         <div className="space-y-4">
+          <div className="rounded-2xl border border-white/10">
+            <button
+              type="button"
+              className="flex w-full items-center justify-between px-4 py-3 text-left text-sm text-white/80"
+              onClick={() => setScriptBuilderOpen((open) => !open)}
+            >
+              <span>Build from one sentence</span>
+              <span className="text-xs text-white/40">{scriptBuilderOpen ? 'Hide' : 'Show'}</span>
+            </button>
+            {scriptBuilderOpen && (
+              <div className="border-t border-white/10 p-3">
+                <ScriptBuilderPanel
+                  project={project}
+                  token={token}
+                  signedIn={Boolean(token)}
+                  onAuthRequired={onAuthRequired}
+                  onLockStatus={onBeatLockStatus}
+                  onApply={(script, synopsis) =>
+                    onUpdate((p) => ({
+                      ...p,
+                      script,
+                      synopsis,
+                    }))
+                  }
+                />
+              </div>
+            )}
+          </div>
           <div className="p-4 rounded-2xl border border-white/10 bg-black/40 text-xs text-white/55">
             Write like a teleplay. Use <span className="text-white/80">CHARACTER</span> on its own
             line, then dialogue — or <span className="text-white/80">NAME: line</span>. Scene headers

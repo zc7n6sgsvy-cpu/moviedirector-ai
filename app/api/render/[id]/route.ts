@@ -27,6 +27,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     clipCount: job.clipUrls.length,
     masterEpisode: Boolean(job.masterEpisode),
     episodeId: job.episodeId,
+    watermarkApplied: Boolean(job.watermarkApplied),
+    watermarkPosition: job.watermarkPosition,
+    watermarkImageUrl: job.watermarkImageUrl,
+    watermarkOpacity: job.watermarkOpacity,
+    watermarkScale: job.watermarkScale,
   });
 }
 
@@ -48,6 +53,16 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     return NextResponse.json({ error: 'outputUrl must be a public https URL' }, { status: 400 });
   }
 
+  const watermarkPatch: Record<string, unknown> = {};
+  if (body.watermarkApplied !== undefined) watermarkPatch.watermarkApplied = Boolean(body.watermarkApplied);
+  if (typeof body.watermarkPosition === 'string') watermarkPatch.watermarkPosition = body.watermarkPosition;
+  if (body.watermarkImageUrl) {
+    const watermarkImageUrl = sanitizeHttpsUrl(body.watermarkImageUrl, 2000);
+    if (watermarkImageUrl) watermarkPatch.watermarkImageUrl = watermarkImageUrl;
+  }
+  if (typeof body.watermarkOpacity === 'number') watermarkPatch.watermarkOpacity = body.watermarkOpacity;
+  if (typeof body.watermarkScale === 'number') watermarkPatch.watermarkScale = body.watermarkScale;
+
   const job = await RenderJob.findByIdAndUpdate(
     id,
     {
@@ -56,6 +71,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         progress: body.progress,
         outputUrl,
         error: body.error,
+        ...watermarkPatch,
       },
     },
     RETURN_AFTER
@@ -76,6 +92,11 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
           url: outputUrl,
           renderedAt: new Date().toISOString(),
           aspectRatio: job.aspectRatio || '16:9',
+          watermarkApplied: Boolean(job.watermarkApplied),
+          watermarkPosition: job.watermarkPosition,
+          watermarkImageUrl: job.watermarkImageUrl,
+          watermarkOpacity: job.watermarkOpacity,
+          watermarkScale: job.watermarkScale,
         },
       ];
       project.markModified('masterRenders');

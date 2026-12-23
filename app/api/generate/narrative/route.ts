@@ -22,6 +22,12 @@ import {
   type NarrativeMode,
 } from '@/lib/narrative-engine';
 import type { Project as ProjectT } from '@/lib/types';
+import {
+  NARRATIVE_ENGINE_PROMPT_VERSION,
+  isDemoTrainingSession,
+  logTrainingEvent,
+} from '@/lib/training-data';
+import { buildRuntimeApiPayload } from '@/lib/runtime-formats';
 
 export const maxDuration = 120;
 
@@ -37,7 +43,7 @@ export async function POST(req: NextRequest) {
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
   await dbConnect();
-  const user = await User.findById(auth.userId).select('plan');
+  const user = await User.findById(auth.userId).select('plan trainingDataOptOut');
   const plan = getPlan(user?.plan);
 
   const limited = await rateLimit(
@@ -61,6 +67,7 @@ export async function POST(req: NextRequest) {
     targets = [],
     selectedShotNumbers,
     scriptExcerpt,
+    runtimeMinutes,
   } = body as {
     projectId?: string;
     mode?: NarrativeMode;
@@ -68,6 +75,7 @@ export async function POST(req: NextRequest) {
     targets?: EmotionalTarget[];
     selectedShotNumbers?: number[];
     scriptExcerpt?: string;
+    runtimeMinutes?: number;
   };
 
   if (!projectId) {
@@ -95,6 +103,8 @@ export async function POST(req: NextRequest) {
     berserker: !!(doc as { berserker?: boolean }).berserker,
     createdAt: '',
     updatedAt: '',
+    format: (doc as { format?: ProjectT['format'] }).format,
+    generationSettings: (doc as { generationSettings?: ProjectT['generationSettings'] }).generationSettings,
   } as ProjectT;
 
   const genreResolved = resolveGenre(genre || 'auto', project);
@@ -109,6 +119,11 @@ export async function POST(req: NextRequest) {
   }
 
   const system = buildNarrativeSystemPrompt(genreResolved, modeResolved);
+  const runtimePayload = buildRuntimeApiPayload({
+    runtimeMinutes: runtimeMinutes ?? project.generationSettings?.runtimeMinutes,
+    projectType: project.type,
+    productionFormat: project.format,
+  });
   const userMsg = buildNarrativeUserPrompt({
     project,
     mode: modeResolved,
@@ -116,9 +131,11 @@ export async function POST(req: NextRequest) {
     targets: targetsResolved,
     selectedShotNumbers,
     scriptExcerpt,
+    runtimePrompt: runtimePayload.promptBlock,
   });
 
   let charged = 0;
+  const started = Date.now();
   try {
     await chargeCredits(auth.userId, NARRATIVE_CREDITS, 'image_charge', {
       projectId,
@@ -132,6 +149,25 @@ export async function POST(req: NextRequest) {
       mode: modeResolved,
       genre: genreResolved,
       targets: targetsResolved,
+    });
+
+    void logTrainingEvent({
+      userId: auth.userId,
+      trainingDataOptOut: Boolean(user?.trainingDataOptOut),
+      isDemo: isDemoTrainingSession({
+        isDemo: (body as { isDemo?: unknown }).isDemo,
+        projectId,
+      }),
+      projectId,
+      surface: 'narrative_engine',
+      eventType: 'generation',
+      mode: modeResolved,
+      scope: genreResolved,
+      model: process.env.XAI_TEXT_MODEL || 'grok-4',
+      promptVersion: NARRATIVE_ENGINE_PROMPT_VERSION,
+      input: { system, user: userMsg },
+      output: result,
+      latencyMs: Date.now() - started,
     });
 
     const refreshed = await User.findById(auth.userId).select('creditBalance');

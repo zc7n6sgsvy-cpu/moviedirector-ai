@@ -38,13 +38,13 @@ describe('Seedance constraints', () => {
     assert.equal(input.image, undefined);
   });
 
-  it('lists Seedance as disabled until REPLICATE_API_TOKEN is set', () => {
+  it('lists Seedance as Coming soon until the engine is configured', () => {
     const engines = listVideoEngines();
     const seedance = engines.find((e) => e.id === 'bytedance/seedance-2.5');
     assert.ok(seedance);
     if (!process.env.REPLICATE_API_TOKEN) {
       assert.equal(seedance?.enabled, false);
-      assert.match(seedance?.disabledReason || '', /REPLICATE_API_TOKEN/);
+      assert.equal(seedance?.disabledReason, 'Coming soon');
     }
   });
 });

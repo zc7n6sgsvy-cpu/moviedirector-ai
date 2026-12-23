@@ -87,12 +87,30 @@ export default function BillingPanel({
   onStartTrial?: (mode: 'platform' | 'stripe') => Promise<void>;
 }) {
   const [account, setAccount] = useState<BillingAccount | null>(null);
+  const [publicCatalog, setPublicCatalog] = useState<{
+    plans: PlanCard[];
+    creditPacks: PackCard[];
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     if (!token) {
-      setLoading(false);
+      setLoading(true);
+      try {
+        const res = await fetch('/api/billing/plans');
+        if (!res.ok) throw new Error('Failed to load plans');
+        const data = await res.json();
+        setPublicCatalog({
+          plans: Array.isArray(data.plans) ? data.plans : [],
+          creditPacks: Array.isArray(data.creditPacks) ? data.creditPacks : [],
+        });
+      } catch {
+        toast.error('Could not load membership plans');
+        setPublicCatalog({ plans: [], creditPacks: [] });
+      } finally {
+        setLoading(false);
+      }
       return;
     }
     setLoading(true);
@@ -131,8 +149,8 @@ export default function BillingPanel({
       const data = await res.json();
       if (!res.ok) {
         if (data.code === 'STRIPE_NOT_CONFIGURED' || data.code === 'PRICE_NOT_CONFIGURED') {
-          toast.error(data.error || 'Payments not configured yet', {
-            description: 'Set Stripe keys + price IDs in env, then retry.',
+          toast.error(data.error || 'Checkout is not live yet', {
+            description: 'Plans still display. Try again once payments are connected.',
           });
         } else {
           toast.error(data.error || 'Checkout failed');
@@ -174,13 +192,130 @@ export default function BillingPanel({
   }
 
   if (!token) {
+    if (loading || !publicCatalog) {
+      return (
+        <div className="max-w-4xl mx-auto px-6 py-20 text-center text-white/50">
+          Loading membership plans…
+        </div>
+      );
+    }
     return (
-      <div className="max-w-4xl mx-auto px-6 py-12 text-center">
-        <div className="font-display text-5xl mb-4">Billing</div>
-        <p className="text-white/60 mb-6">Sign in to manage membership and credits.</p>
-        <button onClick={onAuthRequired} className="btn-gold px-8 py-3 rounded-full text-black">
-          Sign in
-        </button>
+      <div className="max-w-6xl mx-auto px-6 py-10">
+        <div className="mb-10 flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <div className="uppercase tracking-[3px] text-xs text-[var(--gold)] mb-1">MEMBERSHIP</div>
+            <h1 className="font-display text-5xl tracking-tight">Membership & Credits</h1>
+            <p className="text-white/60 mt-2 max-w-xl">
+              Hold a monthly membership for studio access. Spend credits on every frame and clip. First Cut includes 5 free frames + 3 free clips with Grok Imagine.
+            </p>
+          </div>
+          {onClose && (
+            <button onClick={onClose} className="btn-ghost px-4 py-2 rounded-full text-sm">
+              Close
+            </button>
+          )}
+        </div>
+
+        <div className="mb-8 rounded-3xl border border-[var(--gold)]/40 bg-[var(--gold)]/5 p-5">
+          <div className="text-xs tracking-widest text-[var(--gold)] mb-1">FREE PATH</div>
+          <div className="font-display text-2xl">Start your First Cut sample</div>
+          <p className="text-sm text-white/60 mt-1">
+            Sitcom pilot, short film, commercial, or launch trailer — 5 free frames + 3 free clips with Grok Imagine. No card.
+          </p>
+        </div>
+
+        <div className="mb-4 flex items-center justify-between">
+          <div className="font-display text-3xl">Membership plans</div>
+          <div className="text-xs text-white/40">Public catalog · sign in to choose a plan</div>
+        </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-12">
+          {publicCatalog.plans.map((plan) => (
+            <div
+              key={plan.id}
+              className={`rounded-3xl p-5 border flex flex-col ${
+                plan.highlighted ? 'border-[var(--gold)]/60 bg-[var(--gold)]/5' : 'border-white/10 bg-[#0a0a0a]'
+              }`}
+            >
+              {plan.highlighted && (
+                <div className="text-[10px] tracking-widest text-[var(--gold)] mb-2">MOST POPULAR</div>
+              )}
+              <div className="font-display text-2xl">{plan.name}</div>
+              <div className="text-white/50 text-sm mt-1 min-h-[40px]">{plan.tagline}</div>
+              {plan.episodePromise && (
+                <div className="text-[11px] text-[var(--gold)]/90 mt-2 leading-snug">{plan.episodePromise}</div>
+              )}
+              <div className="mt-4 mb-4">
+                <span className="font-mono text-3xl">
+                  {plan.priceMonthlyUsd === 0 ? '$0' : `$${plan.priceMonthlyUsd}`}
+                </span>
+                <span className="text-white/40 text-sm">/mo</span>
+              </div>
+              <div className="text-sm text-[var(--gold)] mb-3">
+                {plan.monthlyCredits > 0
+                  ? `${plan.monthlyCredits.toLocaleString()} credits / month`
+                  : `${plan.signupCredits} starter credits`}
+              </div>
+              <ul className="text-xs text-white/60 space-y-1.5 mb-6 flex-1">
+                {plan.features.map((f) => (
+                  <li key={f}>· {f}</li>
+                ))}
+              </ul>
+              <button
+                type="button"
+                onClick={() => onAuthRequired?.()}
+                className={`w-full py-2.5 rounded-2xl text-sm ${plan.highlighted ? 'btn-gold text-black' : 'btn-outline'}`}
+              >
+                {plan.id === 'free' ? 'Start free' : 'Choose plan'}
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="mb-4">
+          <div className="font-display text-3xl">Credit packs — pay per use</div>
+          <p className="text-sm text-white/50 mt-1">Stack on any plan. Sign in to buy a pack.</p>
+        </div>
+        <div className="grid sm:grid-cols-3 gap-4 mb-12">
+          {publicCatalog.creditPacks.map((pack) => (
+            <div
+              key={pack.id}
+              className={`rounded-3xl p-5 border ${
+                pack.bestValue ? 'border-[var(--gold)]/50 bg-[#111]' : 'border-white/10 bg-[#0a0a0a]'
+              }`}
+            >
+              {pack.bestValue && (
+                <div className="text-[10px] tracking-widest text-[var(--gold)] mb-2">BEST VALUE</div>
+              )}
+              <div className="font-display text-2xl">{pack.name}</div>
+              <div className="font-mono text-3xl mt-2">{pack.credits.toLocaleString()} cr</div>
+              <div className="text-white/50 text-sm mb-4">${pack.priceUsd} one-time</div>
+              <button
+                type="button"
+                onClick={() => onAuthRequired?.()}
+                className="btn-outline w-full py-2.5 rounded-2xl text-sm"
+              >
+                Buy credits
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="director-card rounded-3xl p-6">
+          <div className="font-display text-2xl mb-4">What membership includes</div>
+          <div className="grid gap-4 md:grid-cols-2 text-sm text-white/70">
+            <p>Membership is studio access. Credits meter every frame and clip. Planning in Idea Lab stays free.</p>
+            <p>First Cut is the honest starter: 5 free frames + 3 free clips with Grok Imagine, then a trial when you want episode volume.</p>
+            <p>Credit packs top up any plan. Choose a plan or open the billing portal after you sign in.</p>
+            <p>Generation costs stay visible on the plan cards above. No hidden studio fee beyond the membership and credits you spend.</p>
+          </div>
+          <button
+            type="button"
+            onClick={() => onAuthRequired?.()}
+            className="btn-outline mt-6 rounded-2xl px-5 py-2.5 text-sm"
+          >
+            Manage billing portal
+          </button>
+        </div>
       </div>
     );
   }
@@ -197,11 +332,11 @@ export default function BillingPanel({
     <div className="max-w-6xl mx-auto px-6 py-10">
       <div className="flex flex-wrap items-end justify-between gap-4 mb-10">
         <div>
-          <div className="uppercase tracking-[3px] text-xs text-[var(--gold)] mb-1">REVENUE ENGINE</div>
+          <div className="uppercase tracking-[3px] text-xs text-[var(--gold)] mb-1">MEMBERSHIP</div>
           <h1 className="font-display text-5xl tracking-tight">Membership & Credits</h1>
           <p className="text-white/60 mt-2 max-w-xl">
-            Monthly plan for predictable access. Credits for every frame and clip. Top up anytime —
-            pay only for what you generate.
+            Hold a monthly membership for studio access. Spend credits on every frame and clip. Top up
+            anytime and pay for what you generate.
           </p>
         </div>
         {onClose && (
@@ -309,14 +444,14 @@ export default function BillingPanel({
             </p>
             <p className="text-white/50">
               {(account.costs as { episodeNote?: string }).episodeNote ||
-                'Grok video costs real money per second. Allotment is a monthly budget, not a bank vault.'}
+                'Grok video is billed by the second. Treat the monthly allotment as a production budget for this cut.'}
             </p>
             {account.costs.newcomerHint && <p className="text-white/50">{account.costs.newcomerHint}</p>}
           </div>
           {!account.paymentsReady && (
             <div className="mt-4 text-xs text-amber-400/90 border border-amber-400/30 rounded-xl px-3 py-2">
-              Stripe not fully configured on this deployment. Plans & packs show correctly; checkout
-              activates when STRIPE_* env vars are set.
+              Checkout is not live on this deployment yet. Plans and packs still display; upgrades open
+              when payments are connected.
             </div>
           )}
         </div>

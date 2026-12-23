@@ -20,6 +20,8 @@ export interface IProject extends Document {
   /** Concept Lab: master prompts + default quality */
   generationSettings?: Record<string, unknown>;
   brandKit?: Record<string, unknown>;
+  /** Dual-brand visual fusion plates */
+  brandFusion?: Record<string, unknown>;
   adFormatId?: string;
   environments?: unknown[];
   defaultEnvironmentId?: string;
@@ -61,6 +63,7 @@ const ProjectSchema: Schema = new Schema(
     continuity: Schema.Types.Mixed,
     generationSettings: Schema.Types.Mixed,
     brandKit: Schema.Types.Mixed,
+    brandFusion: Schema.Types.Mixed,
     adFormatId: String,
     environments: { type: [Schema.Types.Mixed], default: [] },
     defaultEnvironmentId: String,

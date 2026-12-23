@@ -2,13 +2,15 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { MessageCircle, Share2, Film, Users } from 'lucide-react';
+import { MessageCircle, Share2, Film, Users, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import StarRating from './StarRating';
 import SharePanel from './SharePanel';
+import BrandWatermarkCard from './BrandWatermarkCard';
 import type { FeedFilm } from './FilmDetailModal';
 import type { CrewCredit, PartnerRecord } from '@/lib/studio-profile';
 import { cssUrlValue, sanitizeHttpsUrl } from '@/lib/safe-url';
+import { normalizeBrandWatermark, type BrandWatermarkSettings } from '@/lib/brand-watermark';
 
 export type ProfileData = {
   id: string;
@@ -21,6 +23,7 @@ export type ProfileData = {
   crew?: CrewCredit[];
   partners?: PartnerRecord[];
   partnerRosterPublic?: boolean;
+  trainingDataOptOut?: boolean;
   partnerRosterVisible?: boolean;
   isOwnProfile?: boolean;
   degraded?: boolean;
@@ -66,12 +69,15 @@ export default function UserProfile({
   const [editStudioName, setEditStudioName] = useState('');
   const [editBanner, setEditBanner] = useState('');
   const [rosterPublic, setRosterPublic] = useState(false);
+  const [trainingDataOptOut, setTrainingDataOptOut] = useState(false);
   const [partners, setPartners] = useState<PartnerRecord[]>([]);
   const [crew, setCrew] = useState<CrewCredit[]>([]);
   const [partnerName, setPartnerName] = useState('');
   const [partnerKind, setPartnerKind] = useState<PartnerRecord['kind']>('sponsor');
   const [crewName, setCrewName] = useState('');
   const [crewRole, setCrewRole] = useState('');
+  const [brandWatermark, setBrandWatermark] = useState<BrandWatermarkSettings>(normalizeBrandWatermark(null));
+  const [watermarkReady, setWatermarkReady] = useState(false);
 
   useEffect(() => {
     queueMicrotask(() => setLoading(true));
@@ -89,10 +95,40 @@ export default function UserProfile({
         setRosterPublic(Boolean(data.partnerRosterPublic));
         setPartners(data.partners || []);
         setCrew(data.crew || []);
+        if (token && data.isOwnProfile) {
+          fetch('/api/users/me', { headers: { Authorization: `Bearer ${token}` } })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((me) => {
+              if (me && typeof me.trainingDataOptOut === 'boolean') {
+                setTrainingDataOptOut(me.trainingDataOptOut);
+              }
+              if (me?.brandWatermark) setBrandWatermark(normalizeBrandWatermark(me.brandWatermark));
+            })
+            .catch(() => {})
+            .finally(() => setWatermarkReady(true));
+        } else {
+          setWatermarkReady(false);
+        }
       })
       .catch(() => toast.error('Studio profile unavailable'))
       .finally(() => setLoading(false));
   }, [username, token]);
+
+  async function saveTrainingPreference(next: boolean) {
+    if (!token) return;
+    setTrainingDataOptOut(next);
+    const res = await fetch('/api/users/me', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ trainingDataOptOut: next }),
+    });
+    if (!res.ok) {
+      setTrainingDataOptOut(!next);
+      toast.error('Could not update training preference');
+      return;
+    }
+    toast.success(next ? 'Training data paused' : 'Training data enabled');
+  }
 
   async function toggleSubscribe(channelId: string) {
     if (!token) { onAuthRequired(); return; }
@@ -225,6 +261,30 @@ export default function UserProfile({
             profile.bio && <p className="mt-5 max-w-2xl text-white/70">{profile.bio}</p>
           )}
 
+          {profile.isOwnProfile && token && watermarkReady && (
+            <BrandWatermarkCard token={token} initial={brandWatermark} onChange={setBrandWatermark} />
+          )}
+
+          {profile.isOwnProfile && (
+            <div className="mt-5 rounded-2xl border border-white/10 bg-black/30 p-4">
+              <label className="flex items-start gap-3 text-sm text-white/75">
+                <input
+                  type="checkbox"
+                  className="mt-1"
+                  checked={trainingDataOptOut}
+                  onChange={(e) => saveTrainingPreference(e.target.checked)}
+                />
+                <span>
+                  <span className="block text-white/90">Opt out of directing-agent training data</span>
+                  <span className="mt-1 block text-xs leading-relaxed text-white/50">
+                    Anonymized beat and script edits help improve MovieDirector.ai&apos;s directing agent.
+                    Emails, phone numbers, and account names are stripped. You can opt out anytime.
+                  </span>
+                </span>
+              </label>
+            </div>
+          )}
+
           <div className="mt-6 flex flex-wrap gap-8 border-t border-white/10 pt-6 text-sm">
             <div><span className="font-mono text-xl text-[var(--gold)]">{profile.stats?.films ?? 0}</span><div className="text-xs text-white/50">Published</div></div>
             <div><span className="font-mono text-xl">{profile.stats?.avgRating || '—'}</span><div className="text-xs text-white/50">Avg rating</div></div>
@@ -253,8 +313,23 @@ export default function UserProfile({
           <div className="grid gap-3 sm:grid-cols-2">
             {(editing ? crew : profile.crew || []).map((member, idx) => (
               <div key={`${member.name}-${idx}`} className="director-card rounded-2xl p-4">
-                <div className="font-medium">{member.name}</div>
-                <div className="text-sm text-white/50">{member.role}{member.username ? ` · @${member.username}` : ''}</div>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <div className="font-medium">{member.name}</div>
+                    <div className="text-sm text-white/50">{member.role}{member.username ? ` · @${member.username}` : ''}</div>
+                  </div>
+                  {editing && (
+                    <button
+                      type="button"
+                      className="btn-ghost inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-white/55 hover:text-white"
+                      aria-label={`Remove crew credit ${member.name}`}
+                      onClick={() => setCrew((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Remove
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
@@ -292,9 +367,22 @@ export default function UserProfile({
                 <div key={partner.id} className="director-card rounded-2xl p-4">
                   <div className="flex items-center justify-between gap-2">
                     <div className="font-medium">{partner.name}</div>
-                    <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-widest ${partner.verification === 'verified' ? 'badge-verified' : 'badge-claimed'}`}>
-                      {partner.verification === 'verified' ? 'Verified' : 'Self-claimed'}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] uppercase tracking-widest ${partner.verification === 'verified' ? 'badge-verified' : 'badge-claimed'}`}>
+                        {partner.verification === 'verified' ? 'Verified' : 'Self-claimed'}
+                      </span>
+                      {editing && (
+                        <button
+                          type="button"
+                          className="btn-ghost inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-white/55 hover:text-white"
+                          aria-label={`Remove partner ${partner.name}`}
+                          onClick={() => setPartners((prev) => prev.filter((p) => p.id !== partner.id))}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <div className="mt-1 text-xs uppercase tracking-widest text-white/40">{partner.kind}</div>
                   {sanitizeHttpsUrl(partner.url) && <a href={sanitizeHttpsUrl(partner.url)} className="mt-2 block text-sm text-[var(--gold)]" target="_blank" rel="noreferrer">{partner.url}</a>}

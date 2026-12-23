@@ -4,9 +4,18 @@ import os from 'os';
 import path from 'path';
 import type { Project, Shot } from '@/lib/types';
 import { canvasSize, projectAspectRatio } from '@/lib/aspect-ratio';
-import { shotsForEpisode } from '@/lib/episode-hierarchy';
+import { scenesForEpisode, shotsForEpisode } from '@/lib/episode-hierarchy';
 import { buildWatchPlaylist, type CommercialSpot } from '@/lib/commercials';
 import { isHttpsUrl } from '@/lib/safe-url';
+import {
+  buildBrandWatermarkFfmpegArgs,
+  normalizeBrandWatermark,
+  shouldApplyBrandWatermark,
+  watermarkSnapshot,
+  type BrandWatermarkOverride,
+  type BrandWatermarkSettings,
+  type BrandWatermarkSnapshot,
+} from '@/lib/brand-watermark';
 
 export type MasterSegment = {
   id: string;
@@ -28,26 +37,59 @@ export type MasterEpisodePlan = {
   loudness: { i: number; tp: number; lra: number };
 };
 
+export type MasterMediaLoader = (url: string, dest: string) => Promise<void>;
+
+export type MasterRenderOptions = {
+  /** Test-only local resolver. Production downloads still require https URLs. */
+  fetchMedia?: MasterMediaLoader;
+};
+
+const UNIFORM_VIDEO_ARGS = [
+  '-c:v',
+  'libx264',
+  '-pix_fmt',
+  'yuv420p',
+  '-r',
+  '24',
+  '-video_track_timescale',
+  '24000',
+];
+
+const UNIFORM_AUDIO_ARGS = ['-c:a', 'aac', '-ar', '48000', '-ac', '2'];
+
+export function orderedEpisodeShots(project: Project, episodeId?: string | null): Shot[] {
+  const shots = (episodeId ? shotsForEpisode(project, episodeId) : project.shots || []).slice();
+  const scenes = (episodeId ? scenesForEpisode(project, episodeId) : project.scenes || [])
+    .slice()
+    .sort((a, b) => (a.number || 0) - (b.number || 0));
+  const sceneRank = new Map(scenes.map((scene, index) => [scene.id, index]));
+  return shots.sort((a, b) => {
+    const rankA = a.sceneId && sceneRank.has(a.sceneId) ? sceneRank.get(a.sceneId)! : scenes.length;
+    const rankB = b.sceneId && sceneRank.has(b.sceneId) ? sceneRank.get(b.sceneId)! : scenes.length;
+    if (rankA !== rankB) return rankA - rankB;
+    return (a.number || 0) - (b.number || 0);
+  });
+}
+
 export function buildMasterEpisodePlan(opts: {
   project: Project;
   episodeId?: string | null;
   commercials?: CommercialSpot[];
   includeOpener?: boolean;
   includeCredits?: boolean;
+  creditsDurationSec?: number;
   crew?: Array<{ name: string; role: string }>;
 }): MasterEpisodePlan {
   const aspectRatio = projectAspectRatio(opts.project);
   const { width, height } = canvasSize(aspectRatio);
   const episode = (opts.project.episodes || []).find((row) => row.id === opts.episodeId);
-  const shots = (opts.episodeId ? shotsForEpisode(opts.project, opts.episodeId) : opts.project.shots || [])
-    .slice()
-    .sort((a, b) => (a.number || 0) - (b.number || 0));
+  const shots = orderedEpisodeShots(opts.project, opts.episodeId);
 
   const playlist = buildWatchPlaylist({
     title: episode?.title || opts.project.title,
-    shots: shots.map((shot) => ({
+    shots: shots.map((shot, index) => ({
       id: shot.id,
-      number: shot.number,
+      number: index + 1,
       description: shot.description,
       duration: shot.duration,
       videoUrl: shot.videoUrl,
@@ -85,11 +127,12 @@ export function buildMasterEpisodePlan(opts: {
     const crewLine = (opts.crew || [])
       .map((row) => `${row.role}: ${row.name}`)
       .join('  ·  ');
+    const creditsDuration = Number(opts.creditsDurationSec);
     segments.push({
       id: 'credits',
       kind: 'credits',
       title: crewLine || `Directed with MovieDirector.ai · ${opts.project.title}`,
-      durationSec: 5,
+      durationSec: Number.isFinite(creditsDuration) && creditsDuration > 0 ? creditsDuration : 5,
     });
   }
 
@@ -127,6 +170,44 @@ function runFfmpeg(args: string[]): Promise<void> {
   });
 }
 
+function runFfprobe(args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn('ffprobe', args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (chunk) => {
+      out += String(chunk);
+    });
+    child.stderr.on('data', (chunk) => {
+      err += String(chunk);
+    });
+    child.on('error', reject);
+    child.on('close', (code) => {
+      if (code === 0) resolve(out);
+      else reject(new Error(err.slice(-400) || `ffprobe exited ${code}`));
+    });
+  });
+}
+
+export async function mediaHasAudioStream(filePath: string): Promise<boolean> {
+  try {
+    const out = await runFfprobe([
+      '-v',
+      'error',
+      '-select_streams',
+      'a:0',
+      '-show_entries',
+      'stream=codec_type',
+      '-of',
+      'csv=p=0',
+      filePath,
+    ]);
+    return out.trim().length > 0;
+  } catch {
+    return false;
+  }
+}
+
 async function downloadHttps(url: string, dest: string) {
   if (!isHttpsUrl(url)) throw new Error('Master render refused a non-https media URL');
   const res = await fetch(url);
@@ -134,8 +215,16 @@ async function downloadHttps(url: string, dest: string) {
   await writeFile(dest, Buffer.from(await res.arrayBuffer()));
 }
 
+function resolveMediaLoader(fetchMedia?: MasterMediaLoader): MasterMediaLoader {
+  return fetchMedia || downloadHttps;
+}
+
 function escapeDrawtext(value: string) {
   return value.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "\\'");
+}
+
+function canvasScaleFilter(plan: MasterEpisodePlan): string {
+  return `scale=${plan.width}:${plan.height}:force_original_aspect_ratio=decrease,pad=${plan.width}:${plan.height}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p`;
 }
 
 async function renderTitleCard(
@@ -157,13 +246,9 @@ async function renderTitleCard(
     '-i',
     `anullsrc=r=48000:cl=stereo:d=${durationSec}`,
     '-vf',
-    `drawtext=text='${escapeDrawtext(title).slice(0, 80)}':fontcolor=white:fontsize=42:x=(w-text_w)/2:y=(h-text_h)/2`,
-    '-c:v',
-    'libx264',
-    '-pix_fmt',
-    'yuv420p',
-    '-c:a',
-    'aac',
+    `drawtext=text='${escapeDrawtext(title).slice(0, 80)}':fontcolor=white:fontsize=42:x=(w-text_w)/2:y=(h-text_h)/2,fps=24,format=yuv420p`,
+    ...UNIFORM_VIDEO_ARGS,
+    ...UNIFORM_AUDIO_ARGS,
     '-shortest',
     out,
   ]);
@@ -174,37 +259,55 @@ async function normalizeClip(
   workDir: string,
   index: number,
   plan: MasterEpisodePlan,
-  segment: MasterSegment
+  segment: MasterSegment,
+  fetchMedia: MasterMediaLoader
 ): Promise<string> {
   const out = path.join(workDir, `norm_${index}.mp4`);
-  const scale = `scale=${plan.width}:${plan.height}:force_original_aspect_ratio=decrease,pad=${plan.width}:${plan.height}:(ow-iw)/2:(oh-ih)/2,fps=24,format=yuv420p`;
+  const scale = canvasScaleFilter(plan);
   if (segment.videoUrl) {
     const src = path.join(workDir, `src_${index}.mp4`);
-    await downloadHttps(segment.videoUrl, src);
-    const audioFilter = `loudnorm=I=${plan.loudness.i}:TP=${plan.loudness.tp}:LRA=${plan.loudness.lra}`;
-    await runFfmpeg([
-      '-y',
-      '-i',
-      src,
-      '-vf',
-      scale,
-      '-af',
-      audioFilter,
-      '-c:v',
-      'libx264',
-      '-c:a',
-      'aac',
-      '-ar',
-      '48000',
-      '-ac',
-      '2',
-      out,
-    ]);
+    await fetchMedia(segment.videoUrl, src);
+    const hasAudio = await mediaHasAudioStream(src);
+    if (hasAudio) {
+      const audioFilter = `loudnorm=I=${plan.loudness.i}:TP=${plan.loudness.tp}:LRA=${plan.loudness.lra}`;
+      await runFfmpeg([
+        '-y',
+        '-i',
+        src,
+        '-vf',
+        scale,
+        '-af',
+        audioFilter,
+        ...UNIFORM_VIDEO_ARGS,
+        ...UNIFORM_AUDIO_ARGS,
+        out,
+      ]);
+    } else {
+      await runFfmpeg([
+        '-y',
+        '-i',
+        src,
+        '-f',
+        'lavfi',
+        '-i',
+        'anullsrc=r=48000:cl=stereo',
+        '-vf',
+        scale,
+        '-map',
+        '0:v:0',
+        '-map',
+        '1:a:0',
+        ...UNIFORM_VIDEO_ARGS,
+        ...UNIFORM_AUDIO_ARGS,
+        '-shortest',
+        out,
+      ]);
+    }
     return out;
   }
   if (segment.imageUrl) {
-    const src = path.join(workDir, `still_${index}.jpg`);
-    await downloadHttps(segment.imageUrl, src);
+    const src = path.join(workDir, `still_${index}.img`);
+    await fetchMedia(segment.imageUrl, src);
     await runFfmpeg([
       '-y',
       '-loop',
@@ -219,10 +322,8 @@ async function normalizeClip(
       scale,
       '-t',
       String(segment.durationSec),
-      '-c:v',
-      'libx264',
-      '-c:a',
-      'aac',
+      ...UNIFORM_VIDEO_ARGS,
+      ...UNIFORM_AUDIO_ARGS,
       '-shortest',
       out,
     ]);
@@ -231,10 +332,60 @@ async function normalizeClip(
   return renderTitleCard(workDir, index, plan, segment.title, segment.durationSec);
 }
 
-export async function renderMasterEpisodeFile(plan: MasterEpisodePlan): Promise<Buffer> {
+export type MasterRenderResult = {
+  buffer: Buffer;
+  watermark: BrandWatermarkSnapshot;
+};
+
+export async function applyBrandWatermarkToFile(opts: {
+  workDir: string;
+  inputPath: string;
+  plan: MasterEpisodePlan;
+  settings?: BrandWatermarkSettings | null;
+  override?: BrandWatermarkOverride;
+  fetchMedia?: MasterMediaLoader;
+}): Promise<{ outputPath: string; snapshot: BrandWatermarkSnapshot }> {
+  const settings = normalizeBrandWatermark(opts.settings);
+  const skipped = { outputPath: opts.inputPath, snapshot: watermarkSnapshot(settings, false) };
+  if (!shouldApplyBrandWatermark(settings, opts.override) || !settings.imageUrl) {
+    return skipped;
+  }
+
+  const watermarkPath = path.join(opts.workDir, 'brand-watermark');
+  const markedPath = path.join(opts.workDir, 'master-watermarked.mp4');
+  const fetchMedia = resolveMediaLoader(opts.fetchMedia);
+  try {
+    await fetchMedia(settings.imageUrl, watermarkPath);
+    const args = buildBrandWatermarkFfmpegArgs({
+      inputPath: opts.inputPath,
+      watermarkPath,
+      outputPath: markedPath,
+      videoWidth: opts.plan.width,
+      videoHeight: opts.plan.height,
+      settings,
+      override: opts.override,
+    });
+    if (!args) return skipped;
+    await runFfmpeg(args);
+    return { outputPath: markedPath, snapshot: watermarkSnapshot(settings, true) };
+  } catch (err) {
+    console.warn(
+      'Brand watermark overlay skipped; finishing the episode render without the mark.',
+      err instanceof Error ? err.message : err
+    );
+    return skipped;
+  }
+}
+
+export async function renderMasterEpisodeFile(
+  plan: MasterEpisodePlan,
+  watermark?: { settings?: BrandWatermarkSettings | null; override?: BrandWatermarkOverride },
+  options?: MasterRenderOptions
+): Promise<MasterRenderResult> {
   if (!planHasProgramMedia(plan)) {
     throw new Error('Need at least one episode shot with a frame or clip before rendering.');
   }
+  const fetchMedia = resolveMediaLoader(options?.fetchMedia);
   const workDir = await mkdtemp(path.join(os.tmpdir(), 'md-master-'));
   try {
     const parts: string[] = [];
@@ -243,14 +394,22 @@ export async function renderMasterEpisodeFile(plan: MasterEpisodePlan): Promise<
       if (segment.kind === 'opener' || segment.kind === 'credits') {
         parts.push(await renderTitleCard(workDir, i, plan, segment.title, segment.durationSec));
       } else {
-        parts.push(await normalizeClip(workDir, i, plan, segment));
+        parts.push(await normalizeClip(workDir, i, plan, segment, fetchMedia));
       }
     }
     const listPath = path.join(workDir, 'concat.txt');
     await writeFile(listPath, parts.map((file) => `file '${file.replace(/'/g, "'\\''")}'`).join('\n'));
     const outputPath = path.join(workDir, 'master.mp4');
     await runFfmpeg(['-y', '-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', outputPath]);
-    return await readFile(outputPath);
+    const marked = await applyBrandWatermarkToFile({
+      workDir,
+      inputPath: outputPath,
+      plan,
+      settings: watermark?.settings,
+      override: watermark?.override,
+      fetchMedia: options?.fetchMedia,
+    });
+    return { buffer: await readFile(/*turbopackIgnore: true*/ marked.outputPath), watermark: marked.snapshot };
   } finally {
     await rm(workDir, { recursive: true, force: true }).catch(() => {});
   }
@@ -274,7 +433,15 @@ export function masterUrlForEpisode(project: Project, episodeId?: string | null)
 
 export function upsertMasterRender(
   project: Project,
-  entry: { episodeId?: string; url: string; renderedAt: string; aspectRatio: string }
+  entry: {
+    episodeId?: string;
+    url: string;
+    renderedAt: string;
+    aspectRatio: string;
+    watermarkApplied?: boolean;
+    watermarkPosition?: string;
+    watermarkImageUrl?: string;
+  }
 ): Project {
   const rest = (project.masterRenders || []).filter((row) => (row.episodeId || '') !== (entry.episodeId || ''));
   return { ...project, masterRenders: [...rest, entry] };

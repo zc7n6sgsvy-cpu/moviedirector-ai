@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { readSession } from '@/lib/session';
 import type { Project } from '@/lib/types';
 import GuidedStarterFlow from '@/components/GuidedStarterFlow';
+import StudioPreviewBand from '@/components/StudioPreviewBand';
 
 export default function StudioPage() {
   const [token, setToken] = useState<string | null>(null);
@@ -63,13 +64,8 @@ export default function StudioPage() {
 
   if (!token && !loading) {
     return (
-      <div className="mx-auto max-w-3xl px-6 py-20 text-center">
-        <div className="marquee-kicker mb-3">Studio / Produce</div>
-        <h1 className="font-display text-4xl">Open a studio to produce shows and movies</h1>
-        <div className="mt-6 flex justify-center gap-3">
-          <Link href="/signup" className="btn-gold rounded-full px-6 py-2">Create account</Link>
-          <Link href="/login" className="btn-outline rounded-full px-6 py-2">Sign in</Link>
-        </div>
+      <div className="mx-auto max-w-6xl px-4 py-10 sm:px-8">
+        <StudioPreviewBand />
       </div>
     );
   }

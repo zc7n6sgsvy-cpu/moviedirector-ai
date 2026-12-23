@@ -21,6 +21,7 @@ import {
   type NarrativeVersion,
 } from '@/lib/narrative-engine';
 import { isTransitionShot } from '@/lib/transitions';
+import { fireTrainingFeedback } from '@/lib/training-feedback';
 
 type Props = {
   project: Project;
@@ -94,6 +95,7 @@ export default function NarrativeEnginePanel({
       return;
     }
 
+    const previous = result;
     setBusy(true);
     setResult(null);
     setSelectedVersionId(null);
@@ -115,6 +117,20 @@ export default function NarrativeEnginePanel({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Narrative engine failed');
       const r = data.result as NarrativeEngineResult;
+      if (previous) {
+        fireTrainingFeedback(token, {
+          surface: 'narrative_engine',
+          action: 'regenerate',
+          mode,
+          scope: genre,
+          projectId: project.id,
+          isDemo: String(project.id).startsWith('demo-'),
+          rejectedOutput: JSON.stringify(previous),
+          chosenOutput: JSON.stringify(r),
+          beforeText: JSON.stringify(previous),
+          afterText: JSON.stringify(r),
+        });
+      }
       setResult(r);
       if (r.versions[0]) setSelectedVersionId(r.versions[0].id);
       if (typeof data.creditBalance === 'number') onCreditBalance?.(data.creditBalance);
@@ -129,6 +145,18 @@ export default function NarrativeEnginePanel({
   }
 
   function acceptVersion(v: NarrativeVersion) {
+    const rejected = (result?.versions || []).find((item) => item.id !== v.id);
+    fireTrainingFeedback(token, {
+      surface: 'narrative_engine',
+      action: 'accept',
+      mode,
+      scope: genre,
+      projectId: project.id,
+      isDemo: String(project.id).startsWith('demo-'),
+      chosenOutput: JSON.stringify(v),
+      rejectedOutput: rejected ? JSON.stringify(rejected) : undefined,
+      afterText: v.scriptPatch || v.title,
+    });
     onUpdate((p) =>
       applyNarrativeVersion(p, v, {
         writeScript: applyScript,

@@ -4,8 +4,15 @@ import User from '@/models/User';
 import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { verifyProjectAccess } from '@/lib/project-auth';
-import { generateVideo } from '@/lib/xai';
-import { resolveVideoModel, isSeedanceModel, replicateConfigured } from '@/lib/video';
+import { resolveVideoModel, isSeedanceModel, engineSpec } from '@/lib/video';
+import {
+  durationForEngine,
+  generateWithEngineRouter,
+  resolveEngine,
+  validateEngineRequest,
+  EngineUnavailableError,
+} from '@/lib/video/router';
+import { EngineConstraintError, ProviderError } from '@/lib/video/types';
 import { persistRemoteAsset } from '@/lib/storage';
 import {
   chargeGeneration,
@@ -29,7 +36,7 @@ import {
   refundTrialTokens,
   reserveDailyTrialBudget,
 } from '@/lib/trial-ledger';
-import { SeedanceConstraintError, validateSeedanceRequest } from '@/lib/video/seedance-payload';
+import { SeedanceConstraintError } from '@/lib/video/seedance-payload';
 import { sanitizeHttpsUrl, sanitizeHttpsUrlList } from '@/lib/safe-url';
 import type { VideoMode } from '@/lib/xai';
 import { recordAuthorshipEvents } from '@/lib/authorship-record';
@@ -39,6 +46,17 @@ import CharacterBank from '@/models/CharacterBank';
 import LocationBank from '@/models/LocationBank';
 import PropBank from '@/models/PropBank';
 import type { Project as ProjectShape, Shot } from '@/lib/types';
+import {
+  appendBrandFusionDirective,
+  mergeBrandFusionReferenceUrls,
+} from '@/lib/brand-fusion';
+import {
+  DIRECTOR_CONTROLS_PROMPT_VERSION,
+  applyShotDirectorControls,
+  directorTrainingPayload,
+  findShotDirectorControls,
+} from '@/lib/director-controls';
+import { logTrainingEvent } from '@/lib/training-data';
 
 export const maxDuration = 300;
 
@@ -131,36 +149,47 @@ export async function POST(req: NextRequest) {
   const access = await verifyProjectAccess(auth.userId, projectId);
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
 
-  if (isSeedanceModel(routedModel)) {
-    if (!replicateConfigured()) {
-      return NextResponse.json(
-        { error: 'Connect REPLICATE_API_TOKEN to enable Seedance.', code: 'SEEDANCE_DISABLED' },
-        { status: 503 }
-      );
+  const requestedEngine = requestedModel || routedModel;
+  const engineChoice = resolveEngine(requestedEngine, {
+    trialEligible: false,
+    paidAccess,
+  });
+  if (engineChoice.legacyDisabled) {
+    return NextResponse.json(
+      { error: 'Seedance is coming soon.', code: 'SEEDANCE_DISABLED' },
+      { status: 503 }
+    );
+  }
+  routedModel = engineChoice.used;
+
+  try {
+    validateEngineRequest(engineChoice.fallback ? requestedEngine : routedModel, {
+      prompt,
+      imageUrl,
+      lastFrameUrl,
+      referenceImageUrls: Array.isArray(referenceImageUrls) ? referenceImageUrls : undefined,
+    });
+  } catch (err) {
+    if (err instanceof SeedanceConstraintError || err instanceof EngineConstraintError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 400 });
     }
-    try {
-      validateSeedanceRequest({
-        prompt,
-        imageUrl,
-        lastFrameUrl,
-        referenceImageUrls: Array.isArray(referenceImageUrls) ? referenceImageUrls : undefined,
-      });
-    } catch (err) {
-      if (err instanceof SeedanceConstraintError) {
-        return NextResponse.json({ error: err.message, code: err.code }, { status: 400 });
-      }
-      throw err;
-    }
-  } else if (!process.env.XAI_API_KEY) {
-    return NextResponse.json({ error: 'XAI_API_KEY not configured on server' }, { status: 503 });
+    throw err;
+  }
+
+  if (engineSpec(routedModel)?.provider === 'xai' && !process.env.XAI_API_KEY) {
+    return NextResponse.json({ error: 'Video generation is not configured on the server.' }, { status: 503 });
   }
 
   const projectDoc = await Project.findById(projectId)
-    .select('shots isFirstCut generationSettings characters environments props defaultEnvironmentId assetRig style')
+    .select('shots isFirstCut generationSettings characters environments props defaultEnvironmentId assetRig style brandFusion type')
     .lean();
   const isRetake = isShotRetake(projectDoc as { shots?: Array<{ id?: string; videoUrl?: string }> }, shotId, 'video');
-  const seedance = isSeedanceModel(routedModel);
-  const requestedPro = isProVideoModel(requestedModel) || seedance;
+  const requestedSpec = engineSpec(requestedEngine);
+  const seedance = isSeedanceModel(requestedEngine) || isSeedanceModel(routedModel);
+  const requestedPro =
+    isProVideoModel(requestedModel) ||
+    seedance ||
+    requestedSpec?.tier === 'pro';
   if (!paidAccess && requestedPro) {
     return NextResponse.json(
       {
@@ -179,17 +208,27 @@ export async function POST(req: NextRequest) {
     !requestedPro &&
     (user?.trialTokensRemaining ?? 0) > 0;
 
+  const routedChoice = resolveEngine(requestedEngine, { trialEligible, paidAccess });
+  if (routedChoice.legacyDisabled) {
+    return NextResponse.json(
+      { error: 'Seedance is coming soon.', code: 'SEEDANCE_DISABLED' },
+      { status: 503 }
+    );
+  }
+  routedModel = routedChoice.used;
   if (trialEligible) {
     routedModel = 'grok-imagine-video-1.5-lite';
   } else if (!paidAccess && isProVideoModel(routedModel)) {
     routedModel = 'grok-imagine-video-1.5-lite';
   }
 
-  const effectiveDuration = seedance
-    ? Math.min(30, Math.max(4, Math.round(duration || 8)))
-    : trialEligible
-      ? Math.min(5, Math.max(1, Math.round(duration || 5)))
-      : effectiveVideoDuration(duration || 8, quality);
+  const billedSeedance = isSeedanceModel(routedModel);
+  const effectiveDuration = durationForEngine(routedModel, duration, {
+    trialEligible,
+    quality,
+    seedance: billedSeedance,
+    fallbackDuration: effectiveVideoDuration(duration || 8, quality),
+  });
   const credits = estimateVideoCharge(duration || 8, quality, isRetake);
   const trialUsd = estimateTrialLiteUsd(effectiveDuration);
   let chargedAmount = 0;
@@ -234,8 +273,15 @@ export async function POST(req: NextRequest) {
         ? aspectRatio
         : projectAspectRatio((projectDoc || {}) as { generationSettings?: { aspectRatio?: string } });
 
-    let plannedPrompt = prompt;
-    let plannedRefs = Array.isArray(referenceImageUrls) ? referenceImageUrls : [];
+    let plannedPrompt = appendBrandFusionDirective(
+      prompt,
+      (projectDoc as { brandFusion?: unknown } | null)?.brandFusion
+    );
+    let plannedRefs = mergeBrandFusionReferenceUrls(
+      Array.isArray(referenceImageUrls) ? referenceImageUrls : [],
+      (projectDoc as { brandFusion?: unknown } | null)?.brandFusion,
+      14
+    );
     let plannedMedia: Array<{ url?: string; fileId?: string }> = plannedRefs.map((url) => ({ url }));
     if (!trialEligible && shotId && projectDoc) {
       const shot = ((projectDoc as { shots?: Shot[] }).shots || []).find((row) => row.id === shotId);
@@ -274,30 +320,67 @@ export async function POST(req: NextRequest) {
             doNotChange: row.doNotChange || [],
           })),
         });
-        plannedPrompt = plan.prompt.slice(0, 8000);
+        plannedPrompt = appendBrandFusionDirective(
+          plan.prompt,
+          (projectDoc as { brandFusion?: unknown }).brandFusion
+        ).slice(0, 8000);
         if (!plannedRefs.length) {
           plannedMedia = plan.refs.map((ref) => ({ url: ref.url, fileId: ref.fileId }));
           plannedRefs = plan.refs.map((ref) => ref.url).filter((url): url is string => Boolean(url));
         }
+        plannedRefs = mergeBrandFusionReferenceUrls(
+          plannedRefs,
+          (projectDoc as { brandFusion?: unknown }).brandFusion,
+          14
+        );
+        plannedMedia = plannedRefs.map((url) => ({ url }));
       }
     }
 
-    const result = await generateVideo({
-      prompt: plannedPrompt,
-      imageUrl,
-      videoUrl,
-      referenceImageUrls: plannedRefs.length ? plannedRefs : undefined,
-      referenceImages: plannedMedia.length ? plannedMedia : undefined,
-      referenceVoiceIds: Array.isArray(referenceVoiceIds) ? referenceVoiceIds : undefined,
-      lastFrameUrl,
-      keyframes,
-      duration: effectiveDuration,
-      mode,
-      quality: trialEligible ? 'draft' : quality,
-      model: routedModel,
-      resolution: trialEligible ? '480p' : resolution || '720p',
-      aspectRatio: resolvedAspect,
+    const videoShots = (projectDoc as { shots?: Array<{ id?: string; directorControls?: unknown; number?: number }> } | null)?.shots;
+    const videoShot = Array.isArray(videoShots) ? videoShots.find((row) => row.id === shotId) : undefined;
+    plannedPrompt = applyShotDirectorControls(plannedPrompt, videoShot, 'video').slice(0, 8000);
+    const videoTraining = directorTrainingPayload({
+      shotId,
+      shotNumber: videoShot?.number,
+      controls: findShotDirectorControls(videoShots, shotId),
+      target: 'video',
     });
+    if (videoTraining) {
+      void logTrainingEvent({
+        userId: auth.userId,
+        projectId,
+        surface: 'director_controls',
+        eventType: 'generation',
+        mode: 'video',
+        model: routedModel,
+        promptVersion: DIRECTOR_CONTROLS_PROMPT_VERSION,
+        input: videoTraining,
+        output: { directive: videoTraining.directive },
+      });
+    }
+
+    const routed = await generateWithEngineRouter(
+      {
+        prompt: plannedPrompt,
+        imageUrl,
+        videoUrl,
+        referenceImageUrls: plannedRefs.length ? plannedRefs : undefined,
+        referenceImages: plannedMedia.length ? plannedMedia : undefined,
+        referenceVoiceIds: Array.isArray(referenceVoiceIds) ? referenceVoiceIds : undefined,
+        lastFrameUrl,
+        keyframes,
+        duration: effectiveDuration,
+        mode,
+        quality: trialEligible ? 'draft' : quality,
+        model: routedModel,
+        resolution: trialEligible ? '480p' : resolution || '720p',
+        aspectRatio: resolvedAspect,
+      },
+      { ...routedChoice, used: routedModel }
+    );
+    const result = routed;
+    routedModel = routed.used;
 
     const stored = await persistRemoteAsset(
       result.url,
@@ -313,7 +396,9 @@ export async function POST(req: NextRequest) {
         payload: {
           shotId: shotId || null,
           model: result.model || routedModel,
-          engine: seedance ? 'seedance' : 'xai',
+          engine: engineSpec(result.model || routedModel)?.provider || (isSeedanceModel(routedModel) ? 'seedance' : 'xai'),
+          requestedEngine: requestedEngine,
+          fallbackReason: routed.fallback?.reason || routedChoice.fallback?.reason || null,
           prompt,
           mode: mode || null,
           duration: result.duration || effectiveDuration,
@@ -344,6 +429,11 @@ export async function POST(req: NextRequest) {
       persisted: stored.persisted,
       duration: result.duration,
       model: result.model || routedModel,
+      engine: {
+        requested: requestedEngine,
+        used: routedModel,
+        fallback: routed.fallback || routedChoice.fallback || null,
+      },
       creditsCharged: chargedAmount,
       trialTokensCharged: chargedTrialSeconds,
       trialUsd: usedTrialTokens ? trialUsd : 0,
@@ -377,6 +467,18 @@ export async function POST(req: NextRequest) {
 
     if (err instanceof TrialCapError || err instanceof TrialBudgetError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: 402 });
+    }
+
+    if (err instanceof SeedanceConstraintError || err instanceof EngineConstraintError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 400 });
+    }
+
+    if (err instanceof EngineUnavailableError) {
+      return NextResponse.json({ error: err.message, code: err.code }, { status: 503 });
+    }
+
+    if (err instanceof ProviderError && err.status === 400) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
     }
 
     if (err instanceof FreeSampleExhaustedError) {
