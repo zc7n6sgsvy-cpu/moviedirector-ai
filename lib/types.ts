@@ -33,25 +33,12 @@ export interface SceneBeat {
   episodeId?: string;
 }
 
-/** Season -> Episode -> Scene -> Shot hierarchy. Additive: legacy shows have no seasons. */
-export interface SeasonBeat {
-  id: string;
-  number: number;
-  title: string;
-  logline?: string;
-  arc?: string;
-  status?: 'planning' | 'in_production' | 'locked' | 'released';
-  episodeIds?: string[];
-}
-
 export interface EpisodeBeat {
   id: string;
   number: number;
   title: string;
   logline?: string;
   sceneIds?: string[];
-  /** Optional, additive: season this episode belongs to. */
-  seasonId?: string;
 }
 
 export interface CommercialBreakConfig {
@@ -102,12 +89,6 @@ export interface Shot {
   isTransition?: boolean;
   bridgeFromShotId?: string;
   bridgeToShotId?: string;
-  /** Bridge Scanner: chosen transition option id */
-  bridgeTransitionOptionId?: string;
-  /** Bridge Scanner: director's custom / edited bridge script (sanitized) */
-  bridgeCustomScript?: string;
-  /** Bridge Scanner: explicit character lock toggles (empty = no cast lock) */
-  bridgeLockedCharacterIds?: string[];
 
   /**
    * Full freeform frame prompt. If set, replaces the auto-built prompt entirely
@@ -276,6 +257,17 @@ export interface Character {
 }
 
 /** One spoken line attached to a shot */
+/** Stored summary of the last voice critique for a line. */
+export interface VoiceCritiqueSummary {
+  status: 'pass' | 'review' | 'regen_recommended';
+  roboticScore: number;
+  emotionMatchScore: number;
+  recommendedAction: 'keep' | 'adjust_tags' | 'redub_tts' | 'regen_video_audio';
+  reasons?: string[];
+  source?: 'tts_dub' | 'video_audio';
+  checkedAt?: string;
+}
+
 export interface ShotVoiceTrack {
   id: string;
   characterId?: string;
@@ -288,6 +280,13 @@ export interface ShotVoiceTrack {
   startSec?: number;
   endSec?: number;
   updatedAt?: string;
+  /** Optional ensemble-mix controls (all optional, backwards compatible). */
+  speed?: number;
+  pan?: number;
+  overlapMs?: number;
+  robotFx?: boolean;
+  expectedEmotion?: string;
+  critique?: VoiceCritiqueSummary;
 }
 
 export type VoiceProvider = 'xai' | 'elevenlabs' | 'cartesia';
@@ -452,8 +451,6 @@ export interface Project {
   defaultEnvironmentId?: string;
   /** Project-tagged props pulled from the account Prop Bank */
   props?: PropAsset[];
-  /** Soundtrack plan: opening theme, mid-episode cues, ending credits music */
-  soundtrack?: import('@/lib/soundtrack').SoundtrackPlan;
   /** Baked master episode MP4s persisted to Blob */
   masterRenders?: MasterRenderRecord[];
   /** Whether Director's Mark title beat was inserted */
@@ -470,8 +467,6 @@ export interface Project {
   format?: ProductionFormat;
   episodes?: EpisodeBeat[];
   scenes?: SceneBeat[];
-  /** Optional, additive: seasons grouping episodes for shows. */
-  seasons?: SeasonBeat[];
   assetRig?: AssetRig;
   commercialBreaks?: CommercialBreakConfig[];
   authorshipTrail?: unknown[];

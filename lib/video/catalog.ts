@@ -20,7 +20,8 @@ export type VideoEngineId =
   | 'pixverse/v7'
   | 'wan/2.7'
   | 'wan/3.0-prime'
-  | 'meta/muse-video-2';
+  | 'meta/muse-video-2'
+  | 'kling-4.5';
 
 export type VideoEngineInfo = {
   id: VideoEngineId;

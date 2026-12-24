@@ -11,8 +11,12 @@ import { normalizeXaiVoiceId, type XaiTtsVoiceId } from '@/lib/voice-lock';
 
 export const VOICE_PROVIDERS: VoiceProvider[] = ['xai', 'elevenlabs', 'cartesia'];
 export const MAX_LIBRARY_VOICES_PER_USER = 100;
-/** Inline expression tags xAI TTS understands — handy in sample lines. */
-export const XAI_TTS_INLINE_TAGS = ['[pause]', '[laugh]'] as const;
+/**
+ * Official xAI TTS speech tags (verified against
+ * https://docs.x.ai/developers/model-capabilities/audio/text-to-speech).
+ * 14 inline tags + 12 wrapping tags; handy in sample lines.
+ */
+export { XAI_TTS_INLINE_TAGS, XAI_TTS_WRAPPING_TAGS } from '@/lib/voice-critique';
 
 export type VoiceLibraryInput = {
   name: string;

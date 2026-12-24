@@ -8,6 +8,7 @@ import { isSeedanceModel } from '@/lib/video/catalog';
 import { EngineConstraintError, ProviderError, type VideoGenerateRequest, type VideoGenerateResult } from '@/lib/video/types';
 import { assertPinsAndRefs } from '@/lib/video/adapter-utils';
 import { SeedanceConstraintError, validateSeedanceRequest } from '@/lib/video/seedance-payload';
+import { KLING_ENGINE_ID, klingLiveDispatchReady } from '@/lib/video/kling-provider';
 
 export type EngineFallbackReason = 'unknown_engine' | 'not_configured' | 'runtime_retry';
 
@@ -36,6 +37,16 @@ export function resolveEngine(
       requested: requestedId,
       used: grok,
       fallback: { from: requestedId, reason: 'unknown_engine' },
+    };
+  }
+
+  if (spec.id === KLING_ENGINE_ID && !klingLiveDispatchReady()) {
+    // Kling 4.5 is listed in the catalog, but live dispatch is not wired yet:
+    // fall back to Grok Imagine exactly like an unconfigured external engine.
+    return {
+      requested: requestedId,
+      used: grok,
+      fallback: { from: requestedId, reason: 'not_configured' },
     };
   }
 

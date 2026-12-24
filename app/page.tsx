@@ -24,6 +24,7 @@ import VoiceLabPanel from '@/components/VoiceLabPanel';
 import SoundtrackPanel from '@/components/SoundtrackPanel';
 import LearningInsightsCard from '@/components/LearningInsightsCard';
 import { isSoundtrackPresetId, makeSlotCue, normalizeSoundtrackPlan } from '@/lib/soundtrack';
+import ShotDubPicker, { type DubLineOptions } from '@/components/ShotDubPicker';
 import { isNonSpeakingCharacter, resolveCharacterVoice } from '@/lib/voice-lock';
 import EnvironmentStudio from '@/components/EnvironmentStudio';
 import BridgeScannerPanel from '@/components/BridgeScannerPanel';
@@ -2497,10 +2498,10 @@ export default function MovieDirector() {
     }));
   }
 
-  async function generateTtsForShot(shotId: string) {
+  async function generateTtsForShot(shotId: string, options?: DubLineOptions) {
     const shot = selectedProject?.shots.find((s) => s.id === shotId);
     if (!shot || !selectedProject) return;
-    const text = (shot.voiceoverScript || shot.dialogue || '').trim();
+    const text = (options?.text ?? shot.voiceoverScript ?? shot.dialogue ?? '').trim();
     if (!text) {
       toast.error('Write a VO line or dialogue first.');
       return;
@@ -2513,17 +2514,19 @@ export default function MovieDirector() {
     const cost = speechCredits();
     if (!confirmSpend('speech', cost, 'xAI TTS line. Browser Speak stays free for previews.')) return;
 
-    const tagged = (selectedProject.characters || []).filter((c) =>
-      shot.characterIds?.includes(c.id)
-    );
-    // Prefer the first speaking tagged character; non-speaking characters never get a line.
-    const speaker = tagged.find((c) => !isNonSpeakingCharacter(c)) || tagged[0];
+    const allCast = selectedProject.characters || [];
+    const tagged = allCast.filter((c) => shot.characterIds?.includes(c.id));
+    // Prefer explicitly picked speaker; otherwise first speaking tagged character.
+    const speaker = options?.characterId
+      ? allCast.find((c) => c.id === options.characterId)
+      : tagged.find((c) => !isNonSpeakingCharacter(c)) || tagged[0];
     if (speaker && isNonSpeakingCharacter(speaker)) {
       toast.error(`${speaker.name} is marked non-speaking, so no voice line was generated.`);
       return;
     }
-    // Character-to-voice lock: shot override → character lock → library association → Ara.
-    const resolvedVoice = resolveCharacterVoice({ character: speaker, shotOverride: shot.voiceOverrideId });
+    const explicitOverride = options?.voice || shot.voiceOverrideId;
+    // Character-to-voice lock: shot/picker override → character lock → library association → Ara.
+    const resolvedVoice = resolveCharacterVoice({ character: speaker, shotOverride: explicitOverride });
     const voice = resolvedVoice.voiceId || speaker?.ttsVoiceId || speaker?.activeVoiceId || 'ara';
     // Map custom variant ids to nearest built-in TTS voice if needed
     const ttsVoice =
@@ -2533,21 +2536,26 @@ export default function MovieDirector() {
       ? `[as ${speaker.name}] ${speaker.directionNotes || speaker.personality || ''}`.slice(0, 120)
       : undefined;
 
-    toast.loading(`Generating voice (−${cost} cr)…`, { id: `tts-${shotId}` });
+    const mode = options?.mode === 'dub' ? 'dub' : 'vo';
+    toast.loading(`Generating ${mode === 'dub' ? 'dub' : 'voice'} (−${cost} cr)…`, { id: `tts-${shotId}` });
     try {
       const res = await fetch('/api/dub', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           text,
-          // Only send an explicit voice when the character lock resolves to one; otherwise
+          // Only send an explicit voice when overridden or locked on the character; otherwise
           // let /api/dub resolve the saved Voice Library association server-side.
-          voice: shot.voiceOverrideId || speaker?.ttsVoiceId || speaker?.voiceProfile?.presetVoiceId ? ttsVoice : undefined,
+          voice: explicitOverride || speaker?.ttsVoiceId || speaker?.voiceProfile?.presetVoiceId ? ttsVoice : undefined,
           styleHint,
           projectId: selectedProject.id,
           shotId,
           characterId: speaker?.id,
-          mode: 'vo',
+          lineId: options?.lineId,
+          mode,
+          preserveOtherAudio: options?.preserveOtherAudio ?? true,
+          startSec: options?.startSec,
+          endSec: options?.endSec,
         }),
       });
       const data = await res.json();
@@ -5462,41 +5470,17 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                 />
 
                 {selectedProject.shots.map(shot => (
-                  <div key={shot.id} className="director-card p-6 mb-4 rounded-3xl">
-                    <div className="font-mono text-xs mb-1 text-white/50">
-                      {isTransitionShot(shot) ? 'BRIDGE' : 'SHOT'} {shot.number}
-                    </div>
-                    <div className="mb-2 text-white/80">{shot.description}</div>
-                    {shot.dialogue && (
-                      <div className="text-xs text-[var(--gold)]/80 mb-2">Dialogue: “{shot.dialogue}”</div>
-                    )}
-
-                    <textarea
-                      value={shot.voiceoverScript || ''}
-                      onChange={(e) => updateVoiceover(shot.id, e.target.value)}
-                      placeholder="Spoken line (or leave blank to use dialogue)…"
-                      className="director-input w-full p-4 rounded-2xl text-sm mb-3"
-                    />
-
-                    {shot.voiceAudioUrl && (
-                      <audio controls src={shot.voiceAudioUrl} className="w-full mb-3 h-10" />
-                    )}
-
-                    <div className="flex flex-wrap gap-3">
-                      <button onClick={() => generateVoiceLine(shot.id)} className="btn-outline px-5 py-1.5 text-sm rounded-2xl">
-                        FILL VO FROM SHOT
-                      </button>
-                      <button onClick={() => speakVoiceover(shot)} className="btn-outline px-5 py-1.5 text-sm rounded-2xl flex items-center gap-1">
-                        <Play className="w-3.5 h-3.5"/> PLAY (free browser)
-                      </button>
-                      <button
-                        onClick={() => generateTtsForShot(shot.id)}
-                        className="btn-gold px-6 py-1.5 text-sm rounded-2xl text-black"
-                      >
-                        GENERATE STUDIO VOICE (−{speechCredits()} cr)
-                      </button>
-                    </div>
-                  </div>
+                  <ShotDubPicker
+                    key={shot.id}
+                    shot={shot}
+                    characters={selectedProject.characters || []}
+                    isBridge={isTransitionShot(shot)}
+                    speechCreditCost={speechCredits()}
+                    onUpdateVoiceover={updateVoiceover}
+                    onFillFromShot={generateVoiceLine}
+                    onPlayBrowser={speakVoiceover}
+                    onGenerateDub={generateTtsForShot}
+                  />
                 ))}
               </div>
             )}
