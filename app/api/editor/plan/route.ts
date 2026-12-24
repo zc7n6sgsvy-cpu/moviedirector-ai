@@ -18,6 +18,8 @@ export async function POST(req: NextRequest) {
       analysis?: unknown;
       currentSelection?: Partial<TargetScope> | null;
       currentLayers?: EditLayer[];
+      genre?: unknown;
+      styleProfile?: unknown;
     };
     const analysis = parseVideoAnalysisIR(body.analysis);
     if (!analysis.ok) return NextResponse.json({ error: analysis.error }, { status: 400 });
@@ -27,6 +29,8 @@ export async function POST(req: NextRequest) {
         analysis: analysis.value,
         currentSelection: body.currentSelection || null,
         currentLayers: Array.isArray(body.currentLayers) ? body.currentLayers : [],
+        genre: typeof body.genre === 'string' ? body.genre.slice(0, 40) : null,
+        styleProfile: typeof body.styleProfile === 'string' ? body.styleProfile.slice(0, 80) : null,
       })
     );
     return NextResponse.json({ status: 'ok', plan });

@@ -7,6 +7,7 @@ import {
 } from '@/lib/brand-watermark';
 import { computeActiveStack } from '@/lib/editor/layer-stack';
 import {
+  ffmpegSupportsDrawtext,
   mediaHasAudioStream,
   runFfmpeg,
   UNIFORM_AUDIO_ARGS,
@@ -15,6 +16,7 @@ import {
 import type {
   EditLayer,
   EditorAspectRatio,
+  FinishingState,
   EditorProjectState,
   GradePreset,
   NormalizedBBox,
@@ -128,6 +130,61 @@ function bboxPixels(bbox: NormalizedBBox | undefined, width: number, height: num
   return { x, y, w: even(w), h: even(h) };
 }
 
+
+function assColor(hex: string): string {
+  const clean = hex.replace('#', '').replace('0x', '');
+  const full = clean.length === 6 ? clean : 'e8d0a0';
+  const r = full.slice(0, 2);
+  const g = full.slice(2, 4);
+  const b = full.slice(4, 6);
+  return `&H00${b}${g}${r}&`.toUpperCase();
+}
+
+function assEscape(text: string): string {
+  return text.replace(/\\/g, '').replace(/[{}]/g, '').replace(/\r?\n/g, ' ').slice(0, 80);
+}
+
+/**
+ * Build a centered title as an ASS subtitle file, used when the ffmpeg build
+ * has no drawtext filter (e.g. ffmpeg-static on serverless hosts).
+ */
+async function writeTitleAss(
+  file: string,
+  text: string,
+  color: string,
+  fontSize: number,
+  width: number,
+  height: number,
+  boxed: boolean
+): Promise<string> {
+  const borderStyle = boxed ? 3 : 1;
+  const outline = boxed ? 12 : 0;
+  const back = boxed ? '&H59000000&' : '&H00000000&';
+  const content = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${even(width)}`,
+    `PlayResY: ${even(height)}`,
+    'WrapStyle: 0',
+    'ScaledBorderAndShadow: yes',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Title,DejaVu Sans,${fontSize},${assColor(color)},&H000000FF&,${back},${back},0,0,0,0,100,100,0,0,${borderStyle},${outline},0,5,20,20,20,1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    `Dialogue: 0,0:00:00.00,9:59:59.00,Title,,0,0,0,,${assEscape(text)}`,
+    '',
+  ].join('\n');
+  await writeFile(file, content, 'utf8');
+  return file;
+}
+
+function assFilterPath(file: string): string {
+  return file.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+}
+
 function escapeDrawtext(value: string): string {
   return value.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "\\'").slice(0, 80);
 }
@@ -145,7 +202,8 @@ function videoFiltersForLayers(
   shotStart: number,
   shotEnd: number,
   width: number,
-  height: number
+  height: number,
+  titleAssFiles?: Map<string, string>
 ): { vf: string[]; complex?: string } {
   const vf: string[] = [];
   let complex: string | undefined;
@@ -161,9 +219,14 @@ function videoFiltersForLayers(
     } else if (layer.operation === 'title_card') {
       const text = escapeDrawtext(String(layer.params.text || layer.label || 'TITLE'));
       const color = String(layer.params.color || 'white').replace('#', '0x');
-      vf.push(
-        `drawtext=fontfile=${FONT}:text='${text}':fontcolor=${color}:fontsize=42:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.35:boxborderw=16`
-      );
+      const assFile = titleAssFiles?.get(layer.layerId);
+      if (assFile) {
+        vf.push(`ass=filename='${assFilterPath(assFile)}'`);
+      } else {
+        vf.push(
+          `drawtext=fontfile=${FONT}:text='${text}':fontcolor=${color}:fontsize=42:x=(w-text_w)/2:y=(h-text_h)/2:box=1:boxcolor=black@0.35:boxborderw=16`
+        );
+      }
     } else if (layer.operation === 'brush_region_edit') {
       const box = bboxPixels(layer.targetScope.bbox, width, height);
       const mode = String(layer.params.mode || 'blur');
@@ -190,7 +253,26 @@ async function renderSegment(opts: {
   hasAudio: boolean;
 }): Promise<void> {
   const duration = Math.max(0.04, opts.endSec - opts.startSec);
-  const { vf, complex } = videoFiltersForLayers(opts.layers, opts.shotId, opts.startSec, opts.endSec, opts.width, opts.height);
+  let titleAssFiles: Map<string, string> | undefined;
+  const titleLayers = opts.layers.filter((layer) => layer.operation === 'title_card');
+  if (titleLayers.length && !(await ffmpegSupportsDrawtext())) {
+    titleAssFiles = new Map();
+    for (const layer of titleLayers) {
+      const text = escapeDrawtext(String(layer.params.text || layer.label || 'TITLE'));
+      const color = String(layer.params.color || 'white');
+      const file = path.join(path.dirname(opts.dest), `title-${path.basename(opts.dest)}-${layer.layerId.replace(/[^a-z0-9_-]/gi, '')}.ass`);
+      titleAssFiles.set(layer.layerId, await writeTitleAss(file, text, color, 42, opts.width, opts.height, true));
+    }
+  }
+  const { vf, complex } = videoFiltersForLayers(
+    opts.layers,
+    opts.shotId,
+    opts.startSec,
+    opts.endSec,
+    opts.width,
+    opts.height,
+    titleAssFiles
+  );
   const args = ['-y', '-ss', String(opts.startSec), '-t', String(duration), '-i', opts.src];
   if (!opts.hasAudio) {
     args.push('-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo');
@@ -304,6 +386,11 @@ async function applyTitleCards(
 
 async function renderCard(dest: string, text: string, color: string, duration: number, width: number, height: number) {
   const fontColor = color.replace('#', '0x');
+  let textFilter = `drawtext=fontfile=${FONT}:text='${escapeDrawtext(text)}':fontcolor=${fontColor}:fontsize=48:x=(w-text_w)/2:y=(h-text_h)/2,format=yuv420p`;
+  if (!(await ffmpegSupportsDrawtext())) {
+    const assFile = await writeTitleAss(`${dest}.ass`, text, color, 48, width, height, false);
+    textFilter = `ass=filename='${assFilterPath(assFile)}',format=yuv420p`;
+  }
   await runFfmpeg([
     '-y',
     '-f',
@@ -315,7 +402,7 @@ async function renderCard(dest: string, text: string, color: string, duration: n
     '-i',
     `anullsrc=r=48000:cl=stereo:d=${duration}`,
     '-vf',
-    `drawtext=fontfile=${FONT}:text='${escapeDrawtext(text)}':fontcolor=${fontColor}:fontsize=48:x=(w-text_w)/2:y=(h-text_h)/2,format=yuv420p`,
+    textFilter,
     ...UNIFORM_VIDEO_ARGS,
     ...UNIFORM_AUDIO_ARGS,
     '-shortest',
@@ -500,3 +587,40 @@ export async function applySingleLayerPreview(opts: {
 }
 
 export { formatTimecode, scopeLabel } from '@/lib/editor/labels';
+
+/**
+ * Render the preview for the whole active edit stack (not just the newest
+ * layer) so stacked edits stay visible. Disabled / soft-removed layers are
+ * skipped. Optional finishing applies the global grade preset.
+ */
+export async function renderLayerStackPreview(opts: {
+  sourcePath: string;
+  workDir: string;
+  analysis: VideoAnalysisIR;
+  layers: EditLayer[];
+  finishing?: FinishingState;
+}): Promise<string> {
+  const state: EditorProjectState = {
+    source: { clipId: opts.analysis.clipId, title: 'preview', url: '', origin: opts.analysis.footageOrigin },
+    analysis: opts.analysis,
+    editLayers: opts.layers,
+    history: { past: [], future: [] },
+    finishing: {
+      aspectRatio: '16:9',
+      gradePreset: 'none',
+      normalizeLufs: false,
+      duckMusicUnderDialogue: false,
+      jlCutCrossfadeMs: 0,
+      titleCard: { enabled: false, text: '' },
+      endCard: { enabled: false, text: '' },
+      brandWatermarkEnabled: false,
+    },
+  };
+  const edited = await renderEditedTimeline({ sourcePath: opts.sourcePath, workDir: opts.workDir, state });
+  if (opts.finishing && opts.finishing.gradePreset !== 'none') {
+    const graded = path.join(opts.workDir, 'stack-graded.mp4');
+    await applyGlobalGrade(edited, graded, opts.finishing.gradePreset);
+    return graded;
+  }
+  return edited;
+}

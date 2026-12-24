@@ -19,15 +19,33 @@ import {
   updateFinishing,
 } from '@/lib/editor/layer-stack';
 import { formatTimecode, scopeLabel } from '@/lib/editor/labels';
+import { analyzeVideoInBrowser } from '@/lib/editor/browser-analyzer';
+import { DEFAULT_GENRE_LOOK, GENRE_LOOKS, genreLook, type GenreLookId } from '@/lib/editor/genre-looks';
+import {
+  APPLY_PREVIEW_MESSAGE,
+  BROWSER_PREVIEW_BADGE,
+  BROWSER_PREVIEW_MESSAGE,
+  EXPORT_UNAVAILABLE_MESSAGE,
+  friendlyEditorError,
+} from '@/lib/editor/preview-messages';
+import { getSampleAnalysis, SAMPLE_SOURCE } from '@/lib/editor/sample-analysis';
 import { splitShotAt } from '@/lib/editor/shot-cuts';
 import type {
   AgentEditPlan,
   EditorProjectState,
   NormalizedBBox,
+  EditLayer,
   ShotAnalysis,
   VideoAnalysisIR,
 } from '@/lib/editor/types';
-import { LOCAL_FFMPEG_BADGE } from '@/lib/editor/types';
+import { isExecutionMode, LOCAL_FFMPEG_BADGE } from '@/lib/editor/types';
+
+const STARTER_PROMPTS = [
+  { label: 'Relight shot 1 with warm golden hour', prompt: 'relight shot 1 warm golden hour' },
+  { label: 'Give shot 2 a teal & orange grade', prompt: 'grade shot 2 teal orange' },
+  { label: 'Slowly zoom in on shot 3', prompt: 'zoom in slowly on shot 3' },
+  { label: 'Make it widescreen 2.35:1', prompt: 'crop to widescreen 2.35:1' },
+];
 
 function base64ToUrl(base64: string, mime = 'video/mp4') {
   const binary = atob(base64);
@@ -57,6 +75,15 @@ export default function NativeEditorWorkspace() {
   const [compareMode, setCompareMode] = useState<CompareMode>('split');
   const [stackOpen, setStackOpen] = useState(false);
   const [playhead, setPlayhead] = useState(0);
+  const [browserPreview, setBrowserPreview] = useState(false);
+  const [previewNotice, setPreviewNotice] = useState('');
+  const [retryAction, setRetryAction] = useState<null | (() => void)>(null);
+  const [genre, setGenre] = useState<GenreLookId>(DEFAULT_GENRE_LOOK);
+  const [draftPrompt, setDraftPrompt] = useState('');
+  const pendingPromptRef = useRef('');
+  const previewAbortRef = useRef<AbortController | null>(null);
+  const previewSeqRef = useRef(0);
+  const lastExportKindRef = useRef<'master' | '16:9' | '2.35:1' | '9:16' | 'split_compare'>('master');
 
   const selectedShot = state?.analysis.shots.find((shot) => shot.shotId === selectedShotId) || null;
   const activeCount = state ? computeActiveStack(state).length : 0;
@@ -74,9 +101,36 @@ export default function NativeEditorWorkspace() {
     };
   }, [state]);
 
+  const openClip = useCallback(
+    (
+      source: EditorProjectState['source'],
+      analysis: VideoAnalysisIR,
+      url: string,
+      opts: { file?: File; sample?: boolean; remoteUrl?: string | null; preview?: boolean }
+    ) => {
+      setSourceUrl(url);
+      setSourceFile(opts.file || null);
+      setSample(Boolean(opts.sample));
+      setRemoteUrl(opts.remoteUrl ?? null);
+      setState(createEditorProjectState({ source, analysis }));
+      setSelectedShotId(analysis.shots[0]?.shotId || null);
+      setEditedUrl(null);
+      setPlan(null);
+      setBrowserPreview(Boolean(opts.preview));
+      setPreviewNotice(opts.preview ? BROWSER_PREVIEW_MESSAGE : '');
+      setRetryAction(null);
+      if (pendingPromptRef.current) {
+        setDraftPrompt(pendingPromptRef.current);
+        pendingPromptRef.current = '';
+      }
+    },
+    []
+  );
+
   const analyzePayload = useCallback(async (opts: { file?: File; sample?: boolean; url?: string }) => {
     setBusy('Analyzing clip…');
     setError('');
+    setRetryAction(null);
     try {
       let res: Response;
       if (opts.file) {
@@ -90,28 +144,54 @@ export default function NativeEditorWorkspace() {
           body: JSON.stringify({ sample: opts.sample, url: opts.url }),
         });
       }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || data.workerNote || 'Analyze failed');
+      const data = await res.json().catch(() => ({}) as Record<string, unknown>);
+      if (data.status === 'client_preview_only' || !data.analysis) {
+        if (!res.ok && data.status !== 'client_preview_only') {
+          throw new Error(friendlyEditorError(data.error, 'Could not open this clip. Please try again.'));
+        }
+        // Server video analysis unavailable: fall back without dead-ending.
+        if (opts.sample) {
+          const analysis = getSampleAnalysis();
+          openClip({ ...SAMPLE_SOURCE, origin: analysis.footageOrigin }, analysis, SAMPLE_SOURCE.url, {
+            sample: true,
+            remoteUrl: SAMPLE_SOURCE.url,
+            preview: true,
+          });
+          return;
+        }
+        const localUrl = opts.file ? URL.createObjectURL(opts.file) : opts.url || '';
+        if (!localUrl) throw new Error('Could not open this clip. Please try again.');
+        setBusy('Reading clip in Browser Preview…');
+        const analysis = await analyzeVideoInBrowser(localUrl, { clipId: opts.file ? 'upload' : 'remote-clip' });
+        openClip(
+          {
+            clipId: analysis.clipId,
+            title: opts.file?.name || 'Project clip',
+            url: opts.url || '',
+            origin: analysis.footageOrigin,
+          },
+          analysis,
+          localUrl,
+          { file: opts.file, remoteUrl: opts.url || null, preview: true }
+        );
+        return;
+      }
+      if (!res.ok) throw new Error(friendlyEditorError(data.error, 'Could not open this clip. Please try again.'));
       const analysis = data.analysis as VideoAnalysisIR;
       const url = opts.file ? URL.createObjectURL(opts.file) : opts.sample ? '/editor/sample-clip.mp4' : opts.url || '';
-      setSourceUrl(url);
-      setSourceFile(opts.file || null);
-      setSample(Boolean(opts.sample));
-      setRemoteUrl(opts.url || (opts.sample ? '/editor/sample-clip.mp4' : null));
-      const next = createEditorProjectState({
-        source: data.source,
-        analysis,
+      openClip(data.source, analysis, url, {
+        file: opts.file,
+        sample: opts.sample,
+        remoteUrl: opts.url || (opts.sample ? '/editor/sample-clip.mp4' : null),
+        preview: data.previewFallback === true,
       });
-      setState(next);
-      setSelectedShotId(analysis.shots[0]?.shotId || null);
-      setEditedUrl(null);
-      setPlan(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not analyze clip');
+      setError(friendlyEditorError(err instanceof Error ? err.message : '', 'Could not open this clip. Please try again.'));
+      setRetryAction(() => () => void analyzePayload(opts));
     } finally {
       setBusy('');
     }
-  }, []);
+  }, [openClip]);
 
   useEffect(() => {
     if (sampleParam === '1') void analyzePayload({ sample: true });
@@ -141,10 +221,17 @@ export default function NativeEditorWorkspace() {
           analysis: state.analysis,
           currentSelection: selection,
           currentLayers: state.editLayers,
+          genre,
+          styleProfile:
+            state.analysis.styleProfile && state.analysis.styleProfile !== 'unspecified'
+              ? state.analysis.styleProfile
+              : genre === DEFAULT_GENRE_LOOK
+                ? null
+                : genre,
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Plan failed');
+      if (!res.ok) throw new Error(friendlyEditorError(data.error, 'Could not plan this edit. Please try again.'));
       setPlan(data.plan as AgentEditPlan);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not plan edit');
@@ -153,12 +240,82 @@ export default function NativeEditorWorkspace() {
     }
   }
 
+  /** Render the full active edit stack for a preview. Later requests cancel earlier ones. */
+  const renderStackPreview = useCallback(
+    async (target: EditorProjectState, pendingLayer?: EditLayer) => {
+      previewAbortRef.current?.abort();
+      const controller = new AbortController();
+      previewAbortRef.current = controller;
+      const seq = ++previewSeqRef.current;
+      const layers = computeActiveStack(target);
+      if (!layers.length && !pendingLayer) {
+        setEditedUrl(null);
+        return { status: 'empty' as const };
+      }
+      const payloadLayers = pendingLayer ? [...layers, pendingLayer] : layers;
+      const layer = pendingLayer || payloadLayers[payloadLayers.length - 1];
+      let res: Response;
+      if (sourceFile) {
+        const form = new FormData();
+        form.set('file', sourceFile);
+        form.set('analysis', JSON.stringify(target.analysis));
+        form.set('layer', JSON.stringify(layer));
+        form.set('layers', JSON.stringify(payloadLayers));
+        form.set('finishing', JSON.stringify(target.finishing));
+        res = await fetch('/api/editor/apply', { method: 'POST', body: form, signal: controller.signal });
+      } else {
+        res = await fetch('/api/editor/apply', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sample,
+            url: remoteUrl,
+            analysis: target.analysis,
+            layer,
+            layers: payloadLayers,
+            finishing: target.finishing,
+          }),
+          signal: controller.signal,
+        });
+      }
+      const data = await res.json().catch(() => ({}) as Record<string, unknown>);
+      if (seq !== previewSeqRef.current) return { status: 'stale' as const };
+      if (data.status === 'client_preview_only') {
+        setBrowserPreview(true);
+        setPreviewNotice(APPLY_PREVIEW_MESSAGE);
+        return { status: 'client_preview_only' as const, data };
+      }
+      if (!res.ok && data.status !== 'preview_simulation') {
+        throw new Error(friendlyEditorError(data.error, 'Could not render this edit. Please try again.'));
+      }
+      if (data.outputBase64) {
+        setEditedUrl(base64ToUrl(data.outputBase64, data.mimeType));
+      }
+      return { status: String(data.status || 'ok'), data };
+    },
+    [remoteUrl, sample, sourceFile]
+  );
+
+  const refreshPreview = useCallback(
+    (next: EditorProjectState) => {
+      setState(next);
+      setBusy('Updating preview…');
+      renderStackPreview(next)
+        .catch((err) => {
+          if (err instanceof DOMException && err.name === 'AbortError') return;
+          setError(friendlyEditorError(err instanceof Error ? err.message : '', 'Could not update the preview.'));
+        })
+        .finally(() => setBusy(''));
+    },
+    [renderStackPreview]
+  );
+
   async function applyPlan() {
     if (!state || !plan || plan.needsClarification) return;
     setBusy('Applying edit…');
     setError('');
     try {
-      const layer = {
+      const layer: EditLayer = {
         layerId: `pending_${Date.now()}`,
         operation: plan.operation,
         label: plan.summary.slice(0, 80),
@@ -169,33 +326,11 @@ export default function NativeEditorWorkspace() {
         activeVersionId: 'pending',
         versions: [],
       };
-      let res: Response;
-      if (sourceFile) {
-        const form = new FormData();
-        form.set('file', sourceFile);
-        form.set('analysis', JSON.stringify(state.analysis));
-        form.set('layer', JSON.stringify(layer));
-        res = await fetch('/api/editor/apply', { method: 'POST', body: form });
-      } else {
-        res = await fetch('/api/editor/apply', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sample,
-            url: remoteUrl,
-            analysis: state.analysis,
-            layer,
-          }),
-        });
-      }
-      const data = await res.json();
-      if (!res.ok && data.status !== 'preview_simulation' && data.status !== 'client_preview_only') {
-        throw new Error(data.error || data.workerNote || 'Apply failed');
-      }
-      if (data.outputBase64) {
-        setEditedUrl(base64ToUrl(data.outputBase64, data.mimeType));
-      } else if (data.status === 'preview_simulation') {
-        setError(data.message || 'Preview Simulation — API Key Required. Untouched shots stay intact.');
+      const result = await renderStackPreview(state, layer);
+      if (result.status === 'stale') return;
+      const data = (result.data || {}) as Record<string, unknown>;
+      if (data.status === 'preview_simulation') {
+        setError(typeof data.message === 'string' ? data.message : 'Preview Simulation — API Key Required. Untouched shots stay intact.');
       }
       if (plan.params.aspectRatio && state) {
         setState((current) =>
@@ -227,7 +362,7 @@ export default function NativeEditorWorkspace() {
               params: plan.params,
               targetScope: plan.targetScope,
               version: {
-                executionMode: data.executionMode || plan.executionMode,
+                executionMode: isExecutionMode(data.executionMode) ? data.executionMode : plan.executionMode,
                 outputUrl: data.outputBase64 ? 'applied' : undefined,
                 warnings: plan.warnings,
               },
@@ -236,7 +371,9 @@ export default function NativeEditorWorkspace() {
       );
       setPlan(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not apply edit');
+      if (!(err instanceof DOMException && err.name === 'AbortError')) {
+        setError(friendlyEditorError(err instanceof Error ? err.message : '', 'Could not apply this edit. Please try again.'));
+      }
     } finally {
       setBusy('');
     }
@@ -244,7 +381,9 @@ export default function NativeEditorWorkspace() {
 
   async function exportKind(kind: 'master' | '16:9' | '2.35:1' | '9:16' | 'split_compare') {
     if (!state) return;
+    lastExportKindRef.current = kind;
     setBusy('Exporting…');
+    setError('');
     try {
       let res: Response;
       if (sourceFile) {
@@ -265,15 +404,25 @@ export default function NativeEditorWorkspace() {
           }),
         });
       }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || data.workerNote || 'Export failed');
+      const data = await res.json().catch(() => ({}) as Record<string, unknown>);
+      if (data.status === 'client_preview_only' || (!res.ok && /ffmpeg/i.test(String(data.error || '')))) {
+        setBrowserPreview(true);
+        setError(EXPORT_UNAVAILABLE_MESSAGE);
+        setRetryAction(() => () => void exportKind(kind));
+        return;
+      }
+      if (!res.ok || !data.outputBase64) {
+        throw new Error(friendlyEditorError(data.error, 'Export failed. Please try again.'));
+      }
+      setRetryAction(null);
       const url = base64ToUrl(data.outputBase64, data.mimeType);
       const anchor = document.createElement('a');
       anchor.href = url;
       anchor.download = `moviedirector-edit-${kind.replace(':', 'x')}.mp4`;
       anchor.click();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Export failed');
+      setError(friendlyEditorError(err instanceof Error ? err.message : '', 'Export failed. Please try again.'));
+      setRetryAction(() => () => void exportKind(kind));
     } finally {
       setBusy('');
     }
@@ -287,10 +436,11 @@ export default function NativeEditorWorkspace() {
   if (!state || !sourceUrl) {
     return (
       <div className="mx-auto max-w-3xl px-4 py-10">
-        <div className="text-[10px] uppercase tracking-[0.22em] text-[var(--gold)]">Native Editor</div>
-        <h1 className="font-display text-4xl tracking-tight sm:text-5xl">Mark a moment. Say the change.</h1>
-        <p className="mt-3 max-w-xl text-sm text-white/60">
-          Upload a clip up to 10 minutes, try the sample, or open a shot from your project. Auto analysis finds shots, then you confirm every edit before it renders.
+        <div className="text-[10px] uppercase tracking-[0.22em] text-[var(--gold)]">AI Video Editor</div>
+        <h1 className="font-display text-4xl tracking-tight sm:text-5xl">Edit any scene by describing the change.</h1>
+        <p className="mt-3 max-w-xl text-sm text-white/65">
+          Upload a video or try the sample. Pick a shot, type what you want changed, like relighting, color, or camera
+          movement, and preview it before and after. Everything else in your clip stays untouched.
         </p>
         <div
           className="mt-8 rounded-3xl border border-dashed border-white/20 bg-black/30 p-8 text-center"
@@ -301,18 +451,26 @@ export default function NativeEditorWorkspace() {
             if (file) void analyzePayload({ file });
           }}
         >
-          <p className="text-sm text-white/70">Drop an MP4, WebM, or MOV here</p>
+          <p className="text-sm text-white/70">Drop an MP4, WebM, or MOV here (up to 10 minutes)</p>
           <div className="mt-5 flex flex-wrap justify-center gap-3">
-            <button type="button" className="btn-gold rounded-full px-5 py-2 text-sm text-black" onClick={() => fileRef.current?.click()}>
+            <button type="button" className="btn-gold rounded-full px-6 py-2.5 text-sm font-semibold text-black" onClick={() => fileRef.current?.click()}>
               Upload clip
             </button>
-            <button type="button" className="btn-outline rounded-full px-5 py-2 text-sm" onClick={() => void analyzePayload({ sample: true })}>
-              Try Sample Clip
+            <button
+              type="button"
+              className="rounded-full border border-[var(--gold)]/70 bg-[var(--gold)]/10 px-6 py-2.5 text-sm font-semibold text-[var(--gold)]"
+              onClick={() => void analyzePayload({ sample: true })}
+            >
+              ▶ Try Sample Clip
             </button>
-            <Link href="/studio" className="btn-outline rounded-full px-5 py-2 text-sm">
-              Pick from project
-            </Link>
           </div>
+          <p className="mt-4 text-xs text-white/45">
+            Already have a project?{' '}
+            <Link href="/studio" className="underline decoration-white/30 underline-offset-2 hover:text-white">
+              Pick from project
+            </Link>{' '}
+            (opens your Studio)
+          </p>
           <input
             ref={fileRef}
             type="file"
@@ -324,8 +482,36 @@ export default function NativeEditorWorkspace() {
             }}
           />
         </div>
+
+        <div className="mt-6">
+          <p className="text-xs uppercase tracking-[0.18em] text-white/45">New here? Try one of these on the sample</p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            {STARTER_PROMPTS.map((starter) => (
+              <button
+                key={starter.label}
+                type="button"
+                className="rounded-full border border-white/15 px-3.5 py-1.5 text-xs text-white/80 hover:border-[var(--gold)]/60 hover:text-white"
+                onClick={() => {
+                  pendingPromptRef.current = starter.prompt;
+                  void analyzePayload({ sample: true });
+                }}
+              >
+                {starter.label}
+              </button>
+            ))}
+          </div>
+        </div>
         {busy && <p className="mt-4 text-sm text-[var(--gold)]">{busy}</p>}
-        {error && <p className="mt-4 text-sm text-red-300">{error}</p>}
+        {error && (
+          <div className="mt-4 flex flex-wrap items-center gap-3 text-sm text-red-300">
+            <span>{error}</span>
+            {retryAction && (
+              <button type="button" className="btn-outline rounded-full px-3 py-1 text-xs" onClick={() => retryAction()}>
+                Retry
+              </button>
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -343,10 +529,10 @@ export default function NativeEditorWorkspace() {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => setState(undo(state))}>
+          <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => refreshPreview(undo(state))}>
             Undo
           </button>
-          <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => setState(redo(state))}>
+          <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => refreshPreview(redo(state))}>
             Redo
           </button>
           <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => setStackOpen(true)}>
@@ -375,7 +561,7 @@ export default function NativeEditorWorkspace() {
       </div>
 
       <div className="mt-4 grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(280px,0.8fr)]">
-        <div className="min-w-0 space-y-4">
+        <div className="order-1 min-w-0 space-y-4 lg:col-start-1 lg:row-start-1">
           <CompareVideoPlayer
             originalUrl={sourceUrl}
             editedUrl={editedUrl}
@@ -383,6 +569,7 @@ export default function NativeEditorWorkspace() {
             onCompareMode={setCompareMode}
             regionSelect={regionSelect}
             livePreview={livePreview}
+            showCompareControls={state.editLayers.length > 0}
             posterUrl={state.analysis.shots[0]?.keyframes.mid || state.analysis.shots[0]?.keyframes.start}
             onRegion={(bbox, maskDataUrl) => setRegion({ bbox, maskDataUrl })}
           />
@@ -392,13 +579,25 @@ export default function NativeEditorWorkspace() {
               className={`rounded-full px-3 py-1.5 text-xs ${regionSelect ? 'bg-[var(--gold)] text-black' : 'btn-outline'}`}
               onClick={() => setRegionSelect((value) => !value)}
             >
-              Select Region (Brush / Box)
+              {regionSelect ? 'Done selecting' : 'Select Region'}
             </button>
             <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => void cutHere()}>
               Cut here
             </button>
-            <span className="text-xs text-white/45">{LOCAL_FFMPEG_BADGE} for grade, relight, camera, titles, and audio</span>
+            {regionSelect && <span className="text-xs text-white/60">Drag a box to target a region, or tap a spot.</span>}
+            {region && !regionSelect && (
+              <button type="button" className="btn-outline rounded-full px-3 py-1.5 text-xs" onClick={() => setRegion(null)}>
+                Clear region
+              </button>
+            )}
+            {browserPreview ? (
+              <span className="rounded-full border border-[var(--gold)]/60 px-2.5 py-1 text-[11px] text-[var(--gold)]">{BROWSER_PREVIEW_BADGE}</span>
+            ) : (
+              <span className="text-xs text-white/45">{LOCAL_FFMPEG_BADGE} for grade, relight, camera, titles, and audio</span>
+            )}
           </div>
+        </div>
+        <div className="order-3 min-w-0 lg:col-start-1 lg:row-start-2">
           <ShotStrip
             shots={state.analysis.shots}
             selectedShotId={selectedShotId}
@@ -408,8 +607,28 @@ export default function NativeEditorWorkspace() {
             }}
           />
         </div>
-        <div className="min-w-0 space-y-4">
+        <div className="order-2 min-w-0 space-y-4 lg:col-start-2 lg:row-start-1 lg:row-span-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <label htmlFor="editor-genre-look" className="text-xs uppercase tracking-[0.18em] text-white/50">
+              Genre / Look
+            </label>
+            <select
+              id="editor-genre-look"
+              className="rounded-full border border-white/15 bg-black/40 px-3 py-1.5 text-xs text-white"
+              value={genre}
+              onChange={(event) => setGenre(event.target.value as GenreLookId)}
+            >
+              {GENRE_LOOKS.map((look) => (
+                <option key={look.id} value={look.id}>
+                  {look.label}
+                </option>
+              ))}
+            </select>
+            <span className="text-[11px] text-white/45">{genreLook(genre).styleHint}</span>
+          </div>
           <AgentPromptBar
+            chips={genreLook(genre).chips}
+            initialPrompt={draftPrompt}
             planning={planning}
             plan={plan}
             scopeLabel={plan ? scopeLabel(plan.targetScope, state.analysis) : undefined}
@@ -417,8 +636,44 @@ export default function NativeEditorWorkspace() {
             onApply={() => void applyPlan()}
             onCancel={() => setPlan(null)}
           />
+          {browserPreview && previewNotice && (
+            <div className="rounded-2xl border border-[var(--gold)]/40 bg-[var(--gold)]/5 p-3 text-xs text-white/80" role="status">
+              <div className="text-[10px] uppercase tracking-[0.2em] text-[var(--gold)]">{BROWSER_PREVIEW_BADGE}</div>
+              <p className="mt-1">{previewNotice}</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="btn-outline rounded-full px-3 py-1 text-xs"
+                  onClick={() =>
+                    void analyzePayload(sourceFile ? { file: sourceFile } : sample ? { sample: true } : { url: remoteUrl || undefined })
+                  }
+                >
+                  Retry
+                </button>
+                <button
+                  type="button"
+                  className="btn-outline rounded-full px-3 py-1 text-xs"
+                  onClick={() => {
+                    setPreviewNotice('');
+                    document.querySelector<HTMLInputElement>('input[aria-label="What should change?"]')?.focus();
+                  }}
+                >
+                  Plan your edit anyway
+                </button>
+              </div>
+            </div>
+          )}
           {busy && <p className="text-sm text-[var(--gold)]">{busy}</p>}
-          {error && <p className="text-sm text-red-300">{error}</p>}
+          {error && (
+            <div className="flex flex-wrap items-center gap-3 text-sm text-red-300">
+              <span>{error}</span>
+              {retryAction && (
+                <button type="button" className="btn-outline rounded-full px-3 py-1 text-xs" onClick={() => retryAction()}>
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
         </div>
       </div>
 
@@ -427,11 +682,11 @@ export default function NativeEditorWorkspace() {
         layers={state.editLayers}
         finishing={state.finishing}
         onClose={() => setStackOpen(false)}
-        onToggle={(layerId) => setState(toggleLayerVisibility(state, layerId))}
-        onVersion={(layerId, versionId) => setState(setActiveVersion(state, layerId, versionId))}
-        onRemove={(layerId) => setState(softRemoveLayer(state, layerId))}
-        onRestore={(layerId) => setState(restoreLayer(state, layerId))}
-        onFinishing={(patch) => setState(updateFinishing(state, patch))}
+        onToggle={(layerId) => refreshPreview(toggleLayerVisibility(state, layerId))}
+        onVersion={(layerId, versionId) => refreshPreview(setActiveVersion(state, layerId, versionId))}
+        onRemove={(layerId) => refreshPreview(softRemoveLayer(state, layerId))}
+        onRestore={(layerId) => refreshPreview(restoreLayer(state, layerId))}
+        onFinishing={(patch) => refreshPreview(updateFinishing(state, patch))}
       />
     </div>
   );
