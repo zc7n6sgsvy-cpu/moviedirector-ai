@@ -19,6 +19,10 @@ import { scanBridgePair, type BridgeScanBrief } from '@/lib/bridge-scanner';
 import { isTransitionShot } from '@/lib/transitions';
 import { critiqueScriptEmotion } from '@/lib/voice-critique';
 import type { Character, EnvironmentLocation, Project, Shot } from '@/lib/types';
+import { runScriptIntake } from '@/lib/script-intake';
+import { LAB_TIERS, planPrivateLabSeasons } from '@/lib/private-lab';
+import { parseVideoAnalysisIR } from '@/lib/editor/types';
+import { buildEditQualityReport, type BridgeGapInput, type VoiceCritiqueInput } from '@/lib/editor/quality-report';
 
 export const MCP_SERVER_NAME = 'moviedirector-ai';
 export const MCP_SERVER_VERSION = '0.1.0';
@@ -184,6 +188,62 @@ export const MCP_TOOLS: ToolDef[] = [
         ...PROJECT_ID_PROP,
       },
       required: ['engine', 'prompt'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },  {
+    name: 'intake_script_dry_run',
+    title: 'Script intake (dry run)',
+    description:
+      'Deterministic Script Intake Agent. mode enhance returns per-scene notes, dialogue emotion checks, a cliffhanger audit and a tightened draft; finish appends continuation scaffolding for open endings; produce_package extracts cast, locations, props, scenes, suggested shots and bridge points. Always dispatched: false, no credits charged.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        script: { type: 'string', description: 'Script text (plain text, Markdown, or Fountain). Max 250,000 characters.' },
+        mode: { type: 'string', enum: ['enhance', 'finish', 'produce_package'], description: 'Default enhance.' },
+        ...PROJECT_ID_PROP,
+      },
+      required: ['script'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'plan_private_lab_seasons',
+    title: 'Plan Private Lab seasons',
+    description:
+      'Deterministic 1–5 season Private Lab roadmap from a script, premise, or show bible. Seasons are private drafts with episode titles, premises, cliffhanger hooks, scene counts and runtimes, plus a preview of the proposed tier locks. Read-only: nothing is saved and no credits are charged.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        script: { type: 'string' },
+        premise: { type: 'string' },
+        showBible: { type: 'string' },
+        title: { type: 'string' },
+        requestedSeasons: { type: 'integer', description: '1 to 5. Default 5.' },
+        episodesPerSeason: { type: 'integer', description: 'Capped at the season episode cap (12). Default 6.' },
+        tier: { type: 'string', enum: ['free', 'creator', 'pro', 'studio'], description: 'Tier to preview locks for. Defaults to the stored tier of the authenticated account.' },
+        ...PROJECT_ID_PROP,
+      },
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'audit_edit_quality',
+    title: 'Audit edit quality',
+    description:
+      'Deterministic Smart Editor Quality Report from a VideoAnalysis JSON (shots + audio profile), optional bridge gaps and voice critiques. Returns score, grade, timestamped findings and top fixes. No ffmpeg, no paid calls.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        analysis: { type: 'object', description: 'VideoAnalysisIR JSON as returned by the editor analyzer.' },
+        bridgeGaps: { type: 'array', items: { type: 'object' } },
+        voiceCritiques: { type: 'array', items: { type: 'object' } },
+        targetPacingSec: { type: 'number' },
+        ...PROJECT_ID_PROP,
+      },
+      required: ['analysis'],
       additionalProperties: false,
     },
     annotations: READ_ONLY,
@@ -472,6 +532,59 @@ function queueShotDryRun(args: Record<string, unknown>) {
   };
 }
 
+function intakeScriptDryRun(args: Record<string, unknown>) {
+  if (typeof args.script !== 'string') throw new McpParamError('script is required');
+  const result = runScriptIntake({ script: args.script, mode: args.mode });
+  if (!result.ok) throw new McpParamError(result.error);
+  return result;
+}
+
+async function planLabSeasons(args: Record<string, unknown>, ctx: ToolContext) {
+  let tier: unknown = args.tier;
+  if (tier === undefined || tier === null || tier === '') {
+    try {
+      const { default: dbConnect } = await import('@/lib/mongodb');
+      const User = (await import('@/models/User')).default;
+      await dbConnect();
+      const user = await User.findById(ctx.user.userId).select('plan planStatus').lean<{ plan?: string; planStatus?: string } | null>();
+      tier = user && (!user.planStatus || ['active', 'trialing'].includes(user.planStatus)) ? user.plan : 'free';
+    } catch {
+      tier = 'free';
+    }
+  } else if (typeof tier !== 'string' || !(LAB_TIERS as string[]).includes(tier)) {
+    throw new McpParamError('tier must be one of: ' + LAB_TIERS.join(', '));
+  }
+  const plan = planPrivateLabSeasons({
+    script: typeof args.script === 'string' ? args.script : undefined,
+    premise: typeof args.premise === 'string' ? args.premise : undefined,
+    showBible: typeof args.showBible === 'string' ? args.showBible : undefined,
+    title: typeof args.title === 'string' ? args.title : undefined,
+    requestedSeasons: args.requestedSeasons,
+    episodesPerSeason: args.episodesPerSeason,
+    tier,
+    savedToLab: false,
+  });
+  if ('error' in plan) throw new McpParamError(plan.error);
+  return { ok: true, readOnly: true, persisted: false, plan };
+}
+
+function auditEditQuality(args: Record<string, unknown>) {
+  const analysis = parseVideoAnalysisIR(args.analysis);
+  if (!analysis.ok) throw new McpParamError(analysis.error);
+  if (args.bridgeGaps !== undefined && !Array.isArray(args.bridgeGaps)) throw new McpParamError('bridgeGaps must be an array');
+  if (args.voiceCritiques !== undefined && !Array.isArray(args.voiceCritiques)) throw new McpParamError('voiceCritiques must be an array');
+  const target = args.targetPacingSec === undefined ? undefined : num(args.targetPacingSec);
+  if (args.targetPacingSec !== undefined && (target === undefined || target <= 0 || target > 60)) {
+    throw new McpParamError('targetPacingSec must be between 0 and 60');
+  }
+  return buildEditQualityReport({
+    analysis: analysis.value,
+    bridgeGaps: Array.isArray(args.bridgeGaps) ? (args.bridgeGaps.filter(isRecord).slice(0, 500) as BridgeGapInput[]) : undefined,
+    voiceCritiques: Array.isArray(args.voiceCritiques) ? (args.voiceCritiques.filter(isRecord).slice(0, 500) as VoiceCritiqueInput[]) : undefined,
+    targetPacingSec: target,
+  });
+}
+
 export async function callMcpTool(
   name: string,
   args: Record<string, unknown>,
@@ -496,6 +609,15 @@ export async function callMcpTool(
       break;
     case 'queue_shot_dry_run':
       result = queueShotDryRun(args);
+      break;
+    case 'intake_script_dry_run':
+      result = intakeScriptDryRun(args);
+      break;
+    case 'plan_private_lab_seasons':
+      result = await planLabSeasons(args, ctx);
+      break;
+    case 'audit_edit_quality':
+      result = auditEditQuality(args);
       break;
     default:
       throw new McpParamError('Unknown tool: ' + name);

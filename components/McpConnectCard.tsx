@@ -9,6 +9,9 @@ const TOOLS: Array<{ name: string; label: string }> = [
   { name: 'scan_bridges', label: 'Scan bridge gaps between shots' },
   { name: 'critique_voice_script', label: 'Critique a voice script before TTS' },
   { name: 'queue_shot_dry_run', label: 'Validate a shot as a dry run' },
+  { name: 'intake_script_dry_run', label: 'Enhance, finish, or package a script (dry run)' },
+  { name: 'plan_private_lab_seasons', label: 'Plan up to 5 private lab seasons' },
+  { name: 'audit_edit_quality', label: 'Audit edit quality against industry standards' },
 ];
 
 /**

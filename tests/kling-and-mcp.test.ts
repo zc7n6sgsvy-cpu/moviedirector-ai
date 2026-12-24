@@ -187,7 +187,7 @@ describe('MCP endpoint', () => {
     assert.equal(data.name, 'moviedirector-ai');
     assert.ok(data.protocolVersion);
     assert.equal(data.dryRunOnly, true);
-    assert.equal(data.tools.length, 5);
+    assert.equal(data.tools.length, 8);
   });
 
   it('handles initialize and ping', async () => {
@@ -207,11 +207,11 @@ describe('MCP endpoint', () => {
     assert.equal(res.status, 202);
   });
 
-  it('lists the five focused tools', async () => {
+  it('lists the eight focused tools', async () => {
     const { data } = await rpc('tools/list');
     const names = data.result.tools.map((t: { name: string }) => t.name).sort();
-    assert.deepEqual(names, ['critique_voice_script', 'estimate_episode_budget', 'list_engines', 'queue_shot_dry_run', 'scan_bridges']);
-    assert.equal(MCP_TOOLS.length, 5);
+    assert.deepEqual(names, ['audit_edit_quality', 'critique_voice_script', 'estimate_episode_budget', 'intake_script_dry_run', 'list_engines', 'plan_private_lab_seasons', 'queue_shot_dry_run', 'scan_bridges']);
+    assert.equal(MCP_TOOLS.length, 8);
     for (const tool of data.result.tools) assert.equal(tool.inputSchema.type, 'object');
   });
 
