@@ -8,6 +8,8 @@ import StarRating from './StarRating';
 import SharePanel from './SharePanel';
 import BrandWatermarkCard from './BrandWatermarkCard';
 import type { FeedFilm } from './FilmDetailModal';
+import FollowButton from './FollowButton';
+import { FollowCounts, ProfilePosts } from './ProfileSocialPanel';
 import type { CrewCredit, PartnerRecord } from '@/lib/studio-profile';
 import { cssUrlValue, sanitizeHttpsUrl } from '@/lib/safe-url';
 import { normalizeBrandWatermark, type BrandWatermarkSettings } from '@/lib/brand-watermark';
@@ -26,6 +28,10 @@ export type ProfileData = {
   trainingDataOptOut?: boolean;
   partnerRosterVisible?: boolean;
   isOwnProfile?: boolean;
+  followerCount?: number;
+  followingCount?: number;
+  isFollowing?: boolean;
+  postCount?: number;
   degraded?: boolean;
   error?: string;
   stats: { films: number; avgRating: number; totalSubscribers: number };
@@ -227,6 +233,22 @@ export default function UserProfile({
               <div className="text-sm text-[var(--gold)]">@{profile.username}</div>
             </div>
             <div className="flex flex-wrap gap-2">
+              {!profile.isOwnProfile && (
+                <FollowButton
+                  username={profile.username}
+                  initialFollowing={Boolean(profile.isFollowing)}
+                  token={token}
+                  size="md"
+                  onAuthRequired={onAuthRequired}
+                  onChange={(following, counts) =>
+                    setProfile((prev) =>
+                      prev
+                        ? { ...prev, isFollowing: following, followerCount: counts?.followerCount ?? prev.followerCount }
+                        : prev
+                    )
+                  }
+                />
+              )}
               {profile.isOwnProfile ? (
                 <button onClick={() => setEditing((v) => !v)} className="btn-outline rounded-xl px-5 py-2 text-sm">
                   {editing ? 'Close editor' : 'Edit studio'}
@@ -289,9 +311,18 @@ export default function UserProfile({
             <div><span className="font-mono text-xl text-[var(--gold)]">{profile.stats?.films ?? 0}</span><div className="text-xs text-white/50">Published</div></div>
             <div><span className="font-mono text-xl">{profile.stats?.avgRating || '—'}</span><div className="text-xs text-white/50">Avg rating</div></div>
             <div><span className="font-mono text-xl">{profile.stats?.totalSubscribers ?? 0}</span><div className="text-xs text-white/50">Channel seats</div></div>
+            <FollowCounts
+              username={profile.username}
+              followerCount={profile.followerCount ?? 0}
+              followingCount={profile.followingCount ?? 0}
+              token={token}
+              onAuthRequired={onAuthRequired}
+            />
           </div>
         </div>
       </div>
+
+      <ProfilePosts username={profile.username} token={token} onAuthRequired={onAuthRequired} />
 
       <section className="mt-10">
         <div className="mb-4 flex items-center gap-2 text-xs uppercase tracking-widest text-[var(--gold)]">

@@ -9,6 +9,8 @@ import { getUserFromToken } from '@/lib/auth';
 import { serializeFeedItem } from '@/lib/serialize';
 import { publicPartnerRoster } from '@/lib/studio-profile';
 import { dbUnavailablePayload, isDbUnavailable } from '@/lib/db-errors';
+import Follow from '@/models/Follow';
+import SocialPost from '@/models/SocialPost';
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
@@ -28,9 +30,15 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ user
     const viewer = getUserFromToken(req);
     const isOwnProfile = viewer?.userId === user._id.toString();
 
-    const [films, channels] = await Promise.all([
+    const [films, channels, followerCount, followingCount, isFollowing, postCount] = await Promise.all([
       FeedItem.find({ creatorId: user._id }).sort({ publishedAt: -1 }).limit(50),
       Channel.find({ userId: user._id }).sort({ updatedAt: -1 }),
+      Follow.countDocuments({ followingId: user._id }),
+      Follow.countDocuments({ followerId: user._id }),
+      viewer && !isOwnProfile
+        ? Follow.exists({ followerId: viewer.userId, followingId: user._id }).then(Boolean)
+        : Promise.resolve(false),
+      SocialPost.countDocuments({ authorId: user._id }),
     ]);
 
     const channelIds = channels.map((c) => c._id);
@@ -80,6 +88,10 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ user
       partnerRosterVisible: roster.visible,
       partners: roster.partners,
       isOwnProfile,
+      followerCount,
+      followingCount,
+      isFollowing,
+      postCount,
       stats: {
         films: films.length,
         avgRating,

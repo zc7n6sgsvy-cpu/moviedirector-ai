@@ -11,7 +11,8 @@ const NAV = [
   { href: '/studio', label: 'Studio', match: (path: string) => path.startsWith('/studio') || path.startsWith('/?view=dashboard') },
   { href: '/commercials', label: 'Sponsors', match: (path: string) => path.startsWith('/commercials') },
   { href: '/?view=channels', label: 'Channels', match: (path: string, view: string | null) => path === '/' && view === 'channels' },
-  { href: '/?view=messages', label: 'Inbox', match: (path: string, view: string | null) => path === '/' && view === 'messages' },
+  { href: '/feed', label: 'Community', match: (path: string) => path.startsWith('/feed') },
+  { href: '/inbox', label: 'Inbox', match: (path: string, view: string | null) => path.startsWith('/inbox') || (path === '/' && view === 'messages') },
 ];
 
 function NavLabel({ label, unreadCount }: { label: string; unreadCount: number }) {
@@ -35,7 +36,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   const [trialTokens, setTrialTokens] = useState<number | null>(null);
   const [trialStills, setTrialStills] = useState<number | null>(null);
   const [credits, setCredits] = useState<number | null>(null);
-  const [unreadCount, setUnreadCount] = useState(0);
+  const [dmUnread, setDmUnread] = useState(0);
+  const [notifUnread, setNotifUnread] = useState(0);
+  const unreadCount = dmUnread + notifUnread;
 
   useEffect(() => {
     const sync = () => {
@@ -71,7 +74,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const session = readSession();
     if (!session.token) {
-      setUnreadCount(0);
+      setDmUnread(0);
       return;
     }
     let cancelled = false;
@@ -80,7 +83,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         .then((r) => (r.ok ? r.json() : []))
         .then((rows) => {
           if (cancelled || !Array.isArray(rows)) return;
-          setUnreadCount(rows.reduce((sum: number, row: { unread?: number }) => sum + (row.unread || 0), 0));
+          setDmUnread(rows.reduce((sum: number, row: { unread?: number }) => sum + (row.unread || 0), 0));
         })
         .catch(() => {});
     };
@@ -91,6 +94,34 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       window.clearInterval(id);
     };
   }, [user?.id, pathname, view]);
+
+  useEffect(() => {
+    const session = readSession();
+    if (!session.token) {
+      queueMicrotask(() => setNotifUnread(0));
+      return;
+    }
+    let cancelled = false;
+    const loadNotifications = () => {
+      if (document.visibilityState !== 'visible') return;
+      fetch('/api/notifications?countOnly=1', { headers: { Authorization: `Bearer ${session.token}` } })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (!cancelled && data && typeof data.unreadCount === 'number') setNotifUnread(data.unreadCount);
+        })
+        .catch(() => {});
+    };
+    loadNotifications();
+    const id = window.setInterval(loadNotifications, 60000);
+    window.addEventListener('moviedirector:social-changed', loadNotifications);
+    document.addEventListener('visibilitychange', loadNotifications);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+      window.removeEventListener('moviedirector:social-changed', loadNotifications);
+      document.removeEventListener('visibilitychange', loadNotifications);
+    };
+  }, [user?.id, pathname]);
 
   const profileHref = user ? `/u/${user.username}` : '/login';
 
