@@ -8,6 +8,7 @@ import { sanitizeOwnerPartners } from '@/lib/studio-profile';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
 import { mergeBrandWatermark, normalizeBrandWatermark } from '@/lib/brand-watermark';
 import { RETURN_AFTER } from '@/lib/mongo-options';
+import { readJsonObject } from '@/lib/request-json';
 
 export async function GET(req: NextRequest) {
   const auth = requireAuth(req);
@@ -53,7 +54,10 @@ export async function PATCH(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-  const body = await req.json();
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.data;
+
   await dbConnect();
   const current = await User.findById(auth.userId);
   if (!current) return NextResponse.json({ error: 'User not found' }, { status: 404 });
@@ -65,7 +69,7 @@ export async function PATCH(req: NextRequest) {
   if (body.avatarUrl !== undefined) {
     if (body.avatarUrl === '' || body.avatarUrl == null) updates.avatarUrl = '';
     else {
-      const avatarUrl = sanitizeHttpsUrl(body.avatarUrl, 500);
+      const avatarUrl = sanitizeHttpsUrl(String(body.avatarUrl), 500);
       if (!avatarUrl) return NextResponse.json({ error: 'avatarUrl must be a public https URL' }, { status: 400 });
       updates.avatarUrl = avatarUrl;
     }
@@ -73,7 +77,7 @@ export async function PATCH(req: NextRequest) {
   if (body.bannerUrl !== undefined) {
     if (body.bannerUrl === '' || body.bannerUrl == null) updates.bannerUrl = '';
     else {
-      const bannerUrl = sanitizeHttpsUrl(body.bannerUrl, 500);
+      const bannerUrl = sanitizeHttpsUrl(String(body.bannerUrl), 500);
       if (!bannerUrl) return NextResponse.json({ error: 'bannerUrl must be a public https URL' }, { status: 400 });
       updates.bannerUrl = bannerUrl;
     }
@@ -81,7 +85,7 @@ export async function PATCH(req: NextRequest) {
   if (body.partnerRosterPublic !== undefined) updates.partnerRosterPublic = Boolean(body.partnerRosterPublic);
   if (body.trainingDataOptOut !== undefined) updates.trainingDataOptOut = Boolean(body.trainingDataOptOut);
   if (body.brandWatermark !== undefined) {
-    updates.brandWatermark = mergeBrandWatermark(current.brandWatermark, body.brandWatermark);
+    updates.brandWatermark = mergeBrandWatermark(current.brandWatermark, body.brandWatermark as Parameters<typeof mergeBrandWatermark>[1]);
   }
   if (body.crew !== undefined) {
     updates.crew = Array.isArray(body.crew)
