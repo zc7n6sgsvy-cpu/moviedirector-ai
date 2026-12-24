@@ -4,6 +4,7 @@ import Commercial from '@/models/Commercial';
 import { requireAuth } from '@/lib/auth';
 import { serializeDoc } from '@/lib/serialize';
 import { isValidObjectId } from '@/lib/ids';
+import { readJsonObject } from '@/lib/request-json';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
 import { clampInt } from '@/lib/input';
 import { RETURN_AFTER } from '@/lib/mongo-options';
@@ -14,12 +15,9 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
   const { id } = await params;
   if (!isValidObjectId(id)) return NextResponse.json({ error: 'Invalid id' }, { status: 400 });
 
-  let body: Record<string, unknown>;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.data;
 
   const updates: Record<string, unknown> = {};
   if ('title' in body) {

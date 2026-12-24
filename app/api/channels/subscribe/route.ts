@@ -4,6 +4,8 @@ import Channel from '@/models/Channel';
 import ChannelSubscription from '@/models/ChannelSubscription';
 import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { isValidObjectId } from '@/lib/ids';
+import { readJsonObject } from '@/lib/request-json';
 import User from '@/models/User';
 import { sendChannelSubscriptionReceipt } from '@/lib/sendgrid';
 
@@ -14,8 +16,14 @@ export async function POST(req: NextRequest) {
   const limited = await rateLimit(`subscribe:${auth.userId}:${clientIp(req)}`, 30, 60 * 60 * 1000);
   if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
 
-  const { channelId } = await req.json();
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+
+  const channelId = typeof parsed.data.channelId === 'string' ? parsed.data.channelId.trim() : '';
   if (!channelId) return NextResponse.json({ error: 'channelId required' }, { status: 400 });
+  if (!isValidObjectId(channelId)) {
+    return NextResponse.json({ error: 'Invalid channelId' }, { status: 400 });
+  }
 
   await dbConnect();
   const channel = await Channel.findById(channelId);
@@ -37,7 +45,8 @@ export async function POST(req: NextRequest) {
   try {
     const user = await User.findById(auth.userId);
     if (user?.email) {
-      sendChannelSubscriptionReceipt(user.email, user.username, channel.name, channel.price || 9).catch(() => {});
+      const receiptPrice = typeof channel.price === 'number' && Number.isFinite(channel.price) ? channel.price : 9;
+      sendChannelSubscriptionReceipt(user.email, user.username, channel.name, receiptPrice).catch(() => {});
     }
     // Also try beehiiv
     if (user?.email) {
