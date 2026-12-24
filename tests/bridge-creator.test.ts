@@ -19,6 +19,16 @@ import {
   shotFromBridgeScan,
   bridgeReferenceUrlsForChoices,
 } from '../lib/bridge-scanner';
+import {
+  applyShotCardEdit,
+  bridgeCastAutoBindPatch,
+  resolveBridgeShotCharacterIds,
+} from '../lib/bridge-shot-card';
+import { buildBridgePrompt, bridgeEditImageUrls, preferredBridgeCharacterIds } from '../lib/transitions';
+import {
+  generateFramePrompt as generateFramePromptLib,
+  generateVideoPrompt as generateVideoPromptLib,
+} from '../lib/prompts';
 
 const A_FRAME = 'https://cdn.example.com/a.jpg';
 const B_FRAME = 'https://cdn.example.com/b.jpg';
@@ -558,5 +568,163 @@ describe('POST /api/generate/bridge with mocked vendor', () => {
     const brief = await storedProject();
     const r = await post({ projectId, brief }, otherToken);
     assert.equal(r.status, 404);
+  });
+});
+
+describe('bridge shot card: explicit empty cast is never refilled from neighbors', () => {
+  function bridgeWith(extra: Partial<Shot>): { project: Project; from: Shot; to: Shot; bridge: Shot } {
+    const { project, from, to } = fixture();
+    const brief = scanBridgePair(project, from, to);
+    const bridge: Shot = { ...shotFromBridgeScan(brief), id: 'tr-1', ...extra };
+    const proj = { ...project, shots: [from, bridge, to] } as Project;
+    return { project: proj, from, to, bridge };
+  }
+
+  /** Mirrors shot-card Generate Frame / Generate Video cast resolution in app/page.tsx. */
+  function shotCardResolve(bridge: Shot, from: Shot, to: Shot) {
+    const patch = bridgeCastAutoBindPatch(bridge, from, to);
+    const stored = patch ? { ...bridge, ...patch } : bridge;
+    const forPrompt = { ...stored, characterIds: resolveBridgeShotCharacterIds(stored, from, to) };
+    return { patch, stored, forPrompt };
+  }
+
+  it('neighbors would supply cast (sanity)', () => {
+    const { from, to } = fixture();
+    assert.ok(preferredBridgeCharacterIds(from, to).length > 0);
+  });
+
+  it('explicit characterIds: [] (scenery-only bridge) stays empty on Generate Frame/Video', () => {
+    const { project, from, to, bridge } = bridgeWith({ characterIds: [], bridgeLockedCharacterIds: [] });
+    const { patch, stored, forPrompt } = shotCardResolve(bridge, from, to);
+    assert.equal(patch, null, 'must not persist neighbor cast');
+    assert.deepEqual(stored.characterIds, []);
+    assert.deepEqual(forPrompt.characterIds, []);
+    for (const kind of ['frame', 'video'] as const) {
+      const p = buildBridgePrompt(project, forPrompt, from, to, kind);
+      assert.doesNotMatch(p, /ONLY these characters/);
+      assert.match(p, /Prefer NO new people/);
+      // Neighbor descriptions may name people; the cast lock itself must not.
+      assert.doesNotMatch(p, /red bob|denim jacket/);
+    }
+    const fp = generateFramePromptLib(project, forPrompt);
+    const vp = generateVideoPromptLib(project, forPrompt);
+    assert.doesNotMatch(fp, /CHARACTER MEMORY/);
+    assert.doesNotMatch(vp, /CHARACTER MEMORY/);
+    const refs = bridgeEditImageUrls(project, forPrompt, from, to);
+    assert.ok(!refs.includes('https://cdn.example.com/mara.jpg'));
+    assert.ok(!refs.includes('https://cdn.example.com/jon.jpg'));
+  });
+
+  it('shot-card "Clear cast" (characterIds: []) wins even if bridge had a cast lock', () => {
+    const { from, to, bridge } = bridgeWith({ characterIds: ['c-mara'], bridgeLockedCharacterIds: ['c-mara'] });
+    const cleared = applyShotCardEdit(bridge, { characterIds: [] });
+    assert.deepEqual(cleared.characterIds, []);
+    const { patch, forPrompt } = shotCardResolve(cleared, from, to);
+    assert.equal(patch, null);
+    assert.deepEqual(forPrompt.characterIds, []);
+  });
+
+  it('unset/undefined characterIds keeps legacy neighbor fallback', () => {
+    const { from, to, bridge } = bridgeWith({ characterIds: undefined, bridgeLockedCharacterIds: undefined });
+    const expected = preferredBridgeCharacterIds(from, to);
+    const { patch, forPrompt } = shotCardResolve(bridge, from, to);
+    assert.deepEqual(patch, { characterIds: expected });
+    assert.deepEqual(forPrompt.characterIds, expected);
+  });
+
+  it('unset characterIds with explicit Bridge Creator lock [] stays empty; lock subset stays locked', () => {
+    const a = bridgeWith({ characterIds: undefined, bridgeLockedCharacterIds: [] });
+    assert.equal(bridgeCastAutoBindPatch(a.bridge, a.from, a.to), null);
+    assert.deepEqual(resolveBridgeShotCharacterIds(a.bridge, a.from, a.to), []);
+    const b = bridgeWith({ characterIds: undefined, bridgeLockedCharacterIds: ['c-pip'] });
+    assert.equal(bridgeCastAutoBindPatch(b.bridge, b.from, b.to), null);
+    assert.deepEqual(resolveBridgeShotCharacterIds(b.bridge, b.from, b.to), ['c-pip']);
+  });
+
+  it('explicit locked subset [c-mara] stays locked without extra neighbor characters', () => {
+    const { project, from, to, bridge } = bridgeWith({ characterIds: ['c-mara'], bridgeLockedCharacterIds: ['c-mara'] });
+    const { patch, forPrompt } = shotCardResolve(bridge, from, to);
+    assert.equal(patch, null);
+    assert.deepEqual(forPrompt.characterIds, ['c-mara']);
+    const p = buildBridgePrompt(project, forPrompt, from, to, 'frame');
+    assert.match(p, /ONLY these characters: Mara\./);
+    assert.doesNotMatch(p, /ONLY these characters:[^.]*Jon/);
+    assert.doesNotMatch(p, /denim jacket/);
+    const refs = bridgeEditImageUrls(project, forPrompt, from, to);
+    assert.ok(!refs.includes('https://cdn.example.com/jon.jpg'));
+  });
+
+  it('app/page.tsx shot-card handlers use the explicit-cast-aware helpers', () => {
+    const src = readFileSync(path.resolve(__dirname, '..', 'app/page.tsx'), 'utf8');
+    assert.equal((src.match(/bridgeCastAutoBindPatch\(shot, fromShot, toShot\)/g) || []).length, 2);
+    assert.equal((src.match(/resolveBridgeShotCharacterIds\(shot, fromShot, toShot\)/g) || []).length, 2);
+    assert.doesNotMatch(src, /!\(shot\.characterIds \|\| \[\]\)\.length\) \{\s*updateShot/);
+    assert.match(src, /applyShotCardEdit\(s, updates\)/);
+  });
+});
+
+describe('bridge shot card: later shot-card prompt edits beat stale baked bridge prompts', () => {
+  function bakedBridge(): { project: Project; bridge: Shot } {
+    const { project, from, to } = fixture();
+    const brief = scanBridgePair(project, from, to);
+    const res = resolveBridgeChoices(project, brief, {
+      optionId: 'quiet-time-skip',
+      customScript: 'ACTION: Steam curls off the mug.',
+      characterIds: ['c-mara'],
+    });
+    assert.ok(res.ok);
+    if (!res.ok) throw new Error('choices');
+    const bridge = { ...applyBridgeChoicesToShot(shotFromBridgeScan(brief), brief, res.resolved), id: 'tr-1' };
+    return { project: { ...project, shots: [from, bridge, to] } as Project, bridge };
+  }
+
+  it('unedited bridge shot still honors its saved bridge override', () => {
+    const { project, bridge } = bakedBridge();
+    assert.match(generateFramePromptLib(project, bridge), /Steam curls/);
+    assert.match(generateVideoPromptLib(project, bridge), /Steam curls/);
+    // Non-text edits and unchanged text keep the baked prompts.
+    const castEdit = applyShotCardEdit(bridge, { characterIds: [] });
+    assert.equal(castEdit.framePromptOverride, bridge.framePromptOverride);
+    const same = applyShotCardEdit(bridge, { description: bridge.description });
+    assert.equal(same.lockedVideoPrompt, bridge.lockedVideoPrompt);
+  });
+
+  it('editing description on the shot card clears stale frame/video overrides and locks', () => {
+    const { project, bridge } = bakedBridge();
+    const edited = applyShotCardEdit(bridge, { description: 'Rain streaks the window instead.' });
+    assert.equal(edited.framePromptOverride, '');
+    assert.equal(edited.lockedFramePrompt, '');
+    assert.equal(edited.videoPromptOverride, '');
+    assert.equal(edited.lockedVideoPrompt, '');
+    // Cast lock survives the text edit.
+    assert.deepEqual(edited.characterIds, ['c-mara']);
+    const proj = { ...project, shots: project.shots.map((s) => (s.id === 'tr-1' ? edited : s)) } as Project;
+    const fp = generateFramePromptLib(proj, edited);
+    const vp = generateVideoPromptLib(proj, edited);
+    assert.match(fp, /Rain streaks the window instead/);
+    assert.doesNotMatch(fp, /Steam curls/);
+    assert.match(vp, /Rain streaks the window instead/);
+    assert.doesNotMatch(vp, /Steam curls/);
+  });
+
+  it('editing dialogue on the shot card also releases stale baked prompts', () => {
+    const { bridge } = bakedBridge();
+    const edited = applyShotCardEdit(bridge, { dialogue: 'Not tonight.' });
+    assert.equal(edited.videoPromptOverride, '');
+    assert.equal(edited.lockedFramePrompt, '');
+  });
+
+  it('non-bridge story shots keep their prompt overrides when description changes', () => {
+    const { project } = fixture();
+    const story: Shot = { ...project.shots[0], framePromptOverride: 'Custom frame', lockedVideoPrompt: 'Custom video' };
+    const edited = applyShotCardEdit(story, { description: 'Changed' });
+    assert.equal(edited.framePromptOverride, 'Custom frame');
+    assert.equal(edited.lockedVideoPrompt, 'Custom video');
+  });
+
+  it('an explicit override written in the same update is respected', () => {
+    const { bridge } = bakedBridge();
+    const edited = applyShotCardEdit(bridge, { description: 'New', framePromptOverride: 'Manual frame' });
+    assert.equal(edited.framePromptOverride, 'Manual frame');
   });
 });

@@ -149,8 +149,12 @@ import {
   bridgeReferenceImages,
   bridgeEditImageUrls,
   bridgeFrameReady,
-  preferredBridgeCharacterIds,
 } from '@/lib/transitions';
+import {
+  applyShotCardEdit,
+  bridgeCastAutoBindPatch,
+  resolveBridgeShotCharacterIds,
+} from '@/lib/bridge-shot-card';
 import {
   appendCharacterFact,
   insertCharacterOnAllShots,
@@ -1515,7 +1519,9 @@ export default function MovieDirector() {
   function updateShot(shotId: string, updates: Partial<Shot>) {
     updateProject(p => ({
       ...p,
-      shots: p.shots.map(s => s.id === shotId ? { ...s, ...updates } : s)
+      // Bridge shots: editing description/dialogue/etc. clears stale baked
+      // Bridge Creator prompt overrides so the latest edit wins.
+      shots: p.shots.map(s => s.id === shotId ? applyShotCardEdit(s, updates) : s)
     }));
   }
 
@@ -1570,10 +1576,11 @@ export default function MovieDirector() {
         toast.error('Bridge needs neighbor frames', { description: ready.reason });
         return;
       }
-      const lockIds = preferredBridgeCharacterIds(fromShot, toShot);
-      if (lockIds.length && !(shot.characterIds || []).length) {
+      // Only auto-bind neighbors when cast is unset — explicit [] stays empty.
+      const castPatch = bridgeCastAutoBindPatch(shot, fromShot, toShot);
+      if (castPatch) {
         updateShot(shotId, {
-          characterIds: lockIds,
+          characterIds: castPatch.characterIds,
           environmentId:
             shot.environmentId ||
             fromShot?.environmentId ||
@@ -1588,9 +1595,7 @@ export default function MovieDirector() {
       isTransitionShot(shot)
         ? {
             ...shot,
-            characterIds: shot.characterIds?.length
-              ? shot.characterIds
-              : preferredBridgeCharacterIds(fromShot, toShot),
+            characterIds: resolveBridgeShotCharacterIds(shot, fromShot, toShot),
             environmentId:
               shot.environmentId ||
               fromShot?.environmentId ||
@@ -1816,18 +1821,17 @@ export default function MovieDirector() {
       : undefined;
 
     if (isTransitionShot(shot)) {
-      const lockIds = preferredBridgeCharacterIds(fromShot, toShot);
-      if (lockIds.length && !(shot.characterIds || []).length) {
-        updateShot(shotId, { characterIds: lockIds });
+      // Only auto-bind neighbors when cast is unset — explicit [] stays empty.
+      const castPatch = bridgeCastAutoBindPatch(shot, fromShot, toShot);
+      if (castPatch) {
+        updateShot(shotId, { characterIds: castPatch.characterIds });
       }
     }
 
     const shotForVideo = isTransitionShot(shot)
       ? {
           ...shot,
-          characterIds: shot.characterIds?.length
-            ? shot.characterIds
-            : preferredBridgeCharacterIds(fromShot, toShot),
+          characterIds: resolveBridgeShotCharacterIds(shot, fromShot, toShot),
           environmentId:
             shot.environmentId ||
             fromShot?.environmentId ||
