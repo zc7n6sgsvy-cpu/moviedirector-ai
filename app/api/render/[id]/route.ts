@@ -7,6 +7,7 @@ import { isValidObjectId } from '@/lib/ids';
 import { RETURN_AFTER } from '@/lib/mongo-options';
 import Project from '@/models/Project';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
+import { readJsonObject } from '@/lib/request-json';
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const auth = requireAuth(req);
@@ -45,18 +46,23 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
 
   const { id } = await params;
   if (!isValidObjectId(id)) return NextResponse.json({ error: 'Render job not found' }, { status: 404 });
-  const body = await req.json();
+
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.data;
+
   await dbConnect();
 
-  const outputUrl = body.outputUrl ? sanitizeHttpsUrl(body.outputUrl, 2000) : undefined;
-  if (body.outputUrl && !outputUrl) {
+  const rawOutputUrl = typeof body.outputUrl === 'string' ? body.outputUrl : '';
+  const outputUrl = rawOutputUrl ? sanitizeHttpsUrl(rawOutputUrl, 2000) : undefined;
+  if (rawOutputUrl && !outputUrl) {
     return NextResponse.json({ error: 'outputUrl must be a public https URL' }, { status: 400 });
   }
 
   const watermarkPatch: Record<string, unknown> = {};
   if (body.watermarkApplied !== undefined) watermarkPatch.watermarkApplied = Boolean(body.watermarkApplied);
   if (typeof body.watermarkPosition === 'string') watermarkPatch.watermarkPosition = body.watermarkPosition;
-  if (body.watermarkImageUrl) {
+  if (typeof body.watermarkImageUrl === 'string' && body.watermarkImageUrl) {
     const watermarkImageUrl = sanitizeHttpsUrl(body.watermarkImageUrl, 2000);
     if (watermarkImageUrl) watermarkPatch.watermarkImageUrl = watermarkImageUrl;
   }

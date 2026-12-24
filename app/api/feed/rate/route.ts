@@ -7,6 +7,7 @@ import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { isValidObjectId } from '@/lib/ids';
 import { RETURN_AFTER } from '@/lib/mongo-options';
+import { readJsonObject } from '@/lib/request-json';
 
 async function recalcRating(feedItemId: string) {
   const oid = new mongoose.Types.ObjectId(feedItemId);
@@ -29,11 +30,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
   }
 
-  const { feedItemId, score } = await req.json();
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+
+  const { feedItemId, score } = parsed.data;
   if (!feedItemId || !score) {
     return NextResponse.json({ error: 'feedItemId and score required' }, { status: 400 });
   }
-  if (!isValidObjectId(String(feedItemId))) {
+  const feedItemIdStr = String(feedItemId);
+  if (!isValidObjectId(feedItemIdStr)) {
     return NextResponse.json({ error: 'Invalid feedItemId' }, { status: 400 });
   }
 
@@ -43,16 +50,16 @@ export async function POST(req: NextRequest) {
   }
 
   await dbConnect();
-  const feedItem = await FeedItem.findById(feedItemId);
+  const feedItem = await FeedItem.findById(feedItemIdStr);
   if (!feedItem) return NextResponse.json({ error: 'Film not found' }, { status: 404 });
 
   await Rating.findOneAndUpdate(
-    { userId: auth.userId, feedItemId },
+    { userId: auth.userId, feedItemId: feedItemIdStr },
     { score: numericScore },
     { upsert: true, ...RETURN_AFTER }
   );
 
-  const { ratingAvg, ratingCount } = await recalcRating(feedItemId);
+  const { ratingAvg, ratingCount } = await recalcRating(feedItemIdStr);
 
   return NextResponse.json({ score: numericScore, ratingAvg, ratingCount });
 }
