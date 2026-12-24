@@ -6,6 +6,7 @@ import User from '@/models/User';
 import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { isValidObjectId } from '@/lib/ids';
+import { readJsonObject } from '@/lib/request-json';
 import {
   buildMasterEpisodePlan,
   ffmpegAvailable,
@@ -34,7 +35,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Rate limit exceeded', retryAfterSec: limited.retryAfterSec }, { status: 429 });
   }
 
-  const body = await req.json();
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.data;
   const { projectId, dropStillBridges, aiAssemble, masterEpisode, episodeId, includeOpener, includeCredits, watermark } = body as {
     projectId?: string;
     dropStillBridges?: boolean;

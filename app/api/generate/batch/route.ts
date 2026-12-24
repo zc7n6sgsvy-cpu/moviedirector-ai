@@ -14,12 +14,47 @@ import {
   InsufficientCreditsError,
 } from '@/lib/billing';
 import { getPlan } from '@/lib/plans';
+import { readJsonObject } from '@/lib/request-json';
+import { isValidObjectId } from '@/lib/ids';
 
 export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+
+  const projectId = typeof parsed.data.projectId === 'string' ? parsed.data.projectId.trim() : '';
+  const rawShotIds = Array.isArray(parsed.data.shotIds) ? parsed.data.shotIds : [];
+  const shotIds = Array.from(
+    new Set(
+      rawShotIds
+        .filter((id): id is string => typeof id === 'string')
+        .map((id) => id.trim())
+        .filter(Boolean)
+    )
+  );
+  const rawMode = typeof parsed.data.mode === 'string' ? parsed.data.mode.trim() : 'batch-video';
+  const mode: 'batch-video' | 'image' | 'video' =
+    rawMode === 'image' || rawMode === 'video' || rawMode === 'batch-video' ? rawMode : 'batch-video';
+  const rawPrompts = parsed.data.prompts;
+  const prompts: Record<string, string> | undefined =
+    rawPrompts && typeof rawPrompts === 'object' && !Array.isArray(rawPrompts)
+      ? Object.fromEntries(
+          Object.entries(rawPrompts as Record<string, unknown>).filter(
+            (entry): entry is [string, string] => typeof entry[1] === 'string'
+          )
+        )
+      : undefined;
+
+  if (!projectId || shotIds.length === 0) {
+    return NextResponse.json({ error: 'projectId and shotIds required' }, { status: 400 });
+  }
+  if (!isValidObjectId(projectId)) {
+    return NextResponse.json({ error: 'Invalid projectId' }, { status: 400 });
+  }
 
   await dbConnect();
   const user = await User.findById(auth.userId).select('plan');
@@ -41,16 +76,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'XAI_API_KEY not configured on server' }, { status: 503 });
   }
 
-  const { projectId, shotIds, mode = 'batch-video', prompts } = await req.json();
-  if (!projectId || !Array.isArray(shotIds) || shotIds.length === 0) {
-    return NextResponse.json({ error: 'projectId and shotIds required' }, { status: 400 });
-  }
-
   const project = await Project.findOne({ _id: projectId, userId: auth.userId });
   if (!project) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
 
   const shots = (project.shots || []) as Array<{ id: string; duration?: number; videoUrl?: string }>;
   const targetShots = shots.filter((s) => shotIds.includes(s.id));
+  if (targetShots.length === 0) {
+    return NextResponse.json({ error: 'No matching shots found in project' }, { status: 400 });
+  }
   const cost = estimateProjectCost(targetShots);
   const creditsRequired = estimateBatchVideoCharge(targetShots);
 

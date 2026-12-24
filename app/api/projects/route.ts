@@ -32,11 +32,15 @@ const ALLOWED_CREATE_FIELDS = [
   'format',
   'episodes',
   'scenes',
+  'seasons',
   'assetRig',
   'commercialBreaks',
   'props',
   'masterRenders',
 ] as const;
+
+const PROJECT_LIST_MAX = 500;
+const PROJECT_SUMMARY_FIELDS = 'title type logline concept style format shots updatedAt createdAt authorshipFingerprint isFirstCut';
 
 export async function GET(request: NextRequest) {
   try {
@@ -44,8 +48,30 @@ export async function GET(request: NextRequest) {
     if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
     await dbConnect();
-    const projects = await Project.find({ userId: auth.userId }).sort({ updatedAt: -1 });
-    return NextResponse.json(projects.map((p) => serializeDoc(p.toObject())));
+    // Bound the read: default and hard cap of 500 (the largest plan allows 500 projects).
+    // ?limit=N lowers it. ?summary=1 returns lightweight list rows (no nested shots,
+    // characters, or scenes) plus shotCount; the default stays the full document
+    // because / and /studio read nested shots from this list.
+    const params = request.nextUrl.searchParams;
+    const rawLimit = Number(params.get('limit'));
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit >= 1 ? Math.min(Math.floor(rawLimit), PROJECT_LIST_MAX) : PROJECT_LIST_MAX;
+    const summary = params.get('summary') === '1';
+    const query = Project.find({ userId: auth.userId }).sort({ updatedAt: -1 }).limit(limit);
+    if (summary) query.select(PROJECT_SUMMARY_FIELDS);
+    const projects = await query.lean();
+    if (summary) {
+      return NextResponse.json(
+        projects.map((p) => {
+          const doc = serializeDoc(p as unknown as Record<string, unknown>) as Record<string, unknown>;
+          const shots = Array.isArray((p as unknown as { shots?: unknown[] }).shots) ? (p as unknown as { shots: unknown[] }).shots : [];
+          const { shots: _omitShots, ...light } = doc;
+          void _omitShots;
+          return { ...light, shotCount: shots.length };
+        })
+      );
+    }
+    return NextResponse.json(projects.map((p) => serializeDoc(p as unknown as Record<string, unknown>)));
   } catch (err) {
     console.error('GET /api/projects', err);
     return NextResponse.json({ error: 'Failed to load projects' }, { status: 500 });

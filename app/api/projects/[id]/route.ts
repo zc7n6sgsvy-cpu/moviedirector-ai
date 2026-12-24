@@ -35,6 +35,7 @@ const ALLOWED_FIELDS = [
   'format',
   'episodes',
   'scenes',
+  'seasons',
   'assetRig',
   'commercialBreaks',
   'props',

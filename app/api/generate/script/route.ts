@@ -5,6 +5,8 @@ import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { verifyProjectAccess } from '@/lib/project-auth';
 import { completeText } from '@/lib/xai';
+import { detectPromptInjection, hardenSystemPrompt, scrubSystemPromptLeak, wrapUserPromptData } from '@/lib/ai-guard';
+import { logSecurityEvent } from '@/lib/security-log';
 import {
   HOOK_POINT_LABELS,
   getScriptPreset,
@@ -216,7 +218,7 @@ export async function POST(req: NextRequest) {
     projectType,
     productionFormat: projectFormat,
   });
-  const system = `${buildSystemPrompt(presetMatched, input.scope)}\n\n${runtimePayload.promptBlock}`;
+  const system = hardenSystemPrompt(`${buildSystemPrompt(presetMatched, input.scope)}\n\n${runtimePayload.promptBlock}`);
   let userMsg = '';
 
   if (input.action === 'generate') {
@@ -309,7 +311,11 @@ export async function POST(req: NextRequest) {
   const projectId = typeof input.projectId === 'string' ? input.projectId : undefined;
 
   try {
-    const raw = await completeText(system, userMsg);
+    if (detectPromptInjection(`${input.sentence || ''} ${input.customNote || ''} ${input.instruction || ''}`)) {
+      logSecurityEvent('prompt_injection_flagged', { route: '/api/generate/script', userId: auth.userId, reason: 'script_input' });
+    }
+    const rawUnscrubbed = await completeText(system, wrapUserPromptData('script_request', userMsg, 12000));
+    const raw = scrubSystemPromptLeak(rawUnscrubbed).text;
     let next = parseScriptDraft(raw, ctx, input.draft);
     if (input.action === 'refine' && input.draft) {
       if (input.refineMode === 'match') {
@@ -324,8 +330,17 @@ export async function POST(req: NextRequest) {
     } else if (input.draft) {
       next = enforceCliffhangerLock(input.draft, next);
     }
+    let trainingDataOptOut = false;
+    try {
+      const { default: UserModel } = await import('@/models/User');
+      const ownerDoc = await UserModel.findById(auth.userId).select('trainingDataOptOut').lean();
+      trainingDataOptOut = Boolean((ownerDoc as { trainingDataOptOut?: boolean } | null)?.trainingDataOptOut);
+    } catch {
+      trainingDataOptOut = true; // fail closed on consent lookup error
+    }
     void logTrainingEvent({
       userId: auth.userId,
+      trainingDataOptOut,
       isDemo: isDemoTrainingSession({ isDemo: bodyRecord.isDemo, projectId }),
       projectId,
       surface,

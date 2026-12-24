@@ -4,6 +4,8 @@ import Project from '@/models/Project';
 import { requireAuth } from '@/lib/auth';
 import { verifyProjectAccess } from '@/lib/project-auth';
 import { scanSequenceStructural } from '@/lib/calibration-engine';
+import { isValidObjectId } from '@/lib/ids';
+import { readJsonObject } from '@/lib/request-json';
 import type { Project as ProjectT } from '@/lib/types';
 
 export const maxDuration = 60;
@@ -17,10 +19,16 @@ export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-  const body = await req.json();
-  const { projectId } = body as { projectId?: string };
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+  const projectId = typeof parsed.data.projectId === 'string' ? parsed.data.projectId : undefined;
   if (!projectId) {
     return NextResponse.json({ error: 'projectId required' }, { status: 400 });
+  }
+  if (!isValidObjectId(projectId)) {
+    return NextResponse.json({ error: 'Invalid projectId' }, { status: 400 });
   }
 
   await dbConnect();

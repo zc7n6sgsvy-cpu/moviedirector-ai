@@ -17,6 +17,8 @@ import {
 import { getPlan } from '@/lib/plans';
 import { buildSoloPlateExtractPrompt } from '@/lib/character-capture';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
+import { readJsonObject } from '@/lib/request-json';
+import { isValidObjectId } from '@/lib/ids';
 
 export const maxDuration = 120;
 
@@ -28,6 +30,36 @@ export const maxDuration = 120;
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+
+  const str = (v: unknown) => (typeof v === 'string' ? v.trim() : undefined);
+  const projectId = str(parsed.data.projectId);
+  const sourceImageUrl = str(parsed.data.sourceImageUrl);
+  const characterId = str(parsed.data.characterId);
+  const name = str(parsed.data.name);
+  const role = str(parsed.data.role);
+  const faceNotes = str(parsed.data.faceNotes);
+  const wardrobe = str(parsed.data.wardrobe);
+  const subjectHint = str(parsed.data.subjectHint);
+  const description = str(parsed.data.description);
+  const visibility = str(parsed.data.visibility);
+  const aspectRatio = str(parsed.data.aspectRatio);
+
+  if (!projectId || !sourceImageUrl || !name) {
+    return NextResponse.json(
+      { error: 'projectId, sourceImageUrl, and name required' },
+      { status: 400 }
+    );
+  }
+  if (!isValidObjectId(projectId)) {
+    return NextResponse.json({ error: 'Invalid projectId' }, { status: 400 });
+  }
+  const safeSource = sanitizeHttpsUrl(sourceImageUrl, 2000);
+  if (!safeSource) {
+    return NextResponse.json({ error: 'sourceImageUrl must be a public https URL' }, { status: 400 });
+  }
 
   await dbConnect();
   const user = await User.findById(auth.userId).select('plan creditBalance');
@@ -43,45 +75,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!process.env.XAI_API_KEY) {
-    return NextResponse.json({ error: 'XAI_API_KEY not configured' }, { status: 503 });
-  }
-
-  const body = await req.json();
-  const {
-    projectId,
-    sourceImageUrl,
-    characterId,
-    name,
-    role,
-    faceNotes,
-    wardrobe,
-    subjectHint,
-    description,
-    visibility,
-    aspectRatio,
-  } = body as {
-    projectId?: string;
-    sourceImageUrl?: string;
-    characterId?: string;
-    name?: string;
-    role?: string;
-    faceNotes?: string;
-    wardrobe?: string;
-    subjectHint?: string;
-    description?: string;
-    visibility?: string;
-    aspectRatio?: string;
-  };
-
-  if (!projectId || !sourceImageUrl || !name) {
-    return NextResponse.json(
-      { error: 'projectId, sourceImageUrl, and name required' },
-      { status: 400 }
-    );
-  }
-  const safeSource = sanitizeHttpsUrl(sourceImageUrl, 2000);
-  if (!safeSource) {
-    return NextResponse.json({ error: 'sourceImageUrl must be a public https URL' }, { status: 400 });
+    return NextResponse.json({ error: 'XAI_API_KEY not configured on server' }, { status: 503 });
   }
 
   const access = await verifyProjectAccess(auth.userId, projectId);

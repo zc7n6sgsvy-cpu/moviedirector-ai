@@ -3,6 +3,8 @@ import { put } from '@vercel/blob';
 import dbConnect from '@/lib/mongodb';
 import Project from '@/models/Project';
 import { requireAuth } from '@/lib/auth';
+import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { logSecurityEvent } from '@/lib/security-log';
 import { isValidObjectId } from '@/lib/ids';
 import { RETURN_AFTER } from '@/lib/mongo-options';
 import {
@@ -21,6 +23,12 @@ export const maxDuration = 60;
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  const limited = await rateLimit(`upload-bf:${auth.userId}:${clientIp(req)}`, 30, 10 * 60 * 1000);
+  if (!limited.ok) {
+    logSecurityEvent('rate_limited', { route: '/api/projects/brand-fusion/upload', userId: auth.userId });
+    return NextResponse.json({ error: 'Too many uploads. Try again shortly.' }, { status: 429 });
+  }
 
   const form = await req.formData();
   const file = form.get('file');
@@ -53,6 +61,17 @@ export async function POST(req: NextRequest) {
   const label = String(form.get('label') || file.name || '').trim().slice(0, 80);
   const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80) || `brand-${side.toLowerCase()}.png`;
   const folder = isValidObjectId(projectId) ? projectId : 'unassigned';
+
+  let existingProject = null;
+  if (isValidObjectId(projectId)) {
+    await dbConnect();
+    existingProject = await Project.findOne({ _id: projectId, userId: auth.userId });
+    if (!existingProject) {
+      logSecurityEvent('ownership_denied', { route: '/api/projects/brand-fusion/upload', userId: auth.userId });
+      return NextResponse.json({ error: 'Project not found' }, { status: 404 });
+    }
+  }
+
   const blob = await put(
     `brand-fusion/${auth.userId}/${folder}/brand-${side.toLowerCase()}/${Date.now()}-${safeName}`,
     Buffer.from(bytes),
@@ -66,11 +85,8 @@ export async function POST(req: NextRequest) {
 
   let brandFusion = applyBrandFusionAsset(null, side, { url: blob.url, label: label || undefined });
 
-  if (isValidObjectId(projectId)) {
-    await dbConnect();
-    const existing = await Project.findOne({ _id: projectId, userId: auth.userId });
-    if (!existing) return NextResponse.json({ error: 'Project not found' }, { status: 404 });
-    brandFusion = applyBrandFusionAsset(existing.brandFusion, side, { url: blob.url, label: label || undefined });
+  if (existingProject) {
+    brandFusion = applyBrandFusionAsset(existingProject.brandFusion, side, { url: blob.url, label: label || undefined });
     const updated = await Project.findOneAndUpdate(
       { _id: projectId, userId: auth.userId },
       { $set: { brandFusion } },
