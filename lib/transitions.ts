@@ -12,6 +12,17 @@ export function isTransitionShot(shot: Shot): boolean {
   return shot.shotKind === 'transition' || !!shot.isTransition;
 }
 
+/**
+ * Cast used by bridge prompt/refs. An explicit array (including [] =
+ * scenery-only / all locks off) is honored exactly; only an unset cast falls
+ * back to Bridge Creator's explicit lock list, then to neighbors.
+ */
+function bridgeShotCastIds(bridge: Shot, from?: Shot, to?: Shot): string[] {
+  if (Array.isArray(bridge.characterIds)) return bridge.characterIds;
+  if (Array.isArray(bridge.bridgeLockedCharacterIds)) return bridge.bridgeLockedCharacterIds;
+  return preferredBridgeCharacterIds(from, to);
+}
+
 export function bridgeCharacterIds(from?: Shot, to?: Shot): string[] {
   const ids = new Set<string>([...(from?.characterIds || []), ...(to?.characterIds || [])]);
   return [...ids];
@@ -107,10 +118,7 @@ export function buildBridgePrompt(
   to?: Shot,
   kind: 'frame' | 'video' = 'video'
 ): string {
-  const charIds =
-    bridge.characterIds?.length
-      ? bridge.characterIds
-      : preferredBridgeCharacterIds(from, to);
+  const charIds = bridgeShotCastIds(bridge, from, to);
 
   const envId = bridge.environmentId || from?.environmentId || to?.environmentId || project.defaultEnvironmentId;
   const env = (project.environments || []).find((e) => e.id === envId);
@@ -174,10 +182,7 @@ export function bridgeEditImageUrls(
   from?: Shot,
   to?: Shot
 ): string[] {
-  const charIds =
-    bridge.characterIds?.length
-      ? bridge.characterIds
-      : preferredBridgeCharacterIds(from, to);
+  const charIds = bridgeShotCastIds(bridge, from, to);
   const castRef = (project.characters || []).find(
     (c) => charIds.includes(c.id) && c.referenceImageUrl
   )?.referenceImageUrl;

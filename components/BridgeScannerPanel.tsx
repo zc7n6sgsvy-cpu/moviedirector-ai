@@ -8,9 +8,14 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import type { Project } from '@/lib/types';
 import {
+  BRIDGE_CUSTOM_SCRIPT_MAX,
   type BridgeScanBrief,
+  applyBridgeChoicesToShot,
+  buildBridgeTransitionOptions,
+  defaultBridgeOptionId,
   findShotPairByIds,
   insertScannedBridge,
+  resolveBridgeChoices,
   scanBridgePair,
 } from '@/lib/bridge-scanner';
 import { isTransitionShot } from '@/lib/transitions';
@@ -49,6 +54,66 @@ export default function BridgeScannerPanel({
   const [busy, setBusy] = useState<'scan' | 'still' | 'motion' | null>(null);
   const [bridgeShotId, setBridgeShotId] = useState<string | null>(null);
   const [stillUrl, setStillUrl] = useState<string | null>(null);
+  const [optionId, setOptionId] = useState<string>('');
+  const [customScript, setCustomScript] = useState('');
+  const [scriptEdited, setScriptEdited] = useState(false);
+  const [lockedIds, setLockedIds] = useState<string[]>([]);
+
+  const options = useMemo(() => {
+    if (!brief) return [];
+    return brief.transitionOptions?.length ? brief.transitionOptions : buildBridgeTransitionOptions(brief);
+  }, [brief]);
+  const selectedOption = options.find((o) => o.id === optionId);
+  const castCandidates = useMemo(() => {
+    if (!brief) return [];
+    if (brief.castCandidates?.length) return brief.castCandidates;
+    return (project.characters || []).map((c) => ({
+      id: c.id,
+      name: c.name,
+      sources: ['project' as const],
+      autoLocked: (brief.castIds || []).includes(c.id),
+      hasReference: !!c.referenceImageUrl,
+      voiceId: c.ttsVoiceId,
+    }));
+  }, [brief, project.characters]);
+
+  /** Choices sent with every bridge generation request. */
+  function choicePayload() {
+    // Untouched default locks → omit characterIds so the legacy auto-cast path
+    // (same prompt + refs as before) is used.
+    const auto = [...(brief?.castIds || [])].sort().join('|');
+    const current = [...lockedIds].sort().join('|');
+    return {
+      optionId: optionId || undefined,
+      customScript: customScript.trim() ? customScript : undefined,
+      characterIds: auto === current ? undefined : lockedIds,
+    };
+  }
+
+  /** Mirror choices onto the local bridge shot so the card + saved project keep them. */
+  function storeChoicesLocally() {
+    if (!brief || !bridgeShotId) return;
+    const res = resolveBridgeChoices(project, brief, choicePayload());
+    if (!res.ok) return;
+    onUpdate((p) => ({
+      ...p,
+      shots: (p.shots || []).map((s) =>
+        s.id === bridgeShotId ? applyBridgeChoicesToShot(s, brief, res.resolved) : s
+      ),
+    }));
+  }
+
+  function chooseOption(id: string) {
+    setOptionId(id);
+    const opt = options.find((o) => o.id === id);
+    if (opt && !scriptEdited) setCustomScript(opt.script);
+    setStillUrl(null);
+  }
+
+  function toggleLock(id: string) {
+    setLockedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+    setStillUrl(null);
+  }
 
   // Default: first two story shots
   useEffect(() => {
@@ -79,6 +144,17 @@ export default function BridgeScannerPanel({
     try {
       const b = scanBridgePair(project, pair.from, pair.to);
       setBrief(b);
+      const opts = b.transitionOptions?.length ? b.transitionOptions : buildBridgeTransitionOptions(b);
+      const defId = b.defaultOptionId || defaultBridgeOptionId(opts);
+      const defScript = opts.find((o) => o.id === defId)?.script || '';
+      setOptionId(defId);
+      setCustomScript(defScript);
+      setScriptEdited(false);
+      const defaults = b.castCandidates
+        ? b.castCandidates.filter((c) => c.autoLocked).map((c) => c.id)
+        : [...(b.castIds || [])];
+      setLockedIds(defaults);
+      let newBridgeId: string | null = null;
       onUpdate((p) => {
         const nextShots = insertScannedBridge(p.shots || [], fromId, toId, b);
         const bridge = nextShots.find(
@@ -87,9 +163,26 @@ export default function BridgeScannerPanel({
             s.bridgeFromShotId === fromId &&
             s.bridgeToShotId === toId
         );
-        if (bridge) setBridgeShotId(bridge.id);
+        if (bridge) {
+          newBridgeId = bridge.id;
+          setBridgeShotId(bridge.id);
+        }
         return { ...p, shots: nextShots };
       });
+      // Bake the default option + default cast locks onto the new bridge shot.
+      const defRes = resolveBridgeChoices(project, b, {
+        optionId: defId,
+        customScript: defScript,
+        characterIds: defaults,
+      });
+      if (defRes.ok && newBridgeId) {
+        const bid = newBridgeId;
+        const resolved = defRes.resolved;
+        onUpdate((p) => ({
+          ...p,
+          shots: (p.shots || []).map((s) => (s.id === bid ? applyBridgeChoicesToShot(s, b, resolved) : s)),
+        }));
+      }
       setStillUrl(null);
       toast.success(`Scanned #${pair.from.number} → #${pair.to.number}`, {
         description: b.canGenerateStill
@@ -128,16 +221,23 @@ export default function BridgeScannerPanel({
           quality: genQuality,
           brief,
           shotId: bridgeShotId,
+          ...choicePayload(),
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Bridge still failed');
       setStillUrl(data.imageUrl);
       if (bridgeShotId) {
+        const res2 = resolveBridgeChoices(project, brief, choicePayload());
         onUpdate((p) => ({
           ...p,
           shots: (p.shots || []).map((s) =>
-            s.id === bridgeShotId ? { ...s, imageUrl: data.imageUrl as string } : s
+            s.id === bridgeShotId
+              ? {
+                  ...(res2.ok ? applyBridgeChoicesToShot(s, brief, res2.resolved) : s),
+                  imageUrl: data.imageUrl as string,
+                }
+              : s
           ),
         }));
       }
@@ -173,16 +273,22 @@ export default function BridgeScannerPanel({
           brief,
           seedImageUrl: stillUrl,
           shotId: bridgeShotId,
+          ...choicePayload(),
         }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Bridge motion failed');
       if (bridgeShotId) {
+        const res2 = resolveBridgeChoices(project, brief, choicePayload());
         onUpdate((p) => ({
           ...p,
           shots: (p.shots || []).map((s) =>
             s.id === bridgeShotId
-              ? { ...s, videoUrl: data.videoUrl as string, imageUrl: stillUrl || s.imageUrl }
+              ? {
+                  ...(res2.ok ? applyBridgeChoicesToShot(s, brief, res2.resolved) : s),
+                  videoUrl: data.videoUrl as string,
+                  imageUrl: stillUrl || s.imageUrl,
+                }
               : s
           ),
         }));
@@ -323,6 +429,140 @@ export default function BridgeScannerPanel({
               {brief.scriptLines.join('\n')}
             </div>
           )}
+          {/* Transition options */}
+          <div className="space-y-2">
+            <div className="text-[10px] tracking-widest uppercase text-white/40">
+              Transition options · pick one
+            </div>
+            <div className="grid sm:grid-cols-2 gap-2" role="radiogroup" aria-label="Bridge transition options">
+              {options.map((o) => {
+                const active = o.id === optionId;
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    onClick={() => chooseOption(o.id)}
+                    className={
+                      'text-left p-3 rounded-xl border transition ' +
+                      (active
+                        ? 'border-[var(--gold)] bg-[var(--gold)]/10'
+                        : 'border-white/10 bg-black/40 hover:border-white/30')
+                    }
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className={'text-xs font-medium ' + (active ? 'text-[var(--gold)]' : 'text-white/85')}>
+                        {active ? '● ' : '○ '}
+                        {o.label}
+                      </span>
+                      {o.recommended && (
+                        <span className="text-[9px] uppercase tracking-wider text-[var(--cyan)]/80">suggested</span>
+                      )}
+                    </div>
+                    <div className="text-[11px] text-white/55 mt-1 leading-snug">{o.summary}</div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Character lock toggles */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="text-[10px] tracking-widest uppercase text-white/40">Character locks</div>
+              <div className="text-[10px] text-white/40">{lockedIds.length} locked</div>
+            </div>
+            {castCandidates.length === 0 ? (
+              <div className="text-[11px] text-white/45">No characters in this project yet.</div>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                {castCandidates.map((c) => {
+                  const on = lockedIds.includes(c.id);
+                  const where = c.sources
+                    .filter((x) => x !== 'project')
+                    .map((x) => (x === 'shotA' ? 'A' : x === 'shotB' ? 'B' : 'named'))
+                    .join('/');
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      role="switch"
+                      aria-checked={on}
+                      onClick={() => toggleLock(c.id)}
+                      title={(on ? 'Locked — click to unlock ' : 'Unlocked — click to lock ') + c.name}
+                      className={
+                        'text-xs px-3 py-1.5 rounded-full border transition ' +
+                        (on
+                          ? 'border-[var(--gold)] bg-[var(--gold)]/15 text-[var(--gold)]'
+                          : 'border-white/15 bg-black/40 text-white/50')
+                      }
+                    >
+                      {on ? '🔒 ' : '○ '}
+                      {c.name}
+                      {where ? <span className="text-white/35"> · {where}</span> : null}
+                      {c.voiceId ? <span className="text-white/35"> · voice {c.voiceId}</span> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <div className="text-[10px] text-white/40">
+              Only locked characters are required in the bridge still and motion. Toggle all off for a set-only bridge.
+            </div>
+          </div>
+
+          {/* Editable bridge script */}
+          <div className="space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="bridge-custom-script" className="text-[10px] tracking-widest uppercase text-white/40">
+                Bridge script · editable
+              </label>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (selectedOption) setCustomScript(selectedOption.script);
+                    setScriptEdited(false);
+                    setStillUrl(null);
+                  }}
+                  className="text-[10px] text-white/50 hover:text-white/80 underline"
+                >
+                  Reset to option
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCustomScript('');
+                    setScriptEdited(true);
+                    setStillUrl(null);
+                  }}
+                  className="text-[10px] text-white/50 hover:text-white/80 underline"
+                >
+                  Write from scratch
+                </button>
+              </div>
+            </div>
+            <textarea
+              id="bridge-custom-script"
+              value={customScript}
+              maxLength={BRIDGE_CUSTOM_SCRIPT_MAX}
+              rows={4}
+              onChange={(e) => {
+                setCustomScript(e.target.value);
+                setScriptEdited(true);
+                if (stillUrl) setStillUrl(null);
+              }}
+              onBlur={() => storeChoicesLocally()}
+              placeholder="ACTION: what happens between A and B&#10;CAMERA: how the camera moves&#10;DIALOGUE: optional line"
+              className="director-input w-full p-2.5 text-xs font-mono rounded-xl bg-black border border-white/15 leading-relaxed"
+            />
+            <div className="text-[10px] text-white/40">
+              Pre-filled from the selected option. Edit freely — action, camera note, optional dialogue. Used in both the
+              still and the motion. {customScript.length}/{BRIDGE_CUSTOM_SCRIPT_MAX}
+            </div>
+          </div>
+
           {!brief.canGenerateStill && (
             <div className="text-xs text-amber-300/90 border border-amber-400/30 rounded-xl px-3 py-2">
               {brief.stillBlocker}
