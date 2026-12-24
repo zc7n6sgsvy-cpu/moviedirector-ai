@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { readJsonObject } from '@/lib/request-json';
 import {
   FIRST_AD_PROMPT_VERSION,
   isDemoTrainingSession,
@@ -21,12 +22,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
   }
 
-  let body: Record<string, unknown> = {};
-  try {
-    body = (await req.json()) as Record<string, unknown>;
-  } catch {
-    body = {};
-  }
+  const parsed = await readJsonObject(req);
+  const body: Record<string, unknown> = parsed.ok ? parsed.data : {};
 
   const projectId = typeof body.projectId === 'string' ? body.projectId : undefined;
   const started = Date.now();

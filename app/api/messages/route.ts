@@ -6,6 +6,7 @@ import User from '@/models/User';
 import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { isValidObjectId } from '@/lib/ids';
+import { readJsonObject } from '@/lib/request-json';
 
 export async function GET(request: NextRequest) {
   const auth = requireAuth(request);
@@ -120,15 +121,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
   }
 
-  let payload: { toUserId?: unknown; content?: unknown; filmId?: unknown };
-  try {
-    payload = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const parsed = await readJsonObject(request);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const payload = parsed.data;
   const toUserId = typeof payload.toUserId === 'string' ? payload.toUserId : '';
   const content = typeof payload.content === 'string' ? payload.content : '';
-  const filmId = typeof payload.filmId === 'string' ? payload.filmId : undefined;
+  const rawFilmId = typeof payload.filmId === 'string' ? payload.filmId.trim().slice(0, 64) : '';
+  const filmId = rawFilmId || undefined;
   if (!toUserId || !content.trim()) {
     return NextResponse.json({ error: 'toUserId and content required' }, { status: 400 });
   }

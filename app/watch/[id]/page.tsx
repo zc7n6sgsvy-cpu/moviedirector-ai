@@ -29,17 +29,39 @@ export default function WatchPage({ params }: { params: Promise<{ id: string }> 
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    params.then((p) => setId(p.id));
+    let cancelled = false;
+    params.then((p) => {
+      if (!cancelled) setId(p.id);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [params]);
 
   useEffect(() => {
     if (!id) return;
+    const controller = new AbortController();
     queueMicrotask(() => setLoading(true));
-    fetch(`/api/watch/${id}`)
-      .then((r) => r.json())
-      .then(setData)
-      .catch(() => setData({ error: 'Could not open this screening', degraded: true }))
-      .finally(() => setLoading(false));
+    fetch(`/api/watch/${encodeURIComponent(id)}`, { signal: controller.signal })
+      .then(async (r) => {
+        const body = await r.json().catch(() => null);
+        if (!body || typeof body !== 'object') {
+          return { error: 'Could not open this screening', degraded: true } as WatchPayload;
+        }
+        return body as WatchPayload;
+      })
+      .then((payload) => {
+        if (!controller.signal.aborted) setData(payload);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setData({ error: 'Could not open this screening', degraded: true });
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
+      });
+    return () => controller.abort();
   }, [id]);
 
   if (loading) {

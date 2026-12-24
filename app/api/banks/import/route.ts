@@ -8,17 +8,15 @@ import PropBank from '@/models/PropBank';
 import { characterPackToBank, environmentPackToBank, sanitizePropBankInput } from '@/lib/identity-banks';
 import { serializeDoc } from '@/lib/serialize';
 import { RETURN_AFTER } from '@/lib/mongo-options';
+import { readJsonObject } from '@/lib/request-json';
 
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-  let body: { characters?: unknown[]; environments?: unknown[]; props?: unknown[] };
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.data as { characters?: unknown[]; environments?: unknown[]; props?: unknown[] };
 
   await dbConnect();
   const user = await User.findById(auth.userId);

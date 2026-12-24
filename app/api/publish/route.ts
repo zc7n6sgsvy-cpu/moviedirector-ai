@@ -5,6 +5,7 @@ import FeedItem from '@/models/FeedItem';
 import { requireAuth } from '@/lib/auth';
 import { serializeFeedItem } from '@/lib/serialize';
 import { isValidObjectId } from '@/lib/ids';
+import { readJsonObject } from '@/lib/request-json';
 import User from '@/models/User';
 import { sendPublishNotification } from '@/lib/sendgrid';
 import { RETURN_AFTER } from '@/lib/mongo-options';
@@ -14,14 +15,10 @@ export async function POST(request: NextRequest) {
   const auth = requireAuth(request);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-  let body: { projectId?: string; shots?: unknown[] };
-  try {
-    body = await request.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
-  }
+  const parsed = await readJsonObject(request);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
 
-  const { projectId } = body;
+  const projectId = typeof parsed.data.projectId === 'string' ? parsed.data.projectId : '';
   if (!projectId) return NextResponse.json({ error: 'projectId required' }, { status: 400 });
   if (!isValidObjectId(projectId)) {
     return NextResponse.json(

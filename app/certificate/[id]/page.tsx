@@ -10,14 +10,28 @@ export default function CertificatePage({ params }: { params: Promise<{ id: stri
   const [error, setError] = useState('');
 
   useEffect(() => {
-    params.then((p) => setId(p.id));
+    let cancelled = false;
+    params.then((p) => {
+      if (!cancelled) setId(p.id);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [params]);
 
   useEffect(() => {
     if (!id) return;
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      setError('');
+      setManifest(null);
+    });
     const session = readSession();
+    const safeId = encodeURIComponent(id);
     (async () => {
-      const publicRes = await fetch(`/api/watch/${id}/authorship-trail`);
+      const publicRes = await fetch(`/api/watch/${safeId}/authorship-trail`, {
+        signal: controller.signal,
+      });
       if (publicRes.ok) {
         setManifest(await publicRes.json());
         return;
@@ -26,16 +40,20 @@ export default function CertificatePage({ params }: { params: Promise<{ id: stri
         setError('This certificate is available to the studio, or publicly after publish.');
         return;
       }
-      const privateRes = await fetch(`/api/projects/${id}/authorship-trail`, {
+      const privateRes = await fetch(`/api/projects/${safeId}/authorship-trail`, {
         headers: { Authorization: `Bearer ${session.token}` },
+        signal: controller.signal,
       });
-      const data = await privateRes.json();
+      const data = await privateRes.json().catch(() => ({}));
       if (!privateRes.ok) {
         setError(data.error || 'Certificate unavailable');
         return;
       }
       setManifest(data);
-    })().catch(() => setError('Certificate unavailable'));
+    })().catch(() => {
+      if (!controller.signal.aborted) setError('Certificate unavailable');
+    });
+    return () => controller.abort();
   }, [id]);
 
   if (error) {
@@ -72,7 +90,7 @@ export default function CertificatePage({ params }: { params: Promise<{ id: stri
         <ol className="mt-8 space-y-2 text-sm">
           {manifest.events.map((event) => (
             <li key={event.id} className="border-t border-white/10 pt-2 print:border-black/10">
-              <span className="font-mono text-[11px] text-white/40 print:text-black/50">{new Date(event.at).toISOString()}</span>
+              <span className="font-mono text-[11px] text-white/40 print:text-black/50">{(() => { const d = new Date(event.at); return Number.isNaN(d.getTime()) ? String(event.at || '') : d.toISOString(); })()}</span>
               <div>{event.summary}</div>
             </li>
           ))}

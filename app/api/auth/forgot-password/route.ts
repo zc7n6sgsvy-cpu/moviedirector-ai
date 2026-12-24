@@ -5,6 +5,7 @@ import { rateLimit, clientIp } from '@/lib/rate-limit';
 import crypto from 'crypto';
 import { sendPasswordResetEmail } from '@/lib/sendgrid';
 import { hashResetToken } from '@/lib/reset-token';
+import { readJsonObject } from '@/lib/request-json';
 
 export async function POST(request: NextRequest) {
   try {
@@ -13,12 +14,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Too many requests. Try again later.' }, { status: 429 });
     }
 
-    let body: { username?: unknown };
-    try {
-      body = await request.json();
-    } catch {
-      return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
-    }
+    const parsed = await readJsonObject(request);
+    if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+    const body = parsed.data;
 
     const username = typeof body.username === 'string' ? body.username.trim() : '';
     if (!username) {

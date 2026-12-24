@@ -6,6 +6,7 @@ import FeedItem from '@/models/FeedItem';
 import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { isValidObjectId } from '@/lib/ids';
+import { readJsonObject } from '@/lib/request-json';
 
 export async function GET(req: NextRequest) {
   await dbConnect();
@@ -70,12 +71,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
   }
 
-  let payload: { feedItemId?: unknown; content?: unknown; parentId?: unknown };
-  try {
-    payload = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const payload = parsed.data;
   const feedItemId = typeof payload.feedItemId === 'string' ? payload.feedItemId : '';
   const content = typeof payload.content === 'string' ? payload.content : '';
   const parentId = typeof payload.parentId === 'string' ? payload.parentId : '';

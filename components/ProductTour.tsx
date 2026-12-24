@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useEffect } from 'react';
 import { PRODUCT_TOUR_STEPS, type TourStep } from '@/lib/product-tour';
 
 type Props = {
@@ -20,11 +20,30 @@ export default function ProductTour({
   onPrev,
   onGoTo,
 }: Props) {
+  const total = PRODUCT_TOUR_STEPS.length;
+  const isLast = stepIndex >= total - 1;
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (e.key === 'Escape') {
+        onClose();
+      } else if (e.key === 'ArrowRight') {
+        if (isLast) onClose();
+        else onNext();
+      } else if (e.key === 'ArrowLeft' && stepIndex > 0) {
+        onPrev();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, isLast, stepIndex, onClose, onNext, onPrev]);
+
   if (!open) return null;
 
   const step: TourStep = PRODUCT_TOUR_STEPS[stepIndex] || PRODUCT_TOUR_STEPS[0];
-  const total = PRODUCT_TOUR_STEPS.length;
-  const isLast = stepIndex >= total - 1;
   const progress = Math.round(((stepIndex + 1) / total) * 100);
 
   // Chapter dots
@@ -36,7 +55,7 @@ export default function ProductTour({
       <div className="absolute inset-0 bg-black/55 pointer-events-auto" onClick={onClose} />
 
       <div className="absolute bottom-0 left-0 right-0 pointer-events-auto p-4 md:p-6">
-        <div className="max-w-3xl mx-auto director-card rounded-3xl border border-[var(--gold)]/40 shadow-2xl overflow-hidden">
+        <div role="dialog" aria-modal="true" aria-label="Product tour" className="max-w-3xl mx-auto director-card rounded-3xl border border-[var(--gold)]/40 shadow-2xl overflow-hidden">
           {/* Progress */}
           <div className="h-1 bg-white/10">
             <div

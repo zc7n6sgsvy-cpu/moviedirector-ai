@@ -55,77 +55,111 @@ export default function FilmDetailModal({
   const [newComment, setNewComment] = useState('');
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [loadingComments, setLoadingComments] = useState(false);
+  const [submittingRating, setSubmittingRating] = useState(false);
+  const [submittingComment, setSubmittingComment] = useState(false);
 
   useEffect(() => {
     if (!film) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [film, onClose]);
+
+  useEffect(() => {
+    if (!film) return;
+    const controller = new AbortController();
     setUserRating(null);
     setComments([]);
     setNewComment('');
     setReplyTo(null);
 
     if (token) {
-      fetch(`/api/feed/rate?feedItemId=${film.id}`, {
+      fetch(`/api/feed/rate?feedItemId=${encodeURIComponent(film.id)}`, {
         headers: { Authorization: `Bearer ${token}` },
+        signal: controller.signal,
       })
-        .then((r) => r.json())
-        .then((d) => setUserRating(d.score))
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (!controller.signal.aborted && d && typeof d.score === 'number') {
+            setUserRating(d.score);
+          }
+        })
         .catch(() => {});
     }
 
-    loadComments();
+    void loadComments(controller.signal);
+    return () => controller.abort();
   }, [film?.id, token]);
 
-  async function loadComments() {
+  async function loadComments(signal?: AbortSignal) {
     if (!film) return;
     setLoadingComments(true);
     try {
-      const res = await fetch(`/api/feed/comments?feedItemId=${film.id}`);
-      if (res.ok) {
+      const res = await fetch(`/api/feed/comments?feedItemId=${encodeURIComponent(film.id)}`, { signal });
+      if (res.ok && !signal?.aborted) {
         const data = await res.json();
-        setComments(data.items || []);
+        setComments(Array.isArray(data.items) ? data.items : []);
       }
+    } catch {
+      // Aborted or network error; keep existing state
     } finally {
-      setLoadingComments(false);
+      if (!signal?.aborted) setLoadingComments(false);
     }
   }
 
   async function submitRating(score: number) {
     if (!token) { onAuthRequired(); return; }
-    const res = await fetch('/api/feed/rate', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ feedItemId: film!.id, score }),
-    });
-    if (!res.ok) {
+    if (submittingRating || !film) return;
+    setSubmittingRating(true);
+    try {
+      const res = await fetch('/api/feed/rate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ feedItemId: film.id, score }),
+      });
+      if (!res.ok) {
+        toast.error('Could not save rating');
+        return;
+      }
+      const data = await res.json();
+      setUserRating(score);
+      onUpdate({ id: film.id, ratingAvg: data.ratingAvg, ratingCount: data.ratingCount });
+      toast.success('Rating saved');
+    } catch {
       toast.error('Could not save rating');
-      return;
+    } finally {
+      setSubmittingRating(false);
     }
-    const data = await res.json();
-    setUserRating(score);
-    onUpdate({ id: film!.id, ratingAvg: data.ratingAvg, ratingCount: data.ratingCount });
-    toast.success('Rating saved');
   }
 
   async function submitComment(parentId?: string) {
     if (!token) { onAuthRequired(); return; }
-    if (!newComment.trim()) return;
-
-    const res = await fetch('/api/feed/comments', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ feedItemId: film!.id, content: newComment.trim(), parentId }),
-    });
-    if (!res.ok) {
+    if (submittingComment || !film || !newComment.trim()) return;
+    setSubmittingComment(true);
+    try {
+      const res = await fetch('/api/feed/comments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ feedItemId: film.id, content: newComment.trim(), parentId }),
+      });
+      if (!res.ok) {
+        toast.error('Could not post comment');
+        return;
+      }
+      setNewComment('');
+      setReplyTo(null);
+      await loadComments();
+      if (!parentId) {
+        onUpdate({ id: film.id, commentCount: (film.commentCount || 0) + 1 });
+      }
+      toast.success(parentId ? 'Reply posted' : 'Comment posted');
+    } catch {
       toast.error('Could not post comment');
-      return;
+    } finally {
+      setSubmittingComment(false);
     }
-    setNewComment('');
-    setReplyTo(null);
-    await loadComments();
-    if (!parentId) {
-      onUpdate({ id: film!.id, commentCount: (film!.commentCount || 0) + 1 });
-    }
-    toast.success(parentId ? 'Reply posted' : 'Comment posted');
   }
 
   if (!film) return null;
@@ -133,14 +167,23 @@ export default function FilmDetailModal({
   const creator = film.creator || film.creatorUsername || 'creator';
 
   return (
-    <div className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-6">
-      <div className="w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-[#0a0a0a] border border-white/10 rounded-t-3xl sm:rounded-3xl">
+    <div
+      className="fixed inset-0 z-[150] flex items-end sm:items-center justify-center bg-black/80 p-0 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label={film.title}
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-2xl max-h-[92vh] overflow-y-auto bg-[#0a0a0a] border border-white/10 rounded-t-3xl sm:rounded-3xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="sticky top-0 z-10 flex items-center justify-between border-b border-white/10 bg-[#0a0a0a] px-6 py-4">
-          <div>
-            <div className="text-xs text-white/50">@{creator}</div>
-            <div className="font-display text-2xl tracking-tight">{film.title}</div>
+          <div className="min-w-0 pr-3">
+            <div className="text-xs text-white/50 truncate">@{creator}</div>
+            <div className="font-display text-2xl tracking-tight truncate">{film.title}</div>
           </div>
-          <button onClick={onClose} className="p-2 text-white/50 hover:text-white"><X className="w-5 h-5" /></button>
+          <button type="button" onClick={onClose} aria-label="Close film details" className="p-2 text-white/50 hover:text-white"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="p-6 space-y-6">
@@ -214,8 +257,13 @@ export default function FilmDetailModal({
                   placeholder={replyTo ? 'Write a reply…' : 'Join the discussion…'}
                   className="director-input flex-1 px-4 py-3 rounded-xl text-sm"
                 />
-                <button onClick={() => submitComment(replyTo || undefined)} className="btn-gold px-5 rounded-xl text-sm text-black">
-                  Post
+                <button
+                  type="button"
+                  disabled={submittingComment || !newComment.trim()}
+                  onClick={() => submitComment(replyTo || undefined)}
+                  className="btn-gold px-5 rounded-xl text-sm text-black disabled:opacity-50"
+                >
+                  {submittingComment ? 'Posting…' : 'Post'}
                 </button>
                 {replyTo && (
                   <button onClick={() => setReplyTo(null)} className="text-xs text-white/50">Cancel reply</button>
