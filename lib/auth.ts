@@ -1,8 +1,11 @@
 import { NextRequest } from 'next/server';
 import jwt from 'jsonwebtoken';
 import { isValidObjectId } from '@/lib/ids';
+import { logSecurityEvent } from '@/lib/security-log';
 
 export type AuthUser = { userId: string; username: string };
+
+export const AUTH_TOKEN_TTL = '7d';
 
 export function getJwtSecret(): string {
   const secret = process.env.JWT_SECRET;
@@ -13,6 +16,14 @@ export function getJwtSecret(): string {
     return 'dev-secret-change-in-prod';
   }
   return secret;
+}
+
+export function signAuthToken(user: AuthUser, secret?: string): string {
+  return jwt.sign(
+    { userId: user.userId, username: user.username },
+    secret ?? getJwtSecret(),
+    { algorithm: 'HS256', expiresIn: AUTH_TOKEN_TTL }
+  );
 }
 
 function asAuthUser(payload: unknown): AuthUser | null {
@@ -33,6 +44,10 @@ export function getUserFromToken(req: NextRequest): AuthUser | null {
     const payload = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] });
     return asAuthUser(payload);
   } catch {
+    logSecurityEvent('auth_invalid', {
+      route: req.nextUrl?.pathname,
+      reason: 'jwt_verify_failed',
+    });
     return null;
   }
 }
