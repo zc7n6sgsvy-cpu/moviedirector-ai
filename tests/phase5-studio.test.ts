@@ -63,16 +63,22 @@ describe('phase 5 studio flow, hierarchy, planner, trial stills, banks, master r
     await mongod.stop();
   });
 
-  it('defaults the stills grant to 6 and deducts atomically under the daily cap', async () => {
+  it('grants no unbacked stills by default, grants sponsored stills when vendor credits fund them, and deducts atomically', async () => {
     const { trialStillsGrant, trialStillUsd } = await import('../lib/trial-tokens');
     const { grantSignupTrialTokens, chargeTrialStills, TrialStillsCapError, reserveDailyTrialBudget } = await import('../lib/trial-ledger');
     const User = (await import('../models/User')).default;
-    assert.equal(trialStillsGrant(), 6);
+    assert.equal(trialStillsGrant(), 0);
+    delete process.env.VENDOR_FREE_SAMPLE_BUDGET_USD;
     const user = await User.create({
       username: 'stilluser',
       passwordHash: await bcrypt.hash('secret1', 4),
     });
     await grantSignupTrialTokens(user._id.toString());
+    const unfunded = await User.findById(user._id);
+    assert.equal(unfunded?.trialStillsRemaining ?? 0, 0);
+    process.env.VENDOR_FREE_SAMPLE_BUDGET_USD = '5';
+    await grantSignupTrialTokens(user._id.toString());
+    delete process.env.VENDOR_FREE_SAMPLE_BUDGET_USD;
     const granted = await User.findById(user._id);
     assert.equal(granted?.trialStillsRemaining, 6);
     await reserveDailyTrialBudget(trialStillUsd());
