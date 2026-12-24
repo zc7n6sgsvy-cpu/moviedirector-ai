@@ -20,6 +20,12 @@ import EnsembleStudio from '@/components/EnsembleStudio';
 import ConceptLaboratory from '@/components/ConceptLaboratory';
 import MarketingStudio from '@/components/MarketingStudio';
 import CharacterConsistencyStudio from '@/components/CharacterConsistencyStudio';
+import VoiceLabPanel from '@/components/VoiceLabPanel';
+import SoundtrackPanel from '@/components/SoundtrackPanel';
+import LearningInsightsCard from '@/components/LearningInsightsCard';
+import { isSoundtrackPresetId, makeSlotCue, normalizeSoundtrackPlan } from '@/lib/soundtrack';
+import ShotDubPicker, { type DubLineOptions } from '@/components/ShotDubPicker';
+import { isNonSpeakingCharacter, resolveCharacterVoice } from '@/lib/voice-lock';
 import EnvironmentStudio from '@/components/EnvironmentStudio';
 import BridgeScannerPanel from '@/components/BridgeScannerPanel';
 import CreativeDiscoveryPanel from '@/components/CreativeDiscoveryPanel';
@@ -149,8 +155,12 @@ import {
   bridgeReferenceImages,
   bridgeEditImageUrls,
   bridgeFrameReady,
-  preferredBridgeCharacterIds,
 } from '@/lib/transitions';
+import {
+  applyShotCardEdit,
+  bridgeCastAutoBindPatch,
+  resolveBridgeShotCharacterIds,
+} from '@/lib/bridge-shot-card';
 import {
   appendCharacterFact,
   insertCharacterOnAllShots,
@@ -643,10 +653,28 @@ export default function MovieDirector() {
     };
     queueMicrotask(syncView);
     window.addEventListener('popstate', syncView);
-    const timer = window.setInterval(syncView, 400);
+    // Client-side <Link> navigations use history.pushState/replaceState, which do not
+    // fire popstate. Listen to those instead of polling the URL every 400ms.
+    const historyEvents = ['moviedirector:locationchange'];
+    const originalPush = window.history.pushState;
+    const originalReplace = window.history.replaceState;
+    const notify = () => window.dispatchEvent(new Event('moviedirector:locationchange'));
+    window.history.pushState = function (...args: Parameters<History['pushState']>) {
+      const result = originalPush.apply(this, args);
+      notify();
+      return result;
+    };
+    window.history.replaceState = function (...args: Parameters<History['replaceState']>) {
+      const result = originalReplace.apply(this, args);
+      notify();
+      return result;
+    };
+    for (const name of historyEvents) window.addEventListener(name, syncView);
     return () => {
       window.removeEventListener('popstate', syncView);
-      window.clearInterval(timer);
+      for (const name of historyEvents) window.removeEventListener(name, syncView);
+      window.history.pushState = originalPush;
+      window.history.replaceState = originalReplace;
     };
   }, []);
 
@@ -1515,7 +1543,9 @@ export default function MovieDirector() {
   function updateShot(shotId: string, updates: Partial<Shot>) {
     updateProject(p => ({
       ...p,
-      shots: p.shots.map(s => s.id === shotId ? { ...s, ...updates } : s)
+      // Bridge shots: editing description/dialogue/etc. clears stale baked
+      // Bridge Creator prompt overrides so the latest edit wins.
+      shots: p.shots.map(s => s.id === shotId ? applyShotCardEdit(s, updates) : s)
     }));
   }
 
@@ -1570,10 +1600,11 @@ export default function MovieDirector() {
         toast.error('Bridge needs neighbor frames', { description: ready.reason });
         return;
       }
-      const lockIds = preferredBridgeCharacterIds(fromShot, toShot);
-      if (lockIds.length && !(shot.characterIds || []).length) {
+      // Only auto-bind neighbors when cast is unset — explicit [] stays empty.
+      const castPatch = bridgeCastAutoBindPatch(shot, fromShot, toShot);
+      if (castPatch) {
         updateShot(shotId, {
-          characterIds: lockIds,
+          characterIds: castPatch.characterIds,
           environmentId:
             shot.environmentId ||
             fromShot?.environmentId ||
@@ -1588,9 +1619,7 @@ export default function MovieDirector() {
       isTransitionShot(shot)
         ? {
             ...shot,
-            characterIds: shot.characterIds?.length
-              ? shot.characterIds
-              : preferredBridgeCharacterIds(fromShot, toShot),
+            characterIds: resolveBridgeShotCharacterIds(shot, fromShot, toShot),
             environmentId:
               shot.environmentId ||
               fromShot?.environmentId ||
@@ -1816,18 +1845,17 @@ export default function MovieDirector() {
       : undefined;
 
     if (isTransitionShot(shot)) {
-      const lockIds = preferredBridgeCharacterIds(fromShot, toShot);
-      if (lockIds.length && !(shot.characterIds || []).length) {
-        updateShot(shotId, { characterIds: lockIds });
+      // Only auto-bind neighbors when cast is unset — explicit [] stays empty.
+      const castPatch = bridgeCastAutoBindPatch(shot, fromShot, toShot);
+      if (castPatch) {
+        updateShot(shotId, { characterIds: castPatch.characterIds });
       }
     }
 
     const shotForVideo = isTransitionShot(shot)
       ? {
           ...shot,
-          characterIds: shot.characterIds?.length
-            ? shot.characterIds
-            : preferredBridgeCharacterIds(fromShot, toShot),
+          characterIds: resolveBridgeShotCharacterIds(shot, fromShot, toShot),
           environmentId:
             shot.environmentId ||
             fromShot?.environmentId ||
@@ -2488,10 +2516,10 @@ export default function MovieDirector() {
     }));
   }
 
-  async function generateTtsForShot(shotId: string) {
+  async function generateTtsForShot(shotId: string, options?: DubLineOptions) {
     const shot = selectedProject?.shots.find((s) => s.id === shotId);
     if (!shot || !selectedProject) return;
-    const text = (shot.voiceoverScript || shot.dialogue || '').trim();
+    const text = (options?.text ?? shot.voiceoverScript ?? shot.dialogue ?? '').trim();
     if (!text) {
       toast.error('Write a VO line or dialogue first.');
       return;
@@ -2504,32 +2532,48 @@ export default function MovieDirector() {
     const cost = speechCredits();
     if (!confirmSpend('speech', cost, 'xAI TTS line. Browser Speak stays free for previews.')) return;
 
-    const cast = (selectedProject.characters || []).filter((c) =>
-      shot.characterIds?.includes(c.id)
-    );
-    const voice =
-      cast[0]?.ttsVoiceId ||
-      cast[0]?.activeVoiceId ||
-      'ara';
+    const allCast = selectedProject.characters || [];
+    const tagged = allCast.filter((c) => shot.characterIds?.includes(c.id));
+    // Prefer explicitly picked speaker; otherwise first speaking tagged character.
+    const speaker = options?.characterId
+      ? allCast.find((c) => c.id === options.characterId)
+      : tagged.find((c) => !isNonSpeakingCharacter(c)) || tagged[0];
+    if (speaker && isNonSpeakingCharacter(speaker)) {
+      toast.error(`${speaker.name} is marked non-speaking, so no voice line was generated.`);
+      return;
+    }
+    const explicitOverride = options?.voice || shot.voiceOverrideId;
+    // Character-to-voice lock: shot/picker override → character lock → library association → Ara.
+    const resolvedVoice = resolveCharacterVoice({ character: speaker, shotOverride: explicitOverride });
+    const voice = resolvedVoice.voiceId || speaker?.ttsVoiceId || speaker?.activeVoiceId || 'ara';
     // Map custom variant ids to nearest built-in TTS voice if needed
     const ttsVoice =
       XAI_TTS_VOICES.find((v) => v.id === voice)?.id ||
       XAI_TTS_VOICES[0].id;
-    const styleHint = cast[0]
-      ? `[as ${cast[0].name}] ${cast[0].directionNotes || cast[0].personality || ''}`.slice(0, 120)
+    const styleHint = speaker
+      ? `[as ${speaker.name}] ${speaker.directionNotes || speaker.personality || ''}`.slice(0, 120)
       : undefined;
 
-    toast.loading(`Generating voice (−${cost} cr)…`, { id: `tts-${shotId}` });
+    const mode = options?.mode === 'dub' ? 'dub' : 'vo';
+    toast.loading(`Generating ${mode === 'dub' ? 'dub' : 'voice'} (−${cost} cr)…`, { id: `tts-${shotId}` });
     try {
-      const res = await fetch('/api/generate/speech', {
+      const res = await fetch('/api/dub', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
         body: JSON.stringify({
           text,
-          voice: ttsVoice,
+          // Only send an explicit voice when overridden or locked on the character; otherwise
+          // let /api/dub resolve the saved Voice Library association server-side.
+          voice: explicitOverride || speaker?.ttsVoiceId || speaker?.voiceProfile?.presetVoiceId ? ttsVoice : undefined,
           styleHint,
           projectId: selectedProject.id,
           shotId,
+          characterId: speaker?.id,
+          lineId: options?.lineId,
+          mode,
+          preserveOtherAudio: options?.preserveOtherAudio ?? true,
+          startSec: options?.startSec,
+          endSec: options?.endSec,
         }),
       });
       const data = await res.json();
@@ -2541,10 +2585,13 @@ export default function MovieDirector() {
         }
         throw new Error(data.error || 'TTS failed');
       }
+      const trackUpdate = (data.shotUpdate || {}) as { voiceAudioUrl?: string; voiceTracks?: Shot['voiceTracks'] };
       const nextShots = selectedProject.shots.map((s) =>
-        s.id === shotId ? { ...s, voiceAudioUrl: data.audioUrl as string } : s
+        s.id === shotId
+          ? { ...s, voiceAudioUrl: data.audioUrl as string, voiceTracks: trackUpdate.voiceTracks ?? s.voiceTracks }
+          : s
       );
-      updateShot(shotId, { voiceAudioUrl: data.audioUrl });
+      updateShot(shotId, { voiceAudioUrl: data.audioUrl, voiceTracks: trackUpdate.voiceTracks ?? shot.voiceTracks });
       void forceSaveProject({ ...selectedProject, shots: nextShots });
       if (typeof data.creditBalance === 'number') setCreditBalance(data.creditBalance);
       toast.success(`Voice ready (−${data.creditsCharged ?? cost} cr)`, { id: `tts-${shotId}` });
@@ -5409,42 +5456,49 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   </p>
                 </div>
 
+                <VoiceLabPanel project={selectedProject} token={token} onUpdate={updateProject} />
+
+                <SoundtrackPanel project={selectedProject} token={token} onUpdate={updateProject} />
+                <LearningInsightsCard
+                  token={token}
+                  onApplyMusic={async (presetId, label) => {
+                    if (!isSoundtrackPresetId(presetId)) return;
+                    const basePlan = normalizeSoundtrackPlan(selectedProject.soundtrack);
+                    const nextPlan = {
+                      ...basePlan,
+                      opening: { ...(basePlan.opening || makeSlotCue('opening', presetId)), presetId, enabled: true },
+                      ending: { ...(basePlan.ending || makeSlotCue('ending', presetId)), presetId, enabled: true },
+                    };
+                    updateProject((p) => ({ ...p, soundtrack: nextPlan }));
+                    if (token && selectedProject.id && !selectedProject.id.startsWith('demo-')) {
+                      try {
+                        const res = await fetch('/api/soundtrack', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                          body: JSON.stringify({ projectId: selectedProject.id, soundtrack: nextPlan }),
+                        });
+                        if (res.ok) {
+                          toast.success(`Applied ${label} soundtrack suggestion`);
+                          return;
+                        }
+                      } catch {}
+                    }
+                    toast.success(`Applied ${label} soundtrack suggestion`);
+                  }}
+                />
+
                 {selectedProject.shots.map(shot => (
-                  <div key={shot.id} className="director-card p-6 mb-4 rounded-3xl">
-                    <div className="font-mono text-xs mb-1 text-white/50">
-                      {isTransitionShot(shot) ? 'BRIDGE' : 'SHOT'} {shot.number}
-                    </div>
-                    <div className="mb-2 text-white/80">{shot.description}</div>
-                    {shot.dialogue && (
-                      <div className="text-xs text-[var(--gold)]/80 mb-2">Dialogue: “{shot.dialogue}”</div>
-                    )}
-
-                    <textarea
-                      value={shot.voiceoverScript || ''}
-                      onChange={(e) => updateVoiceover(shot.id, e.target.value)}
-                      placeholder="Spoken line (or leave blank to use dialogue)…"
-                      className="director-input w-full p-4 rounded-2xl text-sm mb-3"
-                    />
-
-                    {shot.voiceAudioUrl && (
-                      <audio controls src={shot.voiceAudioUrl} className="w-full mb-3 h-10" />
-                    )}
-
-                    <div className="flex flex-wrap gap-3">
-                      <button onClick={() => generateVoiceLine(shot.id)} className="btn-outline px-5 py-1.5 text-sm rounded-2xl">
-                        FILL VO FROM SHOT
-                      </button>
-                      <button onClick={() => speakVoiceover(shot)} className="btn-outline px-5 py-1.5 text-sm rounded-2xl flex items-center gap-1">
-                        <Play className="w-3.5 h-3.5"/> PLAY (free browser)
-                      </button>
-                      <button
-                        onClick={() => generateTtsForShot(shot.id)}
-                        className="btn-gold px-6 py-1.5 text-sm rounded-2xl text-black"
-                      >
-                        GENERATE STUDIO VOICE (−{speechCredits()} cr)
-                      </button>
-                    </div>
-                  </div>
+                  <ShotDubPicker
+                    key={shot.id}
+                    shot={shot}
+                    characters={selectedProject.characters || []}
+                    isBridge={isTransitionShot(shot)}
+                    speechCreditCost={speechCredits()}
+                    onUpdateVoiceover={updateVoiceover}
+                    onFillFromShot={generateVoiceLine}
+                    onPlayBrowser={speakVoiceover}
+                    onGenerateDub={generateTtsForShot}
+                  />
                 ))}
               </div>
             )}
