@@ -33,6 +33,7 @@ export type TrainingEventRecord = {
   eventId: string;
   createdAt: string;
   sessionHash: string;
+  studio?: string;
   surface: TrainingSurface;
   eventType: TrainingEventType;
   mode?: string;
@@ -51,6 +52,7 @@ export type LogTrainingEventInput = {
   trainingDataOptOut?: boolean;
   isDemo?: boolean;
   projectId?: string;
+  studio?: string;
   surface: TrainingSurface;
   eventType: TrainingEventType;
   mode?: string;
@@ -224,6 +226,7 @@ export function toPublicTrainingEvent(
     eventId: String(doc.eventId || ''),
     createdAt: toIso(doc.createdAt),
     sessionHash: String(doc.sessionHash || ''),
+    studio: clip(doc.studio, 40) || 'moviedirector',
     surface: (doc.surface || 'script_presets') as TrainingSurface,
     eventType: (doc.eventType || 'generation') as TrainingEventType,
     mode: clip(doc.mode, 80),
@@ -378,6 +381,7 @@ export async function logTrainingEvent(input: LogTrainingEventInput): Promise<bo
       schemaVersion: TRAINING_SCHEMA_VERSION,
       eventId,
       sessionHash: sessionHashForUser(input.userId),
+      studio: clip(input.studio, 40) || 'moviedirector',
       surface: input.surface,
       eventType: input.eventType,
       mode: clip(input.mode, 80),

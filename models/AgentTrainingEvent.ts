@@ -28,6 +28,7 @@ export interface IAgentTrainingEvent extends Omit<Document, 'model'> {
   eventId: string;
   createdAt: Date;
   sessionHash: string;
+  studio?: string;
   surface: TrainingSurface;
   eventType: TrainingEventType;
   mode?: string;
@@ -58,6 +59,7 @@ const AgentTrainingEventSchema = new Schema<IAgentTrainingEvent>(
     schemaVersion: { type: String, default: '1.0', required: true },
     eventId: { type: String, required: true, unique: true, index: true },
     sessionHash: { type: String, required: true, index: true },
+    studio: { type: String, default: 'moviedirector', index: true },
     surface: { type: String, enum: TRAINING_SURFACES, required: true, index: true },
     eventType: { type: String, enum: TRAINING_EVENT_TYPES, required: true, index: true },
     mode: String,
@@ -78,6 +80,7 @@ const AgentTrainingEventSchema = new Schema<IAgentTrainingEvent>(
 
 AgentTrainingEventSchema.index({ createdAt: -1 });
 AgentTrainingEventSchema.index({ surface: 1, eventType: 1, createdAt: -1 });
+AgentTrainingEventSchema.index({ studio: 1, surface: 1, createdAt: -1 });
 
 const AgentTrainingEvent: Model<IAgentTrainingEvent> =
   mongoose.models.AgentTrainingEvent ||
