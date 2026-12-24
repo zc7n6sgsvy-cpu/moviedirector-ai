@@ -34,6 +34,9 @@ export type CharacterBankRecord = {
   wardrobeStates: WardrobeState[];
   doNotChange: string[];
   voicePreset?: string;
+  voiceProfileId?: string;
+  voiceProvider?: 'xai' | 'elevenlabs' | 'cartesia';
+  nonSpeaking?: boolean;
   fileId?: string;
   sourcePackId?: string;
 };
@@ -123,6 +126,12 @@ export function sanitizeCharacterBankInput(body: Record<string, unknown>): Omit<
     wardrobeStates,
     doNotChange: sanitizeStringList(body.doNotChange),
     voicePreset: asOptionalString(body.voicePreset, 40),
+    voiceProfileId: asOptionalString(body.voiceProfileId, 80),
+    voiceProvider:
+      body.voiceProvider === 'elevenlabs' || body.voiceProvider === 'cartesia' || body.voiceProvider === 'xai'
+        ? body.voiceProvider
+        : undefined,
+    nonSpeaking: typeof body.nonSpeaking === 'boolean' ? body.nonSpeaking : undefined,
     fileId: sanitizeFileId(body.fileId),
     sourcePackId: asOptionalString(body.sourcePackId, 80),
   };
@@ -170,7 +179,14 @@ export function characterPackToBank(pack: {
   role?: string;
   description?: string;
   lock?: { doNotChange?: string; referenceUrls?: string[] };
-  character?: { ttsVoiceId?: string; wardrobe?: string };
+  character?: {
+    ttsVoiceId?: string;
+    wardrobe?: string;
+    voiceProfileId?: string;
+    voiceProvider?: 'xai' | 'elevenlabs' | 'cartesia';
+    nonSpeaking?: boolean;
+    silent?: boolean;
+  };
 }): Omit<CharacterBankRecord, 'id'> {
   const urls = (pack.lock?.referenceUrls || []).filter(Boolean);
   const roles = CHARACTER_PLATE_ROLES;
@@ -187,6 +203,10 @@ export function characterPackToBank(pack: {
       : [],
     doNotChange: pack.lock?.doNotChange ? [pack.lock.doNotChange] : [],
     voicePreset: pack.character?.ttsVoiceId,
+    voiceProfileId: pack.character?.voiceProfileId,
+    voiceProvider: pack.character?.voiceProvider,
+    nonSpeaking:
+      pack.character?.nonSpeaking ?? (pack.character?.silent === true ? true : undefined),
     sourcePackId: pack.id,
   };
 }

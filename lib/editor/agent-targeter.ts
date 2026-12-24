@@ -2,10 +2,13 @@ import { completeText } from '@/lib/xai';
 import { resolveExecution } from '@/lib/editor/v2v-adapters';
 import {
   defaultTargetScope,
+  isGenerativeOperation,
   parseAgentEditPlan,
+  parseCharacterLocks,
   type AgentEditPlan,
   type EditLayer,
   type EditOperation,
+  type EditorCharacterLock,
   type EditorAspectRatio,
   type GradePreset,
   type NormalizedBBox,
@@ -19,7 +22,16 @@ export type PlanRequest = {
   analysis: VideoAnalysisIR;
   currentSelection?: Partial<TargetScope> | null;
   currentLayers?: EditLayer[];
+  /** Optional, additive: active Genre / Look selection (e.g. realistic, action, fantasy, anime). */
+  genre?: string | null;
+  /** Optional, additive: active style profile; defaults to analysis.styleProfile. */
+  styleProfile?: string | null;
+  /** Optional, additive: Character Lock cast whose identity must be preserved. */
+  lockedCharacters?: EditorCharacterLock[] | null;
 };
+
+const ALL_SHOTS_RE =
+  /\b(?:all|every|each)(?: of the)? shots?\b|\b(?:whole|entire|full) (?:clip|video)\b|\ball scenes\b/;
 
 const ORDINAL: Record<string, number> = {
   first: 1,
@@ -39,6 +51,93 @@ const ORDINAL: Record<string, number> = {
   last: -1,
 };
 
+
+const SUPPORTED_EDITS_TEXT =
+  'color grade, relight, camera move, region edit (blur/spotlight/tint), title cards, trim, audio mix, aspect ratio, and preview plans for person/object swaps, location, and angle changes';
+
+const UNSUPPORTED_PATTERNS: Array<{ re: RegExp; label: string }> = [
+  { re: /\b(add|insert|generate|create)\b.*\b(explosions?|fire|smoke|rain|snow|lightning|particles?|vfx|special effects?)\b/, label: 'adding generated effects' },
+  { re: /\b(delete|remove|drop|cut out)\b.*\b(shots?|scenes?|clips?)\b/, label: 'deleting shots' },
+  { re: /\b(remove|erase|delete)\b.*\b(watermarks?|logos?)\b/, label: 'removing watermarks or logos' },
+  { re: /\b(add|generate|write|create)\b.*\b(music|soundtrack|voice ?over|narration|sound effects?|sfx)\b/, label: 'generating new audio' },
+  { re: /\b(change|replace|swap|edit)\b.*\b(outfit|clothes|clothing|wardrobe|costume)\b/, label: 'changing outfits' },
+  { re: /\b(upscale|interpolate|slow ?motion|speed up|reverse)\b/, label: 'retiming or upscaling' },
+  { re: /\b(add|insert)\b.*\b(subtitles?|captions?)\b/, label: 'adding subtitles' },
+];
+
+const KEEP_CHARACTER_RE =
+  /\b(keep|preserve|maintain|lock)\b[^.]*\b(character|characters|identity|face|cast)\b|\bcharacter[- ]?(lock|consistent|consistency)\b|\bkeep (him|her|them) (consistent|the same|looking the same)\b/;
+const KEEP_STYLE_RE =
+  /\b(keep|preserve|maintain|lock|stay|remain)\b[^.]*\b(style|look|palette|aesthetic|art style)\b|\bstyle[- ]?(lock|consistent|consistency)\b|\bsame (style|look|palette)\b|\bdon'?t change the (style|look|palette)\b/;
+
+function activeStyleLabel(request: PlanRequest): string {
+  const explicit = typeof request.styleProfile === 'string' ? request.styleProfile.trim() : '';
+  const fromAnalysis = typeof request.analysis.styleProfile === 'string' ? request.analysis.styleProfile.trim() : '';
+  const genre = typeof request.genre === 'string' ? request.genre.trim() : '';
+  if (explicit && explicit !== 'unspecified') return explicit;
+  if (fromAnalysis && fromAnalysis !== 'unspecified') return fromAnalysis;
+  if (genre) return genre;
+  return 'current';
+}
+
+function styleLockNote(style: string, preserveStyle: boolean, preserveCharacter: boolean): string | undefined {
+  if (!preserveStyle && !preserveCharacter) return undefined;
+  const styleName = style === 'current' ? 'the current style and palette' : `the active ${style} style and palette`;
+  const parts: string[] = [];
+  if (preserveStyle) parts.push(`keeps ${styleName}`);
+  if (preserveCharacter) parts.push('keeps character identity consistent');
+  return `Style lock: this edit ${parts.join(' and ')}. It will not drift to a different look unless you ask for that.`;
+}
+
+function unsupportedRequest(prompt: string): string | null {
+  for (const row of UNSUPPORTED_PATTERNS) {
+    if (row.re.test(prompt)) return row.label;
+  }
+  return null;
+}
+
+/** Concise Character Lock summary naming each locked character and its do-not-change constraints. */
+export function characterLockSummary(locks: EditorCharacterLock[]): string {
+  const parts = locks.map((lock) => {
+    const constraints = lock.doNotChange?.length ? ` (do not change: ${lock.doNotChange.join(', ')})` : '';
+    const wardrobe = lock.wardrobe ? ` [wardrobe: ${lock.wardrobe}]` : '';
+    return `${lock.name}${wardrobe}${constraints}`;
+  });
+  return `Character Lock (preserve exact identity): ${parts.join('; ')}.`;
+}
+
+function lockAppliesToOperation(plan: AgentEditPlan): boolean {
+  return isGenerativeOperation(plan.operation) || plan.operation === 'relight' || plan.operation === 'grade';
+}
+
+function withStyleContext(plan: AgentEditPlan, request: PlanRequest, prompt: string): AgentEditPlan {
+  const style = activeStyleLabel(request);
+  const locks = parseCharacterLocks(request.lockedCharacters);
+  const hasLocks = locks.length > 0;
+  const preserveCharacter = KEEP_CHARACTER_RE.test(prompt) || hasLocks;
+  const preserveStyle = KEEP_STYLE_RE.test(prompt);
+  const next: AgentEditPlan = { ...plan };
+  if (hasLocks) next.lockedCharacters = locks;
+  if (style !== 'current' || (typeof request.analysis.styleProfile === 'string' && request.analysis.styleProfile)) {
+    next.activeStyleProfile = style === 'current' ? request.analysis.styleProfile || 'unspecified' : style;
+  }
+  if (preserveStyle) next.preserveStyle = true;
+  if (preserveCharacter) next.preserveCharacter = true;
+  const note = styleLockNote(style, preserveStyle, preserveCharacter);
+  if (note && !plan.needsClarification) {
+    next.styleConsistencyNote = note;
+    next.warnings = [...plan.warnings, note];
+  } else if (note) {
+    next.styleConsistencyNote = note;
+  }
+  if (hasLocks && lockAppliesToOperation(plan)) {
+    const summary = characterLockSummary(locks);
+    if (!next.styleConsistencyNote) next.styleConsistencyNote = summary.slice(0, 240);
+    if (!next.warnings.includes(summary)) next.warnings = [...next.warnings, summary];
+  }
+  return next;
+}
+
 function normalizePrompt(prompt: string): string {
   return prompt.toLowerCase().replace(/[“”]/g, '"').replace(/[’]/g, "'").replace(/\s+/g, ' ').trim();
 }
@@ -50,10 +149,23 @@ function shotByNumber(analysis: VideoAnalysisIR, n: number) {
 
 function extractShotNumbers(prompt: string, analysis: VideoAnalysisIR): number[] {
   const found = new Set<number>();
-  const numbered = [...prompt.matchAll(/\bshots?\s*(\d+)(?:\s*(?:and|&|,)\s*(\d+))?/g)];
+  if (ALL_SHOTS_RE.test(prompt)) {
+    return analysis.shots.map((_, index) => index + 1);
+  }
+  const ranges = [...prompt.matchAll(/\bshots?\s*(\d+)\s*(?:-|–|—|to|through|thru)\s*(\d+)\b/g)];
+  for (const match of ranges) {
+    const a = Number(match[1]);
+    const b = Number(match[2]);
+    const lo = Math.min(a, b);
+    const hi = Math.max(a, b);
+    for (let n = lo; n <= hi && n <= lo + 64; n++) found.add(n);
+  }
+  const numbered = [...prompt.matchAll(/\bshots?\s*(\d+)((?:\s*(?:and|&|,)\s*\d+)+)?/g)];
   for (const match of numbered) {
     found.add(Number(match[1]));
-    if (match[2]) found.add(Number(match[2]));
+    if (match[2]) {
+      for (const extra of match[2].match(/\d+/g) || []) found.add(Number(extra));
+    }
   }
   const ordinal = [...prompt.matchAll(/\b(first|second|third|fourth|fifth|last|1st|2nd|3rd|4th)\s+shot\b/g)];
   for (const match of ordinal) {
@@ -263,11 +375,24 @@ function clarificationPlan(analysis: VideoAnalysisIR, question: string, selectio
   };
 }
 
-export function planEditDeterministic(request: PlanRequest): AgentEditPlan {
+function planEditDeterministicCore(request: PlanRequest): AgentEditPlan {
   const prompt = normalizePrompt(request.prompt || '');
   const analysis = request.analysis;
   if (!prompt) {
     return clarificationPlan(analysis, 'What should change, and in which shot?', request.currentSelection);
+  }
+
+  const unsupported = unsupportedRequest(prompt);
+  if (unsupported) {
+    return {
+      ...clarificationPlan(
+        analysis,
+        `This editor can't do ${unsupported} yet. It currently supports ${SUPPORTED_EDITS_TEXT}. Tell me which of those you'd like, and in which shot.`,
+        request.currentSelection
+      ),
+      summary: `Unsupported edit: ${unsupported}.`,
+      unsupported: true,
+    };
   }
 
   const detected = detectOperation(prompt);
@@ -284,6 +409,15 @@ export function planEditDeterministic(request: PlanRequest): AgentEditPlan {
     );
   }
   if (!detected) {
+    if (KEEP_CHARACTER_RE.test(prompt) || KEEP_STYLE_RE.test(prompt)) {
+      const style = activeStyleLabel(request);
+      const styleName = style === 'current' ? 'the current style' : `the active ${style} style`;
+      return clarificationPlan(
+        analysis,
+        `Got it, I'll keep ${styleName} and character identity locked. What change should I make while keeping them, and in which shot? For example: relight, grade, camera move, or a region edit.`,
+        request.currentSelection
+      );
+    }
     return clarificationPlan(analysis, 'I could not tell the edit type. Try relight, grade, blur, camera move, title card, or swap.', request.currentSelection);
   }
   if (
@@ -346,9 +480,12 @@ async function planWithLlm(request: PlanRequest): Promise<AgentEditPlan | null> 
         'Keys: summary, operation, params, shotNumbers (1-based array), regionType, needsClarification, clarificationQuestion, confidence.',
         `Allowed operations: swap_person, swap_object, change_location, change_angle, move_camera, relight, brush_region_edit, trim, grade, audio_mix, title_card.`,
         'If the request is ambiguous, set needsClarification true and ask one crisp question. Never guess a destructive target.',
+        'If the request asks to keep the character, identity, style, look, or palette, keep them relative to the active styleProfile; never shift the look toward a different style unless explicitly asked.',
       ].join(' '),
       JSON.stringify({
         prompt: request.prompt,
+        styleProfile: activeStyleLabel(request),
+        genre: request.genre || null,
         shots: request.analysis.shots.map((shot) => ({
           n: shot.index + 1,
           startSec: shot.startSec,
@@ -369,11 +506,35 @@ async function planWithLlm(request: PlanRequest): Promise<AgentEditPlan | null> 
       );
     }
     const fallback = planEditDeterministic(request);
+    // The deterministic planner is authoritative for ambiguity, unsupported
+    // requests, execution mode, and scope, unless the LLM names valid shots.
+    if (fallback.needsClarification) return fallback;
+    const llmShots = Array.isArray(parsed.shotNumbers)
+      ? parsed.shotNumbers
+          .map((n) => Number(n))
+          .filter((n) => Number.isInteger(n) && n >= 1 && n <= request.analysis.shots.length)
+      : [];
+    const promptNamesShots = extractShotNumbers(normalizePrompt(request.prompt || ''), request.analysis).length > 0;
+    let targetScope = fallback.targetScope;
+    if (llmShots.length && !promptNamesShots) {
+      const shots = request.analysis.shots.filter((shot) => llmShots.includes(shot.index + 1));
+      if (shots.length) {
+        targetScope = {
+          ...fallback.targetScope,
+          shotIds: shots.map((shot) => shot.shotId),
+          timeRange: {
+            startSec: Math.min(...shots.map((shot) => shot.startSec)),
+            endSec: Math.max(...shots.map((shot) => shot.endSec)),
+          },
+        };
+      }
+    }
     const merged = parseAgentEditPlan(
       {
         ...fallback,
         ...parsed,
-        targetScope: fallback.targetScope,
+        needsClarification: false,
+        targetScope,
         executionMode: fallback.executionMode,
         executionBadge: fallback.executionBadge,
         estimatedCostLabel: fallback.estimatedCostLabel,
@@ -387,8 +548,12 @@ async function planWithLlm(request: PlanRequest): Promise<AgentEditPlan | null> 
   }
 }
 
+export function planEditDeterministic(request: PlanRequest): AgentEditPlan {
+  return withStyleContext(planEditDeterministicCore(request), request, normalizePrompt(request.prompt || ''));
+}
+
 export async function planEdit(request: PlanRequest): Promise<AgentEditPlan> {
   const llm = await planWithLlm(request);
-  if (llm) return llm;
+  if (llm) return withStyleContext(llm, request, normalizePrompt(request.prompt || ''));
   return planEditDeterministic(request);
 }

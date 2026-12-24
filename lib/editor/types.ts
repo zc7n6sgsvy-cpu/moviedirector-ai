@@ -139,7 +139,27 @@ export type EditLayer = {
   removed?: boolean;
   activeVersionId: string;
   versions: EditLayerVersion[];
+  /** Optional, additive: Character Lock cast active when this layer was added. */
+  lockedCharacters?: EditorCharacterLock[];
 };
+
+/**
+ * Character Lock: a cast member whose identity must stay consistent across edits.
+ * Portable, additive contract shared by the plan, layers, and project state.
+ */
+export interface EditorCharacterLock {
+  id: string;
+  name: string;
+  role?: string;
+  description?: string;
+  faceNotes?: string;
+  wardrobe?: string;
+  doNotChange?: string[];
+  referenceImageUrl?: string;
+}
+
+export const MAX_CHARACTER_LOCKS = 12;
+export const MAX_CHARACTER_LOCK_CONSTRAINTS = 10;
 
 export type AgentEditPlan = {
   summary: string;
@@ -155,6 +175,18 @@ export type AgentEditPlan = {
   estimatedCostLabel: string;
   engineLabel?: string;
   vendorPayload?: Record<string, unknown>;
+  /** Optional, additive: the style/genre look active when this plan was made. */
+  activeStyleProfile?: string;
+  /** Optional, additive: keep the active style/palette (relative to activeStyleProfile). */
+  preserveStyle?: boolean;
+  /** Optional, additive: keep character identity consistent across the edit. */
+  preserveCharacter?: boolean;
+  /** Optional, additive: human-readable note about the style/character lock. */
+  styleConsistencyNote?: string;
+  /** Optional, additive: true when the request asks for an edit this editor does not support. */
+  unsupported?: boolean;
+  /** Optional, additive: Character Lock cast the plan must preserve. */
+  lockedCharacters?: EditorCharacterLock[];
 };
 
 export type TitleCardSpec = {
@@ -198,6 +230,10 @@ export const STUDIO_EDITOR_GENRES = [
   'commercial',
   'trailer',
   'series',
+  'realistic',
+  'action',
+  'fantasy',
+  'anime',
 ] as const;
 export type StudioEditorGenre = (typeof STUDIO_EDITOR_GENRES)[number];
 
@@ -239,6 +275,8 @@ export type EditorProjectState = {
     future: EditorHistorySnapshot[];
   };
   finishing: FinishingState;
+  /** Optional, additive: active Character Lock cast for this editor session. */
+  lockedCharacters?: EditorCharacterLock[];
 };
 
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -316,6 +354,88 @@ export function isEditorAspectRatio(value: unknown): value is EditorAspectRatio 
 
 export function isGradePreset(value: unknown): value is GradePreset {
   return typeof value === 'string' && (GRADE_PRESETS as readonly string[]).includes(value);
+}
+
+function cleanLockString(value: unknown, max: number): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.replace(/\s+/g, ' ').trim();
+  return trimmed ? trimmed.slice(0, max) : undefined;
+}
+
+/** Reference images must be https:// URLs or safe same-origin /generated/ paths. */
+export function isSafeCharacterLockImageUrl(value: unknown): value is string {
+  if (typeof value !== 'string') return false;
+  const url = value.trim();
+  if (!url || url.length > 2000 || /[\s"'<>\\]/.test(url)) return false;
+  if (url.startsWith('/generated/')) {
+    if (url.includes('..') || url.startsWith('//')) return false;
+    let decoded = url;
+    try {
+      decoded = decodeURIComponent(url);
+    } catch {
+      return false;
+    }
+    return !decoded.includes('..') && !decoded.includes('\\') && !decoded.startsWith('//');
+  }
+  if (!/^https:\/\//i.test(url)) return false;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    return Boolean(host) && !['localhost', '127.0.0.1', '0.0.0.0', '[::1]'].includes(host);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Sanitize an untrusted Character Lock list: at most 12 entries, trimmed strings,
+ * up to 10 non-empty doNotChange constraints each, and only safe reference images.
+ * Entries without a name are dropped. Accepts a JSON string too (FormData fields).
+ */
+export function parseCharacterLocks(raw: unknown): EditorCharacterLock[] {
+  let input = raw;
+  if (typeof input === 'string') {
+    try {
+      input = JSON.parse(input);
+    } catch {
+      return [];
+    }
+  }
+  if (isRecord(input) && Array.isArray(input.items)) input = input.items;
+  if (!Array.isArray(input)) return [];
+  const out: EditorCharacterLock[] = [];
+  const seen = new Set<string>();
+  for (const item of input) {
+    if (out.length >= MAX_CHARACTER_LOCKS) break;
+    if (!isRecord(item)) continue;
+    const name = cleanLockString(item.name, 80);
+    if (!name) continue;
+    const id =
+      cleanLockString(item.id ?? item._id, 80) ||
+      `lock-${out.length + 1}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}`;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    const lock: EditorCharacterLock = { id, name };
+    const role = cleanLockString(item.role, 80);
+    const description = cleanLockString(item.description, 400);
+    const faceNotes = cleanLockString(item.faceNotes, 300);
+    const wardrobe = cleanLockString(item.wardrobe, 200);
+    if (role) lock.role = role;
+    if (description) lock.description = description;
+    if (faceNotes) lock.faceNotes = faceNotes;
+    if (wardrobe) lock.wardrobe = wardrobe;
+    if (Array.isArray(item.doNotChange)) {
+      const constraints = item.doNotChange
+        .map((row) => cleanLockString(row, 120))
+        .filter((row): row is string => Boolean(row))
+        .slice(0, MAX_CHARACTER_LOCK_CONSTRAINTS);
+      if (constraints.length) lock.doNotChange = constraints;
+    }
+    if (isSafeCharacterLockImageUrl(item.referenceImageUrl)) lock.referenceImageUrl = String(item.referenceImageUrl).trim();
+    out.push(lock);
+  }
+  return out;
 }
 
 export function parseNormalizedBBox(raw: unknown): NormalizedBBox | undefined {
@@ -498,6 +618,7 @@ export function parseEditLayer(raw: unknown, durationSec = 0): ValidationResult<
       removed: raw.removed === true ? true : undefined,
       activeVersionId,
       versions,
+      ...(parseCharacterLocks(raw.lockedCharacters).length ? { lockedCharacters: parseCharacterLocks(raw.lockedCharacters) } : {}),
     },
   };
 }
@@ -526,6 +647,12 @@ export function parseAgentEditPlan(raw: unknown, durationSec = 0): ValidationRes
       estimatedCostLabel: asString(raw.estimatedCostLabel, LOCAL_FFMPEG_BADGE),
       engineLabel: typeof raw.engineLabel === 'string' ? raw.engineLabel : undefined,
       vendorPayload: isRecord(raw.vendorPayload) ? raw.vendorPayload : undefined,
+      ...(typeof raw.activeStyleProfile === 'string' ? { activeStyleProfile: raw.activeStyleProfile.slice(0, 80) } : {}),
+      ...(raw.preserveStyle === true ? { preserveStyle: true } : {}),
+      ...(raw.preserveCharacter === true ? { preserveCharacter: true } : {}),
+      ...(typeof raw.styleConsistencyNote === 'string' ? { styleConsistencyNote: raw.styleConsistencyNote.slice(0, 240) } : {}),
+      ...(raw.unsupported === true ? { unsupported: true } : {}),
+      ...(parseCharacterLocks(raw.lockedCharacters).length ? { lockedCharacters: parseCharacterLocks(raw.lockedCharacters) } : {}),
     },
   };
 }
@@ -581,6 +708,7 @@ export function parseEditorProjectState(raw: unknown): ValidationResult<EditorPr
       editLayers: layers,
       history: { past: [], future: [] },
       finishing: parseFinishing(raw.finishing),
+      ...(parseCharacterLocks(raw.lockedCharacters).length ? { lockedCharacters: parseCharacterLocks(raw.lockedCharacters) } : {}),
     },
   };
 }
