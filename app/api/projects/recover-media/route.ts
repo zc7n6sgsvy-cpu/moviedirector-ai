@@ -5,6 +5,7 @@ import dbConnect from '@/lib/mongodb';
 import Project from '@/models/Project';
 import GenerationJob from '@/models/GenerationJob';
 import { requireAuth } from '@/lib/auth';
+import { readJsonObject } from '@/lib/request-json';
 import { serializeDoc } from '@/lib/serialize';
 import {
   type RecoveredAsset,
@@ -29,28 +30,27 @@ export async function POST(req: NextRequest) {
 
   await dbConnect();
 
-  let body: {
-    localAssets?: Array<{
-      imageUrl?: string;
-      videoUrl?: string;
-      projectId?: string;
-      projectTitle?: string;
-      shotId?: string;
-      shotNumber?: number;
-      description?: string;
-    }>;
-    title?: string;
-  } = {};
-  try {
-    body = await req.json();
-  } catch {
-    body = {};
-  }
+  const parsed = await readJsonObject(req);
+  const body = (parsed.ok ? parsed.data : {}) as {
+    localAssets?: unknown;
+    title?: unknown;
+  };
+  const localAssets = Array.isArray(body.localAssets)
+    ? (body.localAssets.filter((row): row is Record<string, unknown> => !!row && typeof row === 'object' && !Array.isArray(row)) as Array<{
+        imageUrl?: string;
+        videoUrl?: string;
+        projectId?: string;
+        projectTitle?: string;
+        shotId?: string;
+        shotNumber?: number;
+        description?: string;
+      }>)
+    : [];
 
   const collected: RecoveredAsset[] = [];
 
   // 1) Client-reported local assets (last line of defense after hard refresh)
-  for (const a of body.localAssets || []) {
+  for (const a of localAssets) {
     if (!isHttpMediaUrl(a.imageUrl) && !isHttpMediaUrl(a.videoUrl)) continue;
     collected.push({
       imageUrl: isHttpMediaUrl(a.imageUrl) ? a.imageUrl : undefined,
@@ -178,7 +178,7 @@ export async function POST(req: NextRequest) {
   };
 
   const stamp = new Date().toISOString().slice(0, 16).replace('T', ' ');
-  const title = body.title?.trim() || `Recovered Clips — ${stamp}`;
+  const title = (typeof body.title === 'string' ? body.title.trim() : '') || `Recovered Clips — ${stamp}`;
 
   const rawShots = assetsToShots(unique);
   const shots = rawShots.map((s, i) => ({
