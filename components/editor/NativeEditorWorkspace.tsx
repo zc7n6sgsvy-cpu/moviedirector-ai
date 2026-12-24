@@ -42,6 +42,15 @@ import type {
   VideoAnalysisIR,
 } from '@/lib/editor/types';
 import { isExecutionMode, LOCAL_FFMPEG_BADGE, parseCharacterLocks } from '@/lib/editor/types';
+import { readSession } from '@/lib/session';
+
+function editorAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = readSession().token;
+  return {
+    ...(extra || {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
 
 const STARTER_PROMPTS = [
   { label: 'Relight shot 1 with warm golden hour', prompt: 'relight shot 1 warm golden hour' },
@@ -112,15 +121,6 @@ function bankRowToLock(row: unknown): EditorCharacterLock | null {
     },
   ]);
   return lock || null;
-import { readSession } from '@/lib/session';
-
-function editorAuthHeaders(extra?: Record<string, string>): Record<string, string> {
-  const token = readSession().token;
-  return {
-    ...(extra || {}),
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-  };
-}
 }
 
 function base64ToUrl(base64: string, mime = 'video/mp4') {

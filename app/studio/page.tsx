@@ -104,6 +104,7 @@ export default function StudioPage() {
               {startingTemplate ? 'Opening the pilot…' : 'Start from Template'}
             </button>
           )}
+          <Link href="/lab" className="btn-outline rounded-full px-6 py-2 text-sm">Director&apos;s Lab</Link>
           <Link href="/?view=dashboard" className="btn-gold rounded-full px-6 py-2 text-sm">New production</Link>
         </div>
       </div>

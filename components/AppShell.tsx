@@ -14,6 +14,7 @@ import {
 const NAV = [
   { href: '/?view=feed', label: 'Feed', match: (path: string, view: string | null) => path === '/' && view === 'feed' },
   { href: '/studio', label: 'Studio', match: (path: string) => path.startsWith('/studio') || path.startsWith('/?view=dashboard') },
+  { href: '/lab', label: 'Lab', match: (path: string) => path.startsWith('/lab') },
   { href: '/commercials', label: 'Sponsors', match: (path: string) => path.startsWith('/commercials') },
   { href: '/?view=channels', label: 'Channels', match: (path: string, view: string | null) => path === '/' && view === 'channels' },
   { href: '/feed', label: 'Community', match: (path: string) => path.startsWith('/feed') },

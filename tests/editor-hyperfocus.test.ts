@@ -5,6 +5,13 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { NextRequest } from 'next/server';
+import { signAuthToken } from '../lib/auth';
+
+// Editor routes require a signed-in director since security-hardening; send a valid bearer token.
+function editorAuthHeader(): Record<string, string> {
+  process.env.JWT_SECRET = process.env.JWT_SECRET || 'test-secret';
+  return { Authorization: 'Bearer ' + signAuthToken({ userId: '507f1f77bcf86cd799439011', username: 'director' }) };
+}
 import { planEditDeterministic } from '../lib/editor/agent-targeter';
 import { attachVendorPayload, resolveExecution } from '../lib/editor/v2v-adapters';
 import {
@@ -163,7 +170,7 @@ describe('Character Lock', () => {
     const { POST } = await import('../app/api/editor/plan/route');
     const req = new NextRequest('http://localhost/api/editor/plan', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.11' },
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.11', ...editorAuthHeader() },
       body: JSON.stringify({
         prompt: 'relight shot 2 cool night',
         analysis: getSampleAnalysis(),
@@ -418,7 +425,7 @@ describe('Streaming / Blob delivery', () => {
     const state = { source: {}, analysis: getSampleAnalysis(), editLayers: [], finishing: {} };
     const jsonReq = new NextRequest('http://localhost/api/editor/export', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.12' },
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.12', ...editorAuthHeader() },
       body: JSON.stringify({ sample: true, state }),
     });
     const jsonRes = await POST(jsonReq);
@@ -431,7 +438,7 @@ describe('Streaming / Blob delivery', () => {
 
     const streamReq = new NextRequest('http://localhost/api/editor/export?delivery=stream', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.12' },
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.12', ...editorAuthHeader() },
       body: JSON.stringify({ sample: true, state }),
     });
     const streamRes = await POST(streamReq);
@@ -449,7 +456,7 @@ describe('Streaming / Blob delivery', () => {
     const analysis = getSampleAnalysis();
     const req = new NextRequest('http://localhost/api/editor/apply', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', accept: 'video/mp4', 'x-forwarded-for': '10.0.0.13' },
+      headers: { 'content-type': 'application/json', accept: 'video/mp4', 'x-forwarded-for': '10.0.0.13', ...editorAuthHeader() },
       body: JSON.stringify({
         sample: true,
         analysis,

@@ -384,7 +384,7 @@ describe('MCP endpoint', () => {
 describe('banned wording', () => {
   it('adds no banned word on changed or added lines', () => {
     const cwd = new URL('..', import.meta.url).pathname;
-    const diff = execFileSync('git', ['diff', 'dab7ab2', '--', '.'], { cwd, encoding: 'utf8' });
+    const diff = execFileSync('git', ['diff', 'dab7ab2', '--', '.'], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd, encoding: 'utf8' })
       .split('\n')
       .filter(Boolean)

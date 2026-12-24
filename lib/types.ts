@@ -33,12 +33,25 @@ export interface SceneBeat {
   episodeId?: string;
 }
 
+/** Season -> Episode -> Scene -> Shot hierarchy. Additive: legacy shows have no seasons. */
+export interface SeasonBeat {
+  id: string;
+  number: number;
+  title: string;
+  logline?: string;
+  arc?: string;
+  status?: 'planning' | 'in_production' | 'locked' | 'released';
+  episodeIds?: string[];
+}
+
 export interface EpisodeBeat {
   id: string;
   number: number;
   title: string;
   logline?: string;
   sceneIds?: string[];
+  /** Optional, additive: season this episode belongs to. */
+  seasonId?: string;
 }
 
 export interface CommercialBreakConfig {
@@ -89,6 +102,12 @@ export interface Shot {
   isTransition?: boolean;
   bridgeFromShotId?: string;
   bridgeToShotId?: string;
+  /** Bridge Scanner: chosen transition option id */
+  bridgeTransitionOptionId?: string;
+  /** Bridge Scanner: director's custom / edited bridge script (sanitized) */
+  bridgeCustomScript?: string;
+  /** Bridge Scanner: explicit character lock toggles (empty = no cast lock) */
+  bridgeLockedCharacterIds?: string[];
 
   /**
    * Full freeform frame prompt. If set, replaces the auto-built prompt entirely
@@ -469,6 +488,8 @@ export interface Project {
   format?: ProductionFormat;
   episodes?: EpisodeBeat[];
   scenes?: SceneBeat[];
+  /** Optional, additive: seasons grouping episodes for shows. */
+  seasons?: SeasonBeat[];
   assetRig?: AssetRig;
   commercialBreaks?: CommercialBreakConfig[];
   authorshipTrail?: unknown[];
