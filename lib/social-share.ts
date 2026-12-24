@@ -36,16 +36,19 @@ export function openPlatformShare(
     default:
       if (navigator.share) {
         navigator.share({ title, text: caption, url }).catch(() => {
-          navigator.clipboard.writeText(text);
+          void navigator.clipboard?.writeText(text).catch(() => undefined);
         });
       } else {
-        navigator.clipboard.writeText(text);
+        void navigator.clipboard?.writeText(text).catch(() => undefined);
       }
   }
 }
 
 export async function copySharePack(caption: string, url: string) {
   const pack = `${caption}\n\nWatch: ${url}\n\n#AIFilm #MovieDirector #PersonalBrand`;
+  if (!navigator.clipboard?.writeText) {
+    throw new Error('Clipboard unavailable');
+  }
   await navigator.clipboard.writeText(pack);
   return pack;
 }

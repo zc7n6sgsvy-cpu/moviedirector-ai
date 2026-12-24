@@ -419,4 +419,31 @@ describe('Hardened API routes return 400 on malformed JSON or invalid IDs (never
       400
     );
   });
+
+  it('POST /api/auth/forgot-password rejects malformed and non-object JSON with 400 (never 200 or 500)', async () => {
+    const { POST: postForgot } = await import('../app/api/auth/forgot-password/route');
+    const url = 'http://localhost/api/auth/forgot-password';
+    const ipHeader = (ip: string) => ({ 'x-forwarded-for': ip });
+
+    assert.equal(
+      (await postForgot(badJsonRequest(url, 'POST', ipHeader('198.51.100.11')))).status,
+      400
+    );
+    assert.equal(
+      (await postForgot(arrayJsonRequest(url, 'POST', ipHeader('198.51.100.12')))).status,
+      400
+    );
+    assert.equal(
+      (
+        await postForgot(
+          new NextRequest(url, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', ...ipHeader('198.51.100.13') },
+            body: 'null',
+          })
+        )
+      ).status,
+      400
+    );
+  });
 });
