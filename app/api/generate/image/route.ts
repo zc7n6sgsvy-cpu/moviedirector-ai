@@ -30,6 +30,19 @@ import {
   reserveDailyTrialBudget,
   trialStillUsd,
 } from '@/lib/trial-ledger';
+import {
+  VENDOR_FREE_SAMPLE_UNIT_USD,
+  isLiveFreeSampleEnabled,
+  refundVendorFreeSampleUsd,
+  reserveVendorFreeSampleUsd,
+} from '@/lib/vendor-credit-gate';
+import {
+  consumePaidTrialUnits,
+  getPaidTrialRemaining,
+  paidTrialCapMessage,
+  refundPaidTrialUnits,
+  userOnActivePaidTrial,
+} from '@/lib/paid-trial';
 import { projectAspectRatio } from '@/lib/aspect-ratio';
 import {
   appendBrandFusionDirective,
@@ -162,10 +175,31 @@ export async function POST(req: NextRequest) {
   let chargedTrialStill = false;
   let reservedTrialUsd = 0;
   let wasFree = false;
+  let chargedPaidTrialStill = false;
+  let reservedVendorUsd = 0;
   const stillUsd = trialStillUsd();
+  const onPaidTrial = await userOnActivePaidTrial(auth.userId);
 
   try {
-    if (trialStillEligible) {
+    if (onPaidTrial) {
+      chargedPaidTrialStill = await consumePaidTrialUnits(auth.userId, 'still', 1, {
+        projectId,
+        shotId,
+        description: 'Paid mini-trial still frame',
+      });
+    }
+    if (chargedPaidTrialStill) {
+      // paid from the mini-trial stills cap
+    } else if (trialStillEligible && !onPaidTrial) {
+      // Legacy trial stills are live free samples: only while vendor credits remain.
+      const vendorUsd = VENDOR_FREE_SAMPLE_UNIT_USD.image;
+      if (!(await isLiveFreeSampleEnabled()) || !(await reserveVendorFreeSampleUsd(vendorUsd))) {
+        throw new TrialStillsCapError(
+          0,
+          'Live free trial stills are not available. Start the $9 / 10-day mini-trial to keep generating.'
+        );
+      }
+      reservedVendorUsd = vendorUsd;
       await reserveDailyTrialBudget(stillUsd);
       reservedTrialUsd = stillUsd;
       await chargeTrialStills(auth.userId, { projectId, shotId, usd: stillUsd });
@@ -234,6 +268,7 @@ export async function POST(req: NextRequest) {
       persisted: stored.persisted,
       creditsCharged: chargedAmount,
       trialStill: chargedTrialStill,
+      paidTrial: chargedPaidTrialStill,
       trialStillsRemaining: refreshed?.trialStillsRemaining ?? 0,
       aspectRatio: resolvedAspect,
       freeSample: wasFree,
@@ -262,9 +297,31 @@ export async function POST(req: NextRequest) {
     if (reservedTrialUsd > 0) {
       await refundDailyTrialBudget(reservedTrialUsd).catch(() => {});
     }
+    if (chargedPaidTrialStill) {
+      await refundPaidTrialUnits(auth.userId, 'still', 1).catch(() => {});
+    }
+    if (reservedVendorUsd > 0) {
+      await refundVendorFreeSampleUsd(reservedVendorUsd).catch(() => {});
+    }
 
     if (err instanceof TrialStillsCapError || err instanceof TrialBudgetError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: 402 });
+    }
+
+    if (onPaidTrial && err instanceof InsufficientCreditsError) {
+      const remaining = await getPaidTrialRemaining(auth.userId, 'still').catch(() => 0);
+      if (remaining <= 0) {
+        return NextResponse.json(
+          {
+            error: paidTrialCapMessage('still', 0),
+            code: 'PAID_TRIAL_CAP',
+            kind: 'still',
+            remaining: 0,
+            nextStep: 'buy_credits',
+          },
+          { status: 402 }
+        );
+      }
     }
 
     if (err instanceof FreeSampleExhaustedError) {
@@ -273,7 +330,7 @@ export async function POST(req: NextRequest) {
           error: err.message,
           code: err.code,
           nextStep: err.nextStep,
-          upgradeHint: 'Start your 7-day free Creator trial to keep generating.',
+          upgradeHint: 'Start the $9 / 10-day mini-trial to keep generating.',
         },
         { status: 402 }
       );
@@ -287,7 +344,7 @@ export async function POST(req: NextRequest) {
           required: err.required,
           balance: err.balance,
           nextStep: err.nextStep,
-          upgradeHint: 'Start free trial or upgrade in Billing.',
+          upgradeHint: 'Start the $9 / 10-day mini-trial or upgrade in Billing.',
         },
         { status: 402 }
       );

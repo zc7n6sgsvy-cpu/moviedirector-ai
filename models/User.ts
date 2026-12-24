@@ -13,6 +13,25 @@ export interface IBrandWatermark {
   scale: number;
 }
 
+export type PaidTrialStatus = 'active' | 'converted' | 'canceled' | 'expired';
+
+/** $9 / 10-day paid mini-trial allowance with strict per-unit caps. */
+export interface IPaidTrial {
+  status: PaidTrialStatus;
+  plan: PlanId;
+  feeCents: number;
+  checkoutSessionId?: string;
+  subscriptionId?: string;
+  startedAt: Date;
+  expiresAt: Date;
+  videoSecondsGranted: number;
+  videoSecondsRemaining: number;
+  stillsGranted: number;
+  stillsRemaining: number;
+  ttsCharsGranted: number;
+  ttsCharsRemaining: number;
+}
+
 export interface IUser extends Document {
   username: string;
   displayName?: string;
@@ -40,6 +59,8 @@ export interface IUser extends Document {
   trialStillsRemaining?: number;
   trialStillsGranted?: number;
   trialStillsUsed?: number;
+  // $9 / 10-day paid mini-trial (optional; absent for everyone else)
+  paidTrial?: IPaidTrial;
   banksImportedAt?: Date;
   passwordHash: string;
   resetPasswordToken?: string;
@@ -132,12 +153,39 @@ const UserSchema: Schema = new Schema({
   },
   firstCutProjectId: { type: Schema.Types.ObjectId, ref: 'Project' },
   firstCutPath: { type: String },
-  firstCutFreeImagesRemaining: { type: Number, default: 5 },
-  firstCutFreeVideosRemaining: { type: Number, default: 3 },
+  firstCutFreeImagesRemaining: { type: Number, default: 0 },
+  firstCutFreeVideosRemaining: { type: Number, default: 0 },
   firstCutCompletedAt: { type: Date },
   trialEndsAt: { type: Date },
   hasUsedTrial: { type: Boolean, default: false },
   onboardingStep: { type: String },
+
+  paidTrial: {
+    type: new Schema(
+      {
+        status: {
+          type: String,
+          enum: ['active', 'converted', 'canceled', 'expired'],
+          default: 'active',
+        },
+        plan: { type: String, enum: ['creator', 'pro', 'studio'], default: 'creator' },
+        feeCents: { type: Number, default: 900 },
+        checkoutSessionId: { type: String },
+        subscriptionId: { type: String },
+        startedAt: { type: Date },
+        expiresAt: { type: Date },
+        videoSecondsGranted: { type: Number, default: 0, min: 0 },
+        videoSecondsRemaining: { type: Number, default: 0, min: 0 },
+        stillsGranted: { type: Number, default: 0, min: 0 },
+        stillsRemaining: { type: Number, default: 0, min: 0 },
+        ttsCharsGranted: { type: Number, default: 0, min: 0 },
+        ttsCharsRemaining: { type: Number, default: 0, min: 0 },
+      },
+      { _id: false }
+    ),
+    required: false,
+    default: undefined,
+  },
 
   createdAt: { type: Date, default: Date.now },
 });
