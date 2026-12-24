@@ -34,6 +34,8 @@ export type LearningInsight = {
   endingShape?: EndingShape;
   soundtrackPresetId: string;
   soundtrackLabel: string;
+  bpm: number;
+  pacingHint: string;
   sequences: number;
   accepts: number;
   locks: number;
@@ -74,6 +76,42 @@ function endingShapeOf(e: LearningEvent): EndingShape | undefined {
   return undefined;
 }
 
+export type MusicPacingSuggestion = {
+  soundtrackPresetId: string;
+  soundtrackLabel: string;
+  bpm: number;
+  pacingHint: string;
+  intensity: number;
+};
+
+/** Translate a soundtrack preset and ending shape into actionable cut-cadence & music guidance. */
+export function pacingSuggestionFor(soundtrackPresetId: string, endingShape?: EndingShape): MusicPacingSuggestion {
+  const st = getSoundtrackPreset(soundtrackPresetId);
+  const tempoCue =
+    st.bpm >= 120
+      ? 'fast 2–3s cuts with punchy transitions'
+      : st.bpm >= 95
+        ? 'crisp 3–4s cadence with reactive cutaways'
+        : 'lingering 4–6s holds with breathing room on faces';
+  const endingCue =
+    endingShape === 'reversal' || endingShape === 'intrusion'
+      ? 'cut before the reaction on the final beat'
+      : endingShape === 'revelation' || endingShape === 'deadline'
+        ? 'drop music 1s before the reveal then swell'
+        : endingShape === 'payoff'
+          ? 'hold the closing frame while the ending bed fades out'
+          : endingShape === 'button' || endingShape === 'tag' || endingShape === 'cta'
+            ? 'land a crisp button beat on the final line'
+            : 'let the closing cue resolve cleanly over the final shot';
+  return {
+    soundtrackPresetId: st.id,
+    soundtrackLabel: st.label,
+    bpm: st.bpm,
+    pacingHint: `${tempoCue}; ${endingCue}.`,
+    intensity: st.bpm >= 120 ? 0.72 : st.bpm >= 95 ? 0.62 : 0.55,
+  };
+}
+
 const pct = (n: number) => Math.round(n * 100);
 
 export function baselineInsights(limit = 5): LearningInsight[] {
@@ -81,6 +119,7 @@ export function baselineInsights(limit = 5): LearningInsight[] {
   return ids.slice(0, limit).map((id, i) => {
     const pairing = getPresetPairing(id);
     const st = getSoundtrackPreset(pairing.soundtrackPresetId);
+    const pacing = pacingSuggestionFor(pairing.soundtrackPresetId, pairing.endingShape);
     return {
       rank: i + 1,
       presetId: id,
@@ -88,6 +127,8 @@ export function baselineInsights(limit = 5): LearningInsight[] {
       endingShape: pairing.endingShape,
       soundtrackPresetId: pairing.soundtrackPresetId,
       soundtrackLabel: st.label,
+      bpm: pacing.bpm,
+      pacingHint: pacing.pacingHint,
       sequences: 0,
       accepts: 0,
       locks: 0,
@@ -183,6 +224,7 @@ export function computeScriptInsights(events: LearningEvent[], opts: ComputeInsi
       ? pairing.soundtrackPresetId
       : 'emotional-slice-of-life';
     const st = getSoundtrackPreset(soundtrackPresetId);
+    const pacing = pacingSuggestionFor(soundtrackPresetId, endingShape);
     const label = getScriptPreset(g.presetId as never).label;
     insights.push({
       rank: 0,
@@ -192,6 +234,8 @@ export function computeScriptInsights(events: LearningEvent[], opts: ComputeInsi
       endingShape,
       soundtrackPresetId,
       soundtrackLabel: st.label,
+      bpm: pacing.bpm,
+      pacingHint: pacing.pacingHint,
       sequences,
       accepts: g.accepts,
       locks: g.locks,

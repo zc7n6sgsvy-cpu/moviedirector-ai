@@ -10,6 +10,7 @@ import path from 'path';
 import os from 'os';
 import { put } from '@vercel/blob';
 import { downloadFile, stitchClips } from './stitch.mjs';
+import { buildWorkerTimeline, mixWorkerSoundtrack } from './soundtrack-mix.mjs';
 
 const execFileAsync = promisify(execFile);
 const PORT = process.env.PORT || 10000;
@@ -129,7 +130,7 @@ const server = http.createServer(async (req, res) => {
   req.on('end', async () => {
     try {
       const parsed = JSON.parse(body);
-      const { jobId, clipUrls, projectTitle, brandWatermark, watermark, assemblyPlan, masterEpisode } = parsed;
+      const { jobId, clipUrls, projectTitle, brandWatermark, watermark, assemblyPlan, masterEpisode, shots } = parsed;
       if (!jobId || !clipUrls?.length) throw new Error('jobId and clipUrls required');
 
       await updateJob(jobId, { status: 'processing', progress: 10 });
@@ -137,16 +138,31 @@ const server = http.createServer(async (req, res) => {
       const workDir = await fs.mkdtemp(path.join(os.tmpdir(), 'md-render-'));
       const outputPath = path.join(workDir, 'final.mp4');
 
-      await stitchClips(clipUrls, outputPath, workDir, {
+      const stitched = await stitchClips(clipUrls, outputPath, workDir, {
         width: Number(assemblyPlan?.width) || 1920,
         height: Number(assemblyPlan?.height) || 1080,
         loudness: assemblyPlan?.loudness,
+        segments: assemblyPlan?.segments,
+        shots,
       });
-      await updateJob(jobId, { status: 'processing', progress: 80 });
+      await updateJob(jobId, { status: 'processing', progress: 70 });
+
+      let mixedPath = outputPath;
+      if (assemblyPlan?.soundtrack) {
+        const windows = buildWorkerTimeline(stitched.durations, assemblyPlan?.segments, shots);
+        mixedPath = await mixWorkerSoundtrack({
+          masterPath: outputPath,
+          workDir,
+          soundtrack: assemblyPlan.soundtrack,
+          windows,
+          fetchMedia: downloadFile,
+        });
+      }
+      await updateJob(jobId, { status: 'processing', progress: 85 });
 
       const marked = masterEpisode
-        ? await applyBrandWatermark(workDir, outputPath, brandWatermark, watermark, assemblyPlan)
-        : { outputPath, snapshot: { watermarkApplied: false } };
+        ? await applyBrandWatermark(workDir, mixedPath, brandWatermark, watermark, assemblyPlan)
+        : { outputPath: mixedPath, snapshot: { watermarkApplied: false } };
 
       const file = await fs.readFile(marked.outputPath);
       const blob = await put(`renders/${jobId}.mp4`, file, {

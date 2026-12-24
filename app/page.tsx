@@ -23,6 +23,7 @@ import CharacterConsistencyStudio from '@/components/CharacterConsistencyStudio'
 import VoiceLabPanel from '@/components/VoiceLabPanel';
 import SoundtrackPanel from '@/components/SoundtrackPanel';
 import LearningInsightsCard from '@/components/LearningInsightsCard';
+import { isSoundtrackPresetId, makeSlotCue, normalizeSoundtrackPlan } from '@/lib/soundtrack';
 import { isNonSpeakingCharacter, resolveCharacterVoice } from '@/lib/voice-lock';
 import EnvironmentStudio from '@/components/EnvironmentStudio';
 import BridgeScannerPanel from '@/components/BridgeScannerPanel';
@@ -5428,7 +5429,33 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                 <VoiceLabPanel project={selectedProject} token={token} onUpdate={updateProject} />
 
                 <SoundtrackPanel project={selectedProject} token={token} onUpdate={updateProject} />
-                <LearningInsightsCard token={token} />
+                <LearningInsightsCard
+                  token={token}
+                  onApplyMusic={async (presetId, label) => {
+                    if (!isSoundtrackPresetId(presetId)) return;
+                    const basePlan = normalizeSoundtrackPlan(selectedProject.soundtrack);
+                    const nextPlan = {
+                      ...basePlan,
+                      opening: { ...(basePlan.opening || makeSlotCue('opening', presetId)), presetId, enabled: true },
+                      ending: { ...(basePlan.ending || makeSlotCue('ending', presetId)), presetId, enabled: true },
+                    };
+                    updateProject((p) => ({ ...p, soundtrack: nextPlan }));
+                    if (token && selectedProject.id && !selectedProject.id.startsWith('demo-')) {
+                      try {
+                        const res = await fetch('/api/soundtrack', {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+                          body: JSON.stringify({ projectId: selectedProject.id, soundtrack: nextPlan }),
+                        });
+                        if (res.ok) {
+                          toast.success(`Applied ${label} soundtrack suggestion`);
+                          return;
+                        }
+                      } catch {}
+                    }
+                    toast.success(`Applied ${label} soundtrack suggestion`);
+                  }}
+                />
 
                 {selectedProject.shots.map(shot => (
                   <div key={shot.id} className="director-card p-6 mb-4 rounded-3xl">

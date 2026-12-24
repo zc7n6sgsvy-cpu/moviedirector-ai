@@ -6,7 +6,7 @@
  * Built-in presets render procedurally at export, so no music upload is required.
  */
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import type { Project, Shot } from '@/lib/types';
 import {
@@ -71,6 +71,9 @@ function CueControls({ cue, onChange }: { cue: SoundtrackCue; onChange: (patch: 
 
 export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
   const [plan, setPlan] = useState<SoundtrackPlan>(() => normalizeSoundtrackPlan(project.soundtrack));
+  useEffect(() => {
+    setPlan(normalizeSoundtrackPlan(project.soundtrack));
+  }, [project.id, project.soundtrack]);
   const [saving, setSaving] = useState(false);
   const shots = useMemo(
     () => (project.shots || []).slice().sort((a: Shot, b: Shot) => (a.number || 0) - (b.number || 0)),
