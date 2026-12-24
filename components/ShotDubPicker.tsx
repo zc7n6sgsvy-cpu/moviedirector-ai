@@ -5,6 +5,12 @@ import { Play } from 'lucide-react';
 import type { Character, Shot, ShotVoiceTrack } from '@/lib/types';
 import { XAI_TTS_VOICES } from '@/lib/xai';
 import { isNonSpeakingCharacter, resolveCharacterVoice } from '@/lib/voice-lock';
+import {
+  VOICE_EMOTIONS,
+  critiqueScriptEmotion,
+  type CritiqueAction,
+  type CritiqueStatus,
+} from '@/lib/voice-critique';
 
 export type DubLineOptions = {
   characterId?: string;
@@ -16,6 +22,31 @@ export type DubLineOptions = {
   startSec?: number;
   endSec?: number;
 };
+
+type CritiqueResponse = {
+  available?: boolean;
+  reason?: string;
+  status?: CritiqueStatus | null;
+  roboticScore?: number | null;
+  emotionMatchScore?: number | null;
+  recommendedAction?: CritiqueAction;
+  nextStep?: string;
+  reasons?: string[];
+  error?: string;
+};
+
+const STATUS_PILL: Record<CritiqueStatus, { label: string; className: string }> = {
+  pass: { label: 'Pass', className: 'border-emerald-400/40 text-emerald-300 bg-emerald-400/10' },
+  review: { label: 'Review', className: 'border-amber-300/40 text-amber-200 bg-amber-300/10' },
+  regen_recommended: { label: 'Regen recommended', className: 'border-rose-400/40 text-rose-300 bg-rose-400/10' },
+};
+
+function nextStepLabel(action?: CritiqueAction): string | null {
+  if (action === 'redub_tts') return 'Next step: Re-dub TTS';
+  if (action === 'regen_video_audio') return 'Next step: Regenerate video (or re-dub)';
+  if (action === 'adjust_tags') return 'Next step: adjust speech tags, then re-check';
+  return null;
+}
 
 export default function ShotDubPicker({
   shot,
@@ -50,6 +81,9 @@ export default function ShotDubPicker({
   const [endSecText, setEndSecText] = useState<string>('');
   const [editingLineId, setEditingLineId] = useState<string | undefined>(undefined);
   const [customText, setCustomText] = useState<string | null>(null);
+  const [expectedEmotion, setExpectedEmotion] = useState<string>('');
+  const [robotCharacter, setRobotCharacter] = useState<boolean>(false);
+  const [critiques, setCritiques] = useState<Record<string, CritiqueResponse | 'loading'>>({});
 
   const selectedCharacter = useMemo(
     () => (selectedCharacterId ? characters.find((c) => c.id === selectedCharacterId) || null : null),
@@ -69,6 +103,69 @@ export default function ShotDubPicker({
 
   const lineText = customText !== null ? customText : shot.voiceoverScript || '';
   const tracks: ShotVoiceTrack[] = shot.voiceTracks || [];
+
+  // Zero-cost pre-render script emotion check (runs locally while typing, no API call).
+  const scriptCheck = useMemo(() => {
+    const t = (lineText || shot.dialogue || '').trim();
+    if (!t) return null;
+    return critiqueScriptEmotion({
+      text: t,
+      expectedEmotion: expectedEmotion || undefined,
+      isRobotCharacter: robotCharacter,
+    });
+  }, [lineText, shot.dialogue, expectedEmotion, robotCharacter]);
+
+  async function critiqueAudio(key: string, audioUrl: string, text: string, source: 'tts_dub' | 'video_audio') {
+    setCritiques((c) => ({ ...c, [key]: 'loading' }));
+    try {
+      const token = typeof window !== 'undefined' ? localStorage.getItem('moviedirector_token') : null;
+      const res = await fetch('/api/voice/critique', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({
+          audioUrl,
+          source,
+          text: text || undefined,
+          expectedEmotion: expectedEmotion || undefined,
+          isRobotCharacter: robotCharacter,
+        }),
+      });
+      const data = (await res.json().catch(() => ({}))) as CritiqueResponse;
+      setCritiques((c) => ({ ...c, [key]: res.ok ? data : { error: data.error || `Critique failed (${res.status})` } }));
+    } catch {
+      setCritiques((c) => ({ ...c, [key]: { error: 'Critique failed' } }));
+    }
+  }
+
+  function renderCritique(key: string) {
+    const c = critiques[key];
+    if (!c || c === 'loading') return null;
+    if (c.error) return <p className="text-[11px] text-amber-300">{c.error}</p>;
+    if (c.available === false) {
+      return <p className="text-[11px] text-white/50">Audio critique unavailable: {c.reason}</p>;
+    }
+    const pill = c.status ? STATUS_PILL[c.status] : null;
+    const next = nextStepLabel(c.recommendedAction);
+    return (
+      <div className="rounded-xl border border-white/10 bg-black/20 p-2 space-y-1" data-testid={`voice-critique-${key}`}>
+        <div className="flex flex-wrap items-center gap-2 text-[11px]">
+          {pill && <span className={`px-2 py-0.5 rounded-full border ${pill.className}`}>{pill.label}</span>}
+          {typeof c.roboticScore === 'number' && <span className="text-white/60">Robotic {c.roboticScore}/100</span>}
+          {typeof c.emotionMatchScore === 'number' && (
+            <span className="text-white/60">Emotion match {c.emotionMatchScore}/100</span>
+          )}
+        </div>
+        {c.reasons && c.reasons.length > 0 && (
+          <ul className="list-disc pl-4 text-[11px] text-white/60 space-y-0.5">
+            {c.reasons.slice(0, 4).map((r, i) => (
+              <li key={i}>{r}</li>
+            ))}
+          </ul>
+        )}
+        {next && <p className="text-[11px] text-[var(--gold)]/90">{next}</p>}
+      </div>
+    );
+  }
 
   const parsedStart = startSecText.trim() === '' ? undefined : Number(startSecText);
   const parsedEnd = endSecText.trim() === '' ? undefined : Number(endSecText);
@@ -239,6 +336,60 @@ export default function ShotDubPicker({
         className="director-input w-full p-4 rounded-2xl text-sm mb-3"
       />
 
+      {/* Voice critique controls + live pre-render script check */}
+      <div className="flex flex-wrap items-center gap-3 mb-2 text-[11px] text-white/50">
+        <label className="inline-flex items-center gap-1.5">
+          <span>Expected emotion</span>
+          <select
+            aria-label={`Expected emotion for shot ${shot.number}`}
+            className="director-input p-1.5 text-xs rounded-xl bg-black"
+            value={expectedEmotion}
+            onChange={(e) => setExpectedEmotion(e.target.value)}
+          >
+            <option value="">Auto</option>
+            {VOICE_EMOTIONS.map((emo) => (
+              <option key={emo} value={emo}>
+                {emo}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="inline-flex items-center gap-1.5">
+          <input
+            type="checkbox"
+            checked={robotCharacter}
+            onChange={(e) => setRobotCharacter(e.target.checked)}
+          />
+          Robot / deadpan character
+        </label>
+        {shot.videoUrl && /^https:\/\//i.test(shot.videoUrl) && (
+          <button
+            type="button"
+            onClick={() => critiqueAudio(`video-${shot.id}`, shot.videoUrl!, shot.dialogue || lineText, 'video_audio')}
+            className="text-[11px] px-2.5 py-1 rounded-xl border border-white/15 text-white/70 hover:text-white hover:border-white/30"
+          >
+            {critiques[`video-${shot.id}`] === 'loading' ? 'Critiquing…' : 'Critique video audio'}
+          </button>
+        )}
+      </div>
+      {renderCritique(`video-${shot.id}`) && <div className="mb-2">{renderCritique(`video-${shot.id}`)}</div>}
+
+      {scriptCheck && scriptCheck.status !== 'pass' && (
+        <div className="mb-2 rounded-xl border border-amber-300/30 bg-amber-300/5 p-2 text-[11px] text-amber-200 space-y-0.5">
+          {scriptCheck.reasons.map((r, i) => (
+            <p key={i}>{r}</p>
+          ))}
+          {scriptCheck.suggestions.map((r, i) => (
+            <p key={`s-${i}`} className="text-white/60">
+              {r}
+            </p>
+          ))}
+          {scriptCheck.strippedStages.length > 0 && (
+            <p className="text-white/50">Will be sent to TTS as: “{scriptCheck.sanitized}”</p>
+          )}
+        </div>
+      )}
+
       {timingInvalid && (
         <p className="text-xs text-amber-300 mb-2">End time must be greater than start time (non-negative seconds).</p>
       )}
@@ -269,22 +420,44 @@ export default function ShotDubPicker({
                     <span className="text-white/40">voice: {track.voiceId}</span>
                     {windowLabel && <span className="text-white/40">{windowLabel}</span>}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => loadTrackForRedub(track)}
-                    className="text-[11px] px-2.5 py-1 rounded-xl border border-white/15 text-white/70 hover:text-white hover:border-white/30"
-                  >
-                    Re-dub line
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => critiqueAudio(track.id, track.audioUrl, track.text, 'tts_dub')}
+                      className="text-[11px] px-2.5 py-1 rounded-xl border border-white/15 text-white/70 hover:text-white hover:border-white/30"
+                    >
+                      {critiques[track.id] === 'loading' ? 'Critiquing…' : 'Critique audio'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => loadTrackForRedub(track)}
+                      className="text-[11px] px-2.5 py-1 rounded-xl border border-white/15 text-white/70 hover:text-white hover:border-white/30"
+                    >
+                      Re-dub line
+                    </button>
+                  </div>
                 </div>
                 <p className="text-xs text-white/60 line-clamp-2">“{track.text}”</p>
                 <audio controls src={track.audioUrl} className="w-full h-9" />
+                {renderCritique(track.id)}
               </div>
             );
           })}
         </div>
       ) : (
-        shot.voiceAudioUrl && <audio controls src={shot.voiceAudioUrl} className="w-full mb-3 h-10" />
+        shot.voiceAudioUrl && (
+          <div className="mb-3 space-y-1.5">
+            <audio controls src={shot.voiceAudioUrl} className="w-full h-10" />
+            <button
+              type="button"
+              onClick={() => critiqueAudio(`shot-${shot.id}`, shot.voiceAudioUrl!, lineText, 'tts_dub')}
+              className="text-[11px] px-2.5 py-1 rounded-xl border border-white/15 text-white/70 hover:text-white hover:border-white/30"
+            >
+              {critiques[`shot-${shot.id}`] === 'loading' ? 'Critiquing…' : 'Critique audio'}
+            </button>
+            {renderCritique(`shot-${shot.id}`)}
+          </div>
+        )
       )}
 
       <div className="flex flex-wrap gap-3">

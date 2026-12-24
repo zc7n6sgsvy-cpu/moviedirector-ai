@@ -47,7 +47,8 @@ describe('voice playbook: cost + non-speaking guard', () => {
     assert.equal(estimateTtsCostUsd(1000), 0.015);
     assert.equal(estimateTtsCostUsd(0), 0);
     assert.equal(ttsCharCount('Hello'), 5);
-    assert.equal(ttsCharCount('Hello', '[laugh]'), '[laugh] Hello'.length);
+    // styleHint is metadata and never sent to TTS, so it is not counted.
+    assert.equal(ttsCharCount('Hello', '[laugh]'), 'Hello'.length);
   });
 
   it('detects non-speaking characters via any supported flag', () => {

@@ -1,3 +1,4 @@
+import { sanitizeTtsText } from '@/lib/voice-critique';
 export type VideoMode = 'text-to-video' | 'image-to-video' | 'reference-to-video' | 'extend-video';
 
 /** xAI Imagine Video 1.5 — Continuity Lock / Multi-Plate Asset Rig cap */
@@ -368,7 +369,9 @@ export async function generateSpeech(input: GenerateSpeechInput): Promise<{
   buffer: Buffer;
   contentType: string;
 }> {
-  const text = input.text.trim();
+  // Strip unspoken stage directions like (whispering) or *sighs* (xAI reads them aloud)
+  // while keeping the verified xAI inline/wrapping speech tags. styleHint is never prepended.
+  const text = sanitizeTtsText(input.text).sanitized;
   if (!text) throw new Error('text required for speech');
 
   const voice = input.voice || 'ara';

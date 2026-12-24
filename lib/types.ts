@@ -257,6 +257,17 @@ export interface Character {
 }
 
 /** One spoken line attached to a shot */
+/** Stored summary of the last voice critique for a line. */
+export interface VoiceCritiqueSummary {
+  status: 'pass' | 'review' | 'regen_recommended';
+  roboticScore: number;
+  emotionMatchScore: number;
+  recommendedAction: 'keep' | 'adjust_tags' | 'redub_tts' | 'regen_video_audio';
+  reasons?: string[];
+  source?: 'tts_dub' | 'video_audio';
+  checkedAt?: string;
+}
+
 export interface ShotVoiceTrack {
   id: string;
   characterId?: string;
@@ -269,6 +280,13 @@ export interface ShotVoiceTrack {
   startSec?: number;
   endSec?: number;
   updatedAt?: string;
+  /** Optional ensemble-mix controls (all optional, backwards compatible). */
+  speed?: number;
+  pan?: number;
+  overlapMs?: number;
+  robotFx?: boolean;
+  expectedEmotion?: string;
+  critique?: VoiceCritiqueSummary;
 }
 
 export type VoiceProvider = 'xai' | 'elevenlabs' | 'cartesia';

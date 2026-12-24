@@ -1,3 +1,4 @@
+import { sanitizeTtsText } from '@/lib/voice-critique';
 /**
  * Character-to-voice lock resolution.
  *
@@ -30,10 +31,13 @@ export function normalizeXaiVoiceId(value: unknown): XaiTtsVoiceId | undefined {
   return isXaiVoiceId(v) ? (v as XaiTtsVoiceId) : undefined;
 }
 
-/** Characters billed by xAI TTS: the spoken text (style tags included when sent). */
+/**
+ * Characters sent to xAI TTS: the sanitized spoken text only. styleHint is metadata and is
+ * never prepended, so it is not counted (kept as an ignored parameter for callers).
+ */
 export function ttsCharCount(text: string, styleHint?: string): number {
-  const spoken = styleHint?.trim() ? `${styleHint.trim()} ${text.trim()}` : text.trim();
-  return spoken.length;
+  void styleHint;
+  return sanitizeTtsText(text).sanitized.length;
 }
 
 /** estimatedCostUsd = chars / 1_000_000 * 15 (documented against the $15 / 1M character budget). */
