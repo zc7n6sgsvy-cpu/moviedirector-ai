@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { getJwtSecret } from '@/lib/auth';
+import { getJwtSecret, signAuthToken } from '@/lib/auth';
+import { logSecurityEvent } from '@/lib/security-log';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { PLANS } from '@/lib/plans';
 import { grantCredits } from '@/lib/billing';
@@ -35,8 +35,8 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Username and password required' }, { status: 400 });
     }
 
-    if (password.length < 6) {
-      return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
+    if (password.length < 8) {
+      return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 });
     }
 
     if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -113,11 +113,8 @@ export async function POST(request: NextRequest) {
       });
     }
 
-    const token = jwt.sign(
-      { userId: user._id.toString(), username: user.username },
-      jwtSecret,
-      { expiresIn: '7d' }
-    );
+    const token = signAuthToken({ userId: user._id.toString(), username: user.username }, jwtSecret);
+    logSecurityEvent('signup_succeeded', { route: '/api/auth/signup', userId: user._id.toString() });
 
     const refreshed = await User.findById(user._id).select('creditBalance plan trialTokensRemaining trialStillsRemaining');
 

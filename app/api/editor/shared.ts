@@ -117,6 +117,10 @@ export async function cleanupWorkDir(workDir: string) {
 
 export function errorResponse(err: unknown) {
   const status = typeof err === 'object' && err && 'status' in err ? Number((err as { status: number }).status) || 500 : 500;
+  if (status >= 500) {
+    console.error('[editor] unexpected error:', err);
+    return NextResponse.json({ error: 'Editor request failed' }, { status });
+  }
   const message = err instanceof Error ? err.message : 'Editor request failed';
   return NextResponse.json({ error: message }, { status });
 }

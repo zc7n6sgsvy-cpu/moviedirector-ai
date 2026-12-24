@@ -1,6 +1,8 @@
 import { copyFile } from 'fs/promises';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth';
+import { logSecurityEvent } from '@/lib/security-log';
 import { finishEditorExport, type ExportKind } from '@/lib/editor/ffmpeg-finisher';
 import { parseEditorProjectState } from '@/lib/editor/types';
 import { normalizeBrandWatermark } from '@/lib/brand-watermark';
@@ -27,6 +29,11 @@ export const runtime = 'nodejs';
 const KINDS = new Set(['master', '16:9', '2.35:1', '9:16', 'split_compare']);
 
 export async function POST(req: NextRequest) {
+  const auth = requireAuth(req);
+  if ('error' in auth) {
+    logSecurityEvent('auth_missing', { route: '/api/editor/export', reason: 'unauthorized' });
+    return NextResponse.json({ error: 'Sign in required to use the Native Editor.' }, { status: auth.status });
+  }
   const limited = await editorRateLimit(req, 'export', 12);
   if (!limited.ok) {
     return NextResponse.json({ error: 'Rate limit exceeded', retryAfterSec: limited.retryAfterSec }, { status: 429 });

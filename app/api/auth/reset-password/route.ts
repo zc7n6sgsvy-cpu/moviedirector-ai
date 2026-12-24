@@ -4,6 +4,7 @@ import User from '@/models/User';
 import bcrypt from 'bcryptjs';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { hashResetToken } from '@/lib/reset-token';
+import { logSecurityEvent } from '@/lib/security-log';
 
 export async function POST(request: NextRequest) {
   try {
@@ -22,8 +23,8 @@ export async function POST(request: NextRequest) {
     const token = typeof body.token === 'string' ? body.token.trim() : '';
     const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
 
-    if (!token || !newPassword || newPassword.length < 6) {
-      return NextResponse.json({ error: 'Invalid request' }, { status: 400 });
+    if (!token || !newPassword || newPassword.length < 8) {
+      return NextResponse.json({ error: 'Password must be at least 8 characters' }, { status: 400 });
     }
 
     await dbConnect();
@@ -34,6 +35,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (!user) {
+      logSecurityEvent('password_reset_failed', { route: '/api/auth/reset-password', ip: clientIp(request), reason: 'invalid_or_expired_token' });
       return NextResponse.json({ error: 'Invalid or expired reset token' }, { status: 400 });
     }
 
@@ -42,6 +44,7 @@ export async function POST(request: NextRequest) {
     user.resetPasswordToken = undefined;
     user.resetPasswordExpires = undefined;
     await user.save();
+    logSecurityEvent('password_reset_succeeded', { route: '/api/auth/reset-password', userId: user._id.toString() });
 
     return NextResponse.json({ success: true });
   } catch (err) {

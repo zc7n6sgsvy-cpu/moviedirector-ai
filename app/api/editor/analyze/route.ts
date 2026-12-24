@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth';
+import { logSecurityEvent } from '@/lib/security-log';
 import { analyzeVideoFile } from '@/lib/editor/analyzer';
 import {
   cleanupWorkDir,
@@ -13,6 +15,11 @@ export const maxDuration = 120;
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
+  const auth = requireAuth(req);
+  if ('error' in auth) {
+    logSecurityEvent('auth_missing', { route: '/api/editor/analyze', reason: 'unauthorized' });
+    return NextResponse.json({ error: 'Sign in required to use the Native Editor.' }, { status: auth.status });
+  }
   const limited = await editorRateLimit(req, 'analyze', 20);
   if (!limited.ok) {
     return NextResponse.json({ error: 'Rate limit exceeded', retryAfterSec: limited.retryAfterSec }, { status: 429 });
