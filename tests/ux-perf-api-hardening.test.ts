@@ -223,4 +223,66 @@ describe('Hardened API routes return 400 on malformed JSON or invalid IDs (never
     );
     assert.equal(res.status, 400);
   });
+  it('POST /api/channels/subscribe rejects malformed JSON and invalid channelId with 400', async () => {
+    const { POST } = await import('../app/api/channels/subscribe/route');
+    const authHeader = { Authorization: `Bearer ${token}` };
+
+    const resBad = await POST(badJsonRequest('http://localhost/api/channels/subscribe', 'POST', authHeader));
+    assert.equal(resBad.status, 400);
+
+    const resArray = await POST(arrayJsonRequest('http://localhost/api/channels/subscribe', 'POST', authHeader));
+    assert.equal(resArray.status, 400);
+
+    const resBadId = await POST(
+      new NextRequest('http://localhost/api/channels/subscribe', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...authHeader },
+        body: JSON.stringify({ channelId: 'not-an-object-id' }),
+      })
+    );
+    assert.equal(resBadId.status, 400);
+  });
+
+  it('POST /api/feed/like rejects malformed JSON and non-object JSON with 400', async () => {
+    const { POST } = await import('../app/api/feed/like/route');
+    const authHeader = { Authorization: `Bearer ${token}` };
+
+    const resBad = await POST(badJsonRequest('http://localhost/api/feed/like', 'POST', authHeader));
+    assert.equal(resBad.status, 400);
+
+    const resArray = await POST(arrayJsonRequest('http://localhost/api/feed/like', 'POST', authHeader));
+    assert.equal(resArray.status, 400);
+  });
+
+  it('PATCH /api/banks/{characters,locations,props}/[id] and POST /api/banks/import reject malformed/non-object JSON with 400', async () => {
+    const authHeader = { Authorization: `Bearer ${token}` };
+    const validId = '507f1f77bcf86cd799439011';
+
+    const { PATCH: patchChar } = await import('../app/api/banks/characters/[id]/route');
+    const rChar = await patchChar(
+      badJsonRequest(`http://localhost/api/banks/characters/${validId}`, 'PATCH', authHeader),
+      { params: Promise.resolve({ id: validId }) }
+    );
+    assert.equal(rChar.status, 400);
+
+    const { PATCH: patchLoc } = await import('../app/api/banks/locations/[id]/route');
+    const rLoc = await patchLoc(
+      arrayJsonRequest(`http://localhost/api/banks/locations/${validId}`, 'PATCH', authHeader),
+      { params: Promise.resolve({ id: validId }) }
+    );
+    assert.equal(rLoc.status, 400);
+
+    const { PATCH: patchProp } = await import('../app/api/banks/props/[id]/route');
+    const rProp = await patchProp(
+      badJsonRequest(`http://localhost/api/banks/props/${validId}`, 'PATCH', authHeader),
+      { params: Promise.resolve({ id: validId }) }
+    );
+    assert.equal(rProp.status, 400);
+
+    const { POST: postImport } = await import('../app/api/banks/import/route');
+    const rImport = await postImport(
+      arrayJsonRequest('http://localhost/api/banks/import', 'POST', authHeader)
+    );
+    assert.equal(rImport.status, 400);
+  });
 });

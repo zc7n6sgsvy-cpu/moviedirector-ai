@@ -6,6 +6,7 @@ import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { isValidObjectId } from '@/lib/ids';
 import { RETURN_AFTER } from '@/lib/mongo-options';
+import { readJsonObject } from '@/lib/request-json';
 
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
@@ -16,13 +17,22 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
   }
 
-  const { feedItemId } = await req.json();
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+
+  const rawId = parsed.data.feedItemId;
+  const feedItemId = typeof rawId === 'string' ? rawId.trim() : '';
   if (!feedItemId) return NextResponse.json({ error: 'feedItemId required' }, { status: 400 });
-  if (!isValidObjectId(String(feedItemId))) {
+  if (!isValidObjectId(feedItemId)) {
     return NextResponse.json({ error: 'Invalid feedItemId' }, { status: 400 });
   }
 
   await dbConnect();
+  const targetExists = await FeedItem.exists({ _id: feedItemId });
+  if (!targetExists) {
+    return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+  }
+
   const existing = await Like.findOne({ userId: auth.userId, feedItemId });
   if (existing) {
     await existing.deleteOne();
