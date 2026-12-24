@@ -360,4 +360,63 @@ describe('Hardened API routes return 400 on malformed JSON or invalid IDs (never
     );
     assert.equal(res.status, 200);
   });
+
+  it('POST /api/generate/{batch,character-plate,discover} reject malformed/non-object JSON and invalid projectId with 400', async () => {
+    const authHeader = { Authorization: `Bearer ${token}` };
+    const nullJson = (url: string) =>
+      new NextRequest(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...authHeader },
+        body: 'null',
+      });
+    const jsonPost = (url: string, body: unknown) =>
+      new NextRequest(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...authHeader },
+        body: JSON.stringify(body),
+      });
+
+    const { POST: postBatch } = await import('../app/api/generate/batch/route');
+    assert.equal((await postBatch(badJsonRequest('http://localhost/api/generate/batch', 'POST', authHeader))).status, 400);
+    assert.equal((await postBatch(nullJson('http://localhost/api/generate/batch'))).status, 400);
+    assert.equal(
+      (await postBatch(jsonPost('http://localhost/api/generate/batch', { projectId: 'not-an-oid', shotIds: ['s1'] }))).status,
+      400
+    );
+    assert.equal(
+      (await postBatch(jsonPost('http://localhost/api/generate/batch', { projectId: '507f1f77bcf86cd799439011', shotIds: ['  ', 123] }))).status,
+      400
+    );
+
+    const { POST: postPlate } = await import('../app/api/generate/character-plate/route');
+    assert.equal((await postPlate(badJsonRequest('http://localhost/api/generate/character-plate', 'POST', authHeader))).status, 400);
+    assert.equal((await postPlate(arrayJsonRequest('http://localhost/api/generate/character-plate', 'POST', authHeader))).status, 400);
+    assert.equal(
+      (
+        await postPlate(
+          jsonPost('http://localhost/api/generate/character-plate', {
+            projectId: 'bad-id',
+            sourceImageUrl: 'https://example.com/still.jpg',
+            name: 'Elena',
+          })
+        )
+      ).status,
+      400
+    );
+
+    const { POST: postDiscover } = await import('../app/api/generate/discover/route');
+    assert.equal((await postDiscover(badJsonRequest('http://localhost/api/generate/discover', 'POST', authHeader))).status, 400);
+    assert.equal((await postDiscover(nullJson('http://localhost/api/generate/discover'))).status, 400);
+    assert.equal(
+      (
+        await postDiscover(
+          jsonPost('http://localhost/api/generate/discover', {
+            projectId: 'bad-id',
+            imageUrl: 'https://example.com/still.jpg',
+          })
+        )
+      ).status,
+      400
+    );
+  });
 });
