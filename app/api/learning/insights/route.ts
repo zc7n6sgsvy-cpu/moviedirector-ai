@@ -38,7 +38,10 @@ export async function GET(req: NextRequest) {
   try {
     await dbConnect();
     const [docs, hashes, me] = await Promise.all([
-      AgentTrainingEvent.find({ surface: { $in: SCRIPT_SURFACES } })
+      AgentTrainingEvent.find({
+        surface: { $in: SCRIPT_SURFACES },
+        $or: [{ studio: LEARNING_STUDIO }, { studio: { $exists: false } }, { studio: null }],
+      })
         .select('sessionHash studio surface eventType presetId scope mode feedback.action output.endingShape output.studio createdAt -_id')
         .sort({ createdAt: -1 })
         .limit(20000)
@@ -62,6 +65,9 @@ export async function GET(req: NextRequest) {
       ? {
           presetId: insights[0].presetId,
           soundtrackPresetId: insights[0].soundtrackPresetId,
+          soundtrackLabel: insights[0].soundtrackLabel,
+          bpm: insights[0].bpm,
+          pacingHint: insights[0].pacingHint,
           endingShape: insights[0].endingShape,
         }
       : null,

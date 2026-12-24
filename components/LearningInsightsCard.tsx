@@ -1,6 +1,6 @@
 'use client';
 
-/** "What's performing well" — anonymized script insights + opt-in/opt-out toggle (MovieDirector.ai). */
+/** "What's performing well" — anonymized script insights + music/pacing suggestions + opt-in/opt-out toggle (MovieDirector.ai). */
 
 import React, { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
@@ -11,15 +11,23 @@ type Insight = {
   label: string;
   soundtrackPresetId: string;
   soundtrackLabel: string;
+  bpm?: number;
+  pacingHint?: string;
   endingShape?: string;
   summary: string;
   source: 'live' | 'baseline';
 };
 
-export default function LearningInsightsCard({ token }: { token: string | null }) {
+type Props = {
+  token: string | null;
+  onApplyMusic?: (soundtrackPresetId: string, label: string) => void | Promise<void>;
+};
+
+export default function LearningInsightsCard({ token, onApplyMusic }: Props) {
   const [insights, setInsights] = useState<Insight[]>([]);
   const [optOut, setOptOut] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const [applying, setApplying] = useState(false);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -58,6 +66,16 @@ export default function LearningInsightsCard({ token }: { token: string | null }
     }
   };
 
+  const applyTopMusic = async (insight: Insight) => {
+    if (!onApplyMusic) return;
+    setApplying(true);
+    try {
+      await onApplyMusic(insight.soundtrackPresetId, insight.soundtrackLabel);
+    } finally {
+      setApplying(false);
+    }
+  };
+
   if (!token) return null;
   const top = insights[0];
   return (
@@ -71,7 +89,24 @@ export default function LearningInsightsCard({ token }: { token: string | null }
         )}
       </div>
       {top ? (
-        <p className="text-sm text-white/75 mt-2">{top.summary}</p>
+        <div className="mt-2">
+          <p className="text-sm text-white/75">{top.summary}</p>
+          {(top.pacingHint || top.bpm) && (
+            <p className="text-xs text-[var(--gold)]/85 mt-1">
+              Pacing suggestion{top.bpm ? ` (${top.bpm} BPM)` : ''}: {top.pacingHint}
+            </p>
+          )}
+          {onApplyMusic && (
+            <button
+              type="button"
+              onClick={() => void applyTopMusic(top)}
+              disabled={applying}
+              className="btn-outline mt-2 px-3 py-1 text-xs rounded-xl"
+            >
+              {applying ? 'Applying music…' : `Apply ${top.soundtrackLabel} music`}
+            </button>
+          )}
+        </div>
       ) : (
         <p className="text-sm text-white/40 mt-2">Insights appear as creators finish and publish scripts.</p>
       )}
@@ -80,6 +115,7 @@ export default function LearningInsightsCard({ token }: { token: string | null }
           {insights.slice(1, 4).map((row) => (
             <li key={`${row.presetId}-${row.rank}`} className="text-xs text-white/50">
               #{row.rank} {row.label} → {row.soundtrackLabel}
+              {row.bpm ? ` (${row.bpm} BPM)` : ''}
               {row.endingShape ? ` · ${row.endingShape} ending` : ''}
             </li>
           ))}
