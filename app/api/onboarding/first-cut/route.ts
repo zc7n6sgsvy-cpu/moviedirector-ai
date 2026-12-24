@@ -13,6 +13,20 @@ import {
   getFirstCutPath,
   type FirstCutPathId,
 } from '@/lib/first-cut';
+import {
+  getVendorCreditGateStatus,
+  liveFreeFirstCutAllowance,
+} from '@/lib/vendor-credit-gate';
+
+/**
+ * Live free First Cut generations are only spendable while vendor/partner
+ * credits remain; otherwise report 0 so the UI points to the $0 pre-rendered
+ * sample and the $9 / 10-day mini-trial.
+ */
+async function visibleFree(n: number | undefined | null, fallback: number, liveOn: boolean) {
+  if (!liveOn) return 0;
+  return n ?? fallback;
+}
 
 function generateShotId() {
   return Math.random().toString(36).slice(2, 11);
@@ -36,25 +50,30 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({
       paths,
       freeBudget: { images: FIRST_CUT_FREE_IMAGES, videos: FIRST_CUT_FREE_VIDEOS },
+      liveFreeSamples: false,
       user: null,
     });
   }
 
   await dbConnect();
+  const gate = await getVendorCreditGateStatus();
   const user = await User.findById(auth.userId).select(
     'firstCutStatus firstCutProjectId firstCutPath firstCutFreeImagesRemaining firstCutFreeVideosRemaining firstCutCompletedAt plan planStatus trialEndsAt hasUsedTrial'
   );
 
   return NextResponse.json({
     paths,
-    freeBudget: { images: FIRST_CUT_FREE_IMAGES, videos: FIRST_CUT_FREE_VIDEOS },
+    freeBudget: gate.active
+      ? await liveFreeFirstCutAllowance()
+      : { images: FIRST_CUT_FREE_IMAGES, videos: FIRST_CUT_FREE_VIDEOS },
+    liveFreeSamples: gate.active,
     user: user
       ? {
           firstCutStatus: user.firstCutStatus || 'not_started',
           firstCutProjectId: user.firstCutProjectId?.toString() || null,
           firstCutPath: user.firstCutPath || null,
-          freeImagesRemaining: user.firstCutFreeImagesRemaining ?? FIRST_CUT_FREE_IMAGES,
-          freeVideosRemaining: user.firstCutFreeVideosRemaining ?? FIRST_CUT_FREE_VIDEOS,
+          freeImagesRemaining: await visibleFree(user.firstCutFreeImagesRemaining, FIRST_CUT_FREE_IMAGES, gate.active),
+          freeVideosRemaining: await visibleFree(user.firstCutFreeVideosRemaining, FIRST_CUT_FREE_VIDEOS, gate.active),
           firstCutCompletedAt: user.firstCutCompletedAt || null,
           plan: user.plan,
           planStatus: user.planStatus,
@@ -92,6 +111,9 @@ export async function POST(req: NextRequest) {
   const user = await User.findById(auth.userId);
   if (!user) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
+  const liveAllowance = await liveFreeFirstCutAllowance();
+  const liveOn = liveAllowance.images > 0 || liveAllowance.videos > 0;
+
   // One First Cut project per user — resume if already in progress
   if (user.firstCutProjectId && user.firstCutStatus === 'in_progress') {
     const existing = await Project.findOne({
@@ -102,8 +124,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         project: serializeDoc(existing.toObject()),
         resumed: true,
-        freeImagesRemaining: user.firstCutFreeImagesRemaining ?? FIRST_CUT_FREE_IMAGES,
-        freeVideosRemaining: user.firstCutFreeVideosRemaining ?? FIRST_CUT_FREE_VIDEOS,
+        freeImagesRemaining: await visibleFree(user.firstCutFreeImagesRemaining, FIRST_CUT_FREE_IMAGES, liveOn),
+        freeVideosRemaining: await visibleFree(user.firstCutFreeVideosRemaining, FIRST_CUT_FREE_VIDEOS, liveOn),
       });
     }
   }
@@ -117,9 +139,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         project: serializeDoc(existing.toObject()),
         alreadyCompleted: true,
-        freeImagesRemaining: user.firstCutFreeImagesRemaining ?? 0,
-        freeVideosRemaining: user.firstCutFreeVideosRemaining ?? 0,
-        message: 'First Cut already completed. Start a free trial to keep generating full projects.',
+        freeImagesRemaining: await visibleFree(user.firstCutFreeImagesRemaining, 0, liveOn),
+        freeVideosRemaining: await visibleFree(user.firstCutFreeVideosRemaining, 0, liveOn),
+        message: 'First Cut already completed. Start the $9 / 10-day mini-trial to keep generating full projects.',
       });
     }
   }
@@ -150,20 +172,23 @@ export async function POST(req: NextRequest) {
     user.firstCutStatus = 'in_progress';
     user.firstCutProjectId = project._id;
     user.firstCutPath = pathId;
-    user.firstCutFreeImagesRemaining = FIRST_CUT_FREE_IMAGES;
-    user.firstCutFreeVideosRemaining = FIRST_CUT_FREE_VIDEOS;
+    user.firstCutFreeImagesRemaining = liveAllowance.images;
+    user.firstCutFreeVideosRemaining = liveAllowance.videos;
     user.onboardingStep = 'first_cut_generate';
     await user.save();
 
     return NextResponse.json({
       project: serializeDoc(project.toObject()),
       resumed: false,
-      freeImagesRemaining: FIRST_CUT_FREE_IMAGES,
-      freeVideosRemaining: FIRST_CUT_FREE_VIDEOS,
+      freeImagesRemaining: liveAllowance.images,
+      freeVideosRemaining: liveAllowance.videos,
+      liveFreeSamples: liveOn,
       guide: {
-        next: 'Open Clips tab → Generate frame on shot 1 → Generate video. Use your free sample budget.',
-        freeImages: FIRST_CUT_FREE_IMAGES,
-        freeVideos: FIRST_CUT_FREE_VIDEOS,
+        next: liveOn
+          ? 'Open Clips tab → Generate frame on shot 1 → Generate video. Use your free sample budget.'
+          : 'Preview the $0 pre-rendered sample, then start the $9 / 10-day mini-trial to generate your own frames and clips.',
+        freeImages: liveAllowance.images,
+        freeVideos: liveAllowance.videos,
         sampleOutcome: path.sampleOutcome,
       },
     });
@@ -211,7 +236,10 @@ export async function PATCH(req: NextRequest) {
     const project = await Project.findById(user.firstCutProjectId);
     const shots = (project?.shots || []) as Array<{ imageUrl?: string; videoUrl?: string }>;
     const hasMedia = shots.some((s) => s.imageUrl || s.videoUrl);
-    if (!hasMedia && action !== 'force_complete') {
+    // When live free samples are off, the sample is the $0 pre-rendered preview,
+    // so completion does not require a generated asset.
+    const liveOn = (await getVendorCreditGateStatus()).active;
+    if (!hasMedia && liveOn && action !== 'force_complete') {
       return NextResponse.json(
         {
           error: 'Generate at least one free frame or clip before completing First Cut.',
@@ -231,6 +259,6 @@ export async function PATCH(req: NextRequest) {
     firstCutStatus: 'completed',
     next: 'start_trial',
     message:
-      'First Cut complete. Start your 7-day free Creator trial to unlock full generation and monthly credits.',
+      'First Cut complete. Start the $9 / 10-day mini-trial to unlock full generation: up to 90s video, 15 stills, and 3,000 voice characters.',
   });
 }

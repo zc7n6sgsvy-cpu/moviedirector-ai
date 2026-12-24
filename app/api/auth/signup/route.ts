@@ -9,6 +9,7 @@ import { PLANS } from '@/lib/plans';
 import { grantCredits } from '@/lib/billing';
 import { grantSignupTrialTokens } from '@/lib/trial-ledger';
 import { trialTokenGrant } from '@/lib/trial-tokens';
+import { liveFreeFirstCutAllowance } from '@/lib/vendor-credit-gate';
 
 export async function POST(request: NextRequest) {
   try {
@@ -72,6 +73,8 @@ export async function POST(request: NextRequest) {
     }
 
     const freePlan = PLANS.free;
+    // Live free First Cut generations are 0 unless vendor/partner credits remain.
+    const liveFree = await liveFreeFirstCutAllowance();
     const passwordHash = await bcrypt.hash(password, 10);
     const user = await User.create({
       username: username.toLowerCase(),
@@ -87,8 +90,8 @@ export async function POST(request: NextRequest) {
       trialStillsGranted: 0,
       trialStillsUsed: 0,
       firstCutStatus: 'not_started',
-      firstCutFreeImagesRemaining: 5,
-      firstCutFreeVideosRemaining: 3,
+      firstCutFreeImagesRemaining: liveFree.images,
+      firstCutFreeVideosRemaining: liveFree.videos,
       hasUsedTrial: false,
       onboardingStep: 'first_cut',
     });
