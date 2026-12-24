@@ -13,6 +13,8 @@ import {
 import { getPlan } from '@/lib/plans';
 import { DISCOVER_SYSTEM_PROMPT, parseDiscoveryJson } from '@/lib/discover-from-frame';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
+import { readJsonObject } from '@/lib/request-json';
+import { isValidObjectId } from '@/lib/ids';
 
 export const maxDuration = 120;
 
@@ -26,6 +28,24 @@ const DISCOVER_CREDITS = 2;
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+
+  const projectId = typeof parsed.data.projectId === 'string' ? parsed.data.projectId.trim() : '';
+  const imageUrl = typeof parsed.data.imageUrl === 'string' ? parsed.data.imageUrl.trim() : '';
+  const shotId = typeof parsed.data.shotId === 'string' ? parsed.data.shotId.trim() : undefined;
+
+  if (!projectId || !imageUrl) {
+    return NextResponse.json({ error: 'projectId and imageUrl required' }, { status: 400 });
+  }
+  if (!isValidObjectId(projectId)) {
+    return NextResponse.json({ error: 'Invalid projectId' }, { status: 400 });
+  }
+  const safeImageUrl = sanitizeHttpsUrl(imageUrl, 2000);
+  if (!safeImageUrl) {
+    return NextResponse.json({ error: 'imageUrl must be a public https URL' }, { status: 400 });
+  }
 
   await dbConnect();
   const user = await User.findById(auth.userId).select('plan');
@@ -41,22 +61,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (!process.env.XAI_API_KEY) {
-    return NextResponse.json({ error: 'XAI_API_KEY not configured' }, { status: 503 });
-  }
-
-  const body = await req.json();
-  const { projectId, imageUrl, shotId } = body as {
-    projectId?: string;
-    imageUrl?: string;
-    shotId?: string;
-  };
-
-  if (!projectId || !imageUrl) {
-    return NextResponse.json({ error: 'projectId and imageUrl required' }, { status: 400 });
-  }
-  const safeImageUrl = sanitizeHttpsUrl(imageUrl, 2000);
-  if (!safeImageUrl) {
-    return NextResponse.json({ error: 'imageUrl must be a public https URL' }, { status: 400 });
+    return NextResponse.json({ error: 'XAI_API_KEY not configured on server' }, { status: 503 });
   }
 
   const access = await verifyProjectAccess(auth.userId, projectId);
