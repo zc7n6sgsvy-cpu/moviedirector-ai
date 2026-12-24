@@ -1,0 +1,600 @@
+/**
+ * MovieDirector.ai MCP — thin Model Context Protocol server (JSON-RPC 2.0).
+ *
+ * Every tool is read-only or dry-run: no paid vendor calls, no credit charges,
+ * no billing mutations. Auth is enforced by the route (lib/auth requireAuth).
+ */
+
+import { listVideoEngines } from '@/lib/video/catalog';
+import { engineSpec, clampEngineDuration, minDurationForEngine } from '@/lib/video/engines';
+import { KLING_ENGINE_ID, klingLiveDispatchReady, planKlingDispatch } from '@/lib/video/kling-provider';
+import {
+  XAI_VIDEO_COGS_PER_SEC,
+  episodePromiseForPrice,
+  finishedMinutesWithEditing,
+  hybridAssembledMinutes,
+  pureFinalMinutesAtBreakEven,
+} from '@/lib/episode-economy';
+import { scanBridgePair, type BridgeScanBrief } from '@/lib/bridge-scanner';
+import { isTransitionShot } from '@/lib/transitions';
+import { critiqueScriptEmotion } from '@/lib/voice-critique';
+import type { Character, EnvironmentLocation, Project, Shot } from '@/lib/types';
+
+export const MCP_SERVER_NAME = 'moviedirector-ai';
+export const MCP_SERVER_VERSION = '0.1.0';
+export const MCP_PROTOCOL_VERSION = '2025-06-18';
+const SUPPORTED_PROTOCOL_VERSIONS = ['2025-06-18', '2025-03-26', '2024-11-05'];
+
+export const JSON_RPC_PARSE_ERROR = -32700;
+export const JSON_RPC_INVALID_REQUEST = -32600;
+export const JSON_RPC_METHOD_NOT_FOUND = -32601;
+export const JSON_RPC_INVALID_PARAMS = -32602;
+export const JSON_RPC_INTERNAL_ERROR = -32603;
+
+type JsonRpcId = string | number | null;
+
+export type JsonRpcResponse =
+  | { jsonrpc: '2.0'; id: JsonRpcId; result: unknown }
+  | { jsonrpc: '2.0'; id: JsonRpcId; error: { code: number; message: string; data?: unknown } };
+
+export type McpAuthUser = { userId: string; username: string };
+
+/** Returns an error when a projectId is not owned by the caller. */
+export type ProjectAccessChecker = (
+  userId: string,
+  projectId: string
+) => Promise<{ ok: true; project: unknown } | { ok: false; status: number; error: string }>;
+
+export class McpParamError extends Error {}
+
+class McpAccessError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function rpcError(id: JsonRpcId, code: number, message: string, data?: unknown): JsonRpcResponse {
+  return { jsonrpc: '2.0', id, error: data === undefined ? { code, message } : { code, message, data } };
+}
+
+function rpcResult(id: JsonRpcId, result: unknown): JsonRpcResponse {
+  return { jsonrpc: '2.0', id, result };
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+}
+
+function str(v: unknown, max: number): string | undefined {
+  return typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined;
+}
+
+function num(v: unknown): number | undefined {
+  if (typeof v === 'number' && Number.isFinite(v)) return v;
+  if (typeof v === 'string' && v.trim() && Number.isFinite(Number(v))) return Number(v);
+  return undefined;
+}
+
+function strList(v: unknown, maxItems: number, maxLen: number): string[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  return v.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).slice(0, maxItems).map((x) => x.trim().slice(0, maxLen));
+}
+
+// ---------------------------------------------------------------------------
+// Tool definitions
+// ---------------------------------------------------------------------------
+
+type ToolDef = {
+  name: string;
+  title: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+  annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
+};
+
+const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+const PROJECT_ID_PROP = {
+  projectId: { type: 'string', description: 'Optional MovieDirector.ai project id. Must belong to the authenticated account.' },
+};
+
+export const MCP_TOOLS: ToolDef[] = [
+  {
+    name: 'list_engines',
+    title: 'List video engines',
+    description:
+      'Read-only. Lists the MovieDirector.ai shot engine catalog (including Kling 4.5) with id, label, provider, group, and whether the engine is configured. Never returns secret values.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'estimate_episode_budget',
+    title: 'Estimate episode budget',
+    description:
+      'Read-only estimate of generation cost for an episode from the episode-economy model (~$0.05 per second of pure final video). Accepts duration (minutes or seconds) and hybrid pacing params. Does not charge credits.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        durationMinutes: { type: 'number', description: 'Assembled episode runtime in minutes.' },
+        durationSec: { type: 'number', description: 'Assembled episode runtime in seconds (used if durationMinutes is absent).' },
+        hybridStretch: { type: 'number', description: 'Hybrid pacing stretch 1.0–2.0 (assembled minutes per pure final minute). Default 1.5.' },
+        wasteFactor: { type: 'number', description: 'Draft/retake multiplier 1.0–3.0. Default 1.5.' },
+        planUsd: { type: 'number', description: 'Optional monthly plan price to compare against break-even minutes.' },
+        ...PROJECT_ID_PROP,
+      },
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'scan_bridges',
+    title: 'Scan bridge gaps',
+    description:
+      'Read-only Bridge Creator scan. Finds adjacent story shots that have no transition bridge between them and returns continuity briefs and suggestions. Pass shots/scenes inline, or a projectId you own.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        shots: { type: 'array', description: 'Shots to scan, in order.', items: { type: 'object' } },
+        scenes: { type: 'array', description: 'Scenes, each with a shots array (alternative to shots).', items: { type: 'object' } },
+        characters: { type: 'array', items: { type: 'object' } },
+        environments: { type: 'array', items: { type: 'object' } },
+        title: { type: 'string' },
+        ...PROJECT_ID_PROP,
+      },
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'critique_voice_script',
+    title: 'Critique voice script',
+    description:
+      'Free, deterministic script pre-check before TTS: flags unspoken stage directions, flat delivery for emotional lines, and repeated pacing. No paid calls.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        text: { type: 'string', description: 'Script line to critique.' },
+        expectedEmotion: { type: 'string', description: 'Optional expected emotion, e.g. angry, sad, excited, whisper.' },
+        isRobotCharacter: { type: 'boolean' },
+        sceneLines: { type: 'array', items: { type: 'string' } },
+        ...PROJECT_ID_PROP,
+      },
+      required: ['text'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'queue_shot_dry_run',
+    title: 'Queue shot (dry run)',
+    description:
+      'Validates a shot payload (engine, duration, prompt, optional cast/continuity refs) and returns a dry-run plan. Always returns dispatched: false — nothing is rendered, queued, or charged.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        engine: { type: 'string', description: 'Engine id from list_engines.' },
+        prompt: { type: 'string' },
+        duration: { type: 'number', description: 'Requested shot duration in seconds.' },
+        aspectRatio: { type: 'string' },
+        resolution: { type: 'string' },
+        castRefs: { type: 'array', items: { type: 'string' }, description: 'Cast / character reference ids or URLs.' },
+        continuityRefs: { type: 'array', items: { type: 'string' }, description: 'Continuity reference image URLs.' },
+        ...PROJECT_ID_PROP,
+      },
+      required: ['engine', 'prompt'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+];
+
+export function mcpToolsSummary() {
+  return MCP_TOOLS.map((tool) => ({ name: tool.name, title: tool.title, readOnly: true }));
+}
+
+export function engineGroupFor(engine: { id: string; provider?: string }): 'Grok Imagine' | 'Seedance' | 'More engines' {
+  if (engine.id.startsWith('grok-imagine-video') || engine.provider === 'xai') return 'Grok Imagine';
+  if (engine.id.includes('seedance')) return 'Seedance';
+  return 'More engines';
+}
+
+export function listEnginesForMcp() {
+  return listVideoEngines().map((engine) => {
+    const kling = engine.id === KLING_ENGINE_ID;
+    return {
+      id: engine.id,
+      label: engine.label,
+      provider: engine.provider,
+      group: engineGroupFor(engine),
+      tier: engine.tier,
+      maxDurationSec: engine.maxDurationSec,
+      configured: engine.enabled,
+      status: engine.enabled ? (kling && !klingLiveDispatchReady() ? 'configured_dry_run_only' : 'ready') : 'coming_soon',
+      liveDispatch: kling ? klingLiveDispatchReady() : engine.enabled,
+      notes: engine.notes,
+    };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Project ownership
+// ---------------------------------------------------------------------------
+
+async function defaultProjectAccess(userId: string, projectId: string) {
+  const { default: dbConnect } = await import('@/lib/mongodb');
+  const { verifyProjectAccess } = await import('@/lib/project-auth');
+  await dbConnect();
+  const access = await verifyProjectAccess(userId, projectId);
+  if (!access.ok) return access;
+  return { ok: true as const, project: access.project };
+}
+
+type ToolContext = {
+  user: McpAuthUser;
+  checkProject: ProjectAccessChecker;
+};
+
+async function ownedProject(ctx: ToolContext, args: Record<string, unknown>): Promise<Record<string, unknown> | null> {
+  if (args.projectId === undefined || args.projectId === null || args.projectId === '') return null;
+  if (typeof args.projectId !== 'string') throw new McpParamError('projectId must be a string');
+  const access = await ctx.checkProject(ctx.user.userId, args.projectId.trim());
+  if (!access.ok) throw new McpAccessError(access.error, access.status);
+  const doc = access.project as { toObject?: () => Record<string, unknown> };
+  return (typeof doc?.toObject === 'function' ? doc.toObject() : (access.project as Record<string, unknown>)) || null;
+}
+
+// ---------------------------------------------------------------------------
+// Tool implementations
+// ---------------------------------------------------------------------------
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100;
+}
+
+function estimateEpisodeBudget(args: Record<string, unknown>) {
+  const minutesArg = num(args.durationMinutes);
+  const secondsArg = num(args.durationSec);
+  const assembledMinutes = minutesArg ?? (secondsArg !== undefined ? secondsArg / 60 : 15);
+  if (!(assembledMinutes > 0) || assembledMinutes > 240) {
+    throw new McpParamError('durationMinutes must be between 0 and 240');
+  }
+  const stretchRaw = num(args.hybridStretch) ?? 1.5;
+  const wasteRaw = num(args.wasteFactor) ?? 1.5;
+  if (stretchRaw < 1 || stretchRaw > 2) throw new McpParamError('hybridStretch must be between 1.0 and 2.0');
+  if (wasteRaw < 1 || wasteRaw > 3) throw new McpParamError('wasteFactor must be between 1.0 and 3.0');
+
+  const pureFinalMinutes = assembledMinutes / stretchRaw;
+  const pureFinalSeconds = pureFinalMinutes * 60;
+  const generatedSeconds = pureFinalSeconds * wasteRaw;
+  const pureCogsUsd = pureFinalSeconds * XAI_VIDEO_COGS_PER_SEC;
+  const withRetakesCogsUsd = generatedSeconds * XAI_VIDEO_COGS_PER_SEC;
+
+  const planUsd = num(args.planUsd);
+  const planComparison =
+    planUsd !== undefined && planUsd >= 0
+      ? {
+          planUsd,
+          pureFinalMin: pureFinalMinutesAtBreakEven(planUsd),
+          withEditingMin: finishedMinutesWithEditing(planUsd, wasteRaw),
+          hybridEpisodeMin: hybridAssembledMinutes(finishedMinutesWithEditing(planUsd, wasteRaw), stretchRaw),
+          promise: episodePromiseForPrice(planUsd),
+        }
+      : null;
+
+  return {
+    ok: true,
+    readOnly: true,
+    assembledMinutes: round2(assembledMinutes),
+    hybridStretch: stretchRaw,
+    wasteFactor: wasteRaw,
+    pureFinalMinutes: round2(pureFinalMinutes),
+    pureFinalSeconds: Math.round(pureFinalSeconds),
+    generatedSecondsWithRetakes: Math.round(generatedSeconds),
+    cogsPerSecUsd: XAI_VIDEO_COGS_PER_SEC,
+    estimatedPureCogsUsd: round2(pureCogsUsd),
+    estimatedCogsWithRetakesUsd: round2(withRetakesCogsUsd),
+    planComparison,
+    note: 'Estimate only, based on Grok video cost of goods. No credits are charged by this tool.',
+  };
+}
+
+function toShot(raw: unknown, index: number): Shot | null {
+  if (!isRecord(raw)) return null;
+  const id = str(raw.id, 80) || str(raw.shotId, 80) || 'shot-' + (index + 1);
+  return {
+    ...(raw as Partial<Shot>),
+    id,
+    number: num(raw.number) ?? index + 1,
+    description: typeof raw.description === 'string' ? raw.description.slice(0, 2000) : '',
+    camera: typeof raw.camera === 'string' ? raw.camera.slice(0, 400) : '',
+    duration: num(raw.duration) ?? 6,
+    characterIds: strList(raw.characterIds, 20, 80) ?? [],
+  } as Shot;
+}
+
+function collectShots(args: Record<string, unknown>, project: Record<string, unknown> | null): Shot[] {
+  let rawShots: unknown[] | undefined;
+  if (Array.isArray(args.shots)) rawShots = args.shots;
+  else if (Array.isArray(args.scenes)) {
+    rawShots = args.scenes.flatMap((scene) => (isRecord(scene) && Array.isArray(scene.shots) ? scene.shots : isRecord(scene) && scene.id ? [scene] : []));
+  } else if (project && Array.isArray(project.shots)) rawShots = project.shots;
+  if (!rawShots) throw new McpParamError('Provide shots, scenes, or a projectId with saved shots');
+  if (rawShots.length > 200) throw new McpParamError('Too many shots (max 200)');
+  return rawShots.map(toShot).filter((s): s is Shot => Boolean(s));
+}
+
+function scanBridges(args: Record<string, unknown>, project: Record<string, unknown> | null) {
+  const shots = collectShots(args, project);
+  const characters = (Array.isArray(args.characters) ? args.characters : project?.characters) as Character[] | undefined;
+  const environments = (Array.isArray(args.environments) ? args.environments : project?.environments) as EnvironmentLocation[] | undefined;
+  const scanProject = {
+    id: typeof project?._id === 'object' ? String(project._id) : str(project?.id, 80) || 'inline',
+    title: str(args.title, 200) || str(project?.title, 200) || 'Untitled',
+    shots,
+    characters: Array.isArray(characters) ? characters.filter(isRecord) : [],
+    environments: Array.isArray(environments) ? environments.filter(isRecord) : [],
+    defaultEnvironmentId: str(project?.defaultEnvironmentId, 80),
+    script: typeof project?.script === 'string' ? project.script : undefined,
+    style: isRecord(project?.style) ? project?.style : undefined,
+    continuity: isRecord(project?.continuity) ? project?.continuity : undefined,
+  } as unknown as Project;
+
+  const story = shots.filter((s) => !isTransitionShot(s));
+  const bridges: Array<{
+    fromShotId: string;
+    toShotId: string;
+    hasBridge: boolean;
+    needsBridge: boolean;
+    reasons: string[];
+    suggestion: string;
+    brief: Pick<BridgeScanBrief, 'castNames' | 'environmentName' | 'canGenerateStill' | 'stillBlocker' | 'durationSec' | 'motionIntent' | 'warnings' | 'continuityBrief'>;
+  }> = [];
+
+  for (let i = 0; i < story.length - 1; i++) {
+    const from = story[i];
+    const to = story[i + 1];
+    const fromIdx = shots.indexOf(from);
+    const toIdx = shots.indexOf(to);
+    const hasBridge = shots.slice(fromIdx + 1, toIdx).some((s) => isTransitionShot(s));
+    const brief = scanBridgePair(scanProject, from, to);
+    const reasons: string[] = [];
+    const fromEnv = from.environmentId || scanProject.defaultEnvironmentId;
+    const toEnv = to.environmentId || scanProject.defaultEnvironmentId;
+    if (fromEnv && toEnv && fromEnv !== toEnv) reasons.push('Set changes between shots.');
+    const fromCast = new Set(from.characterIds || []);
+    const toCast = new Set(to.characterIds || []);
+    if (fromCast.size && toCast.size && ![...fromCast].some((id) => toCast.has(id))) reasons.push('Cast changes between shots.');
+    if (brief.from.media === 'none' || brief.to.media === 'none') reasons.push('One or both shots have no frame or clip yet.');
+    if (!hasBridge) reasons.push('No transition bridge between these story shots.');
+    bridges.push({
+      fromShotId: from.id,
+      toShotId: to.id,
+      hasBridge,
+      needsBridge: !hasBridge,
+      reasons,
+      suggestion: hasBridge
+        ? 'Bridge already present.'
+        : 'Add a Bridge Creator transition: scan both shots, lock cast and set, then generate the bridge still before motion.',
+      brief: {
+        castNames: brief.castNames,
+        environmentName: brief.environmentName,
+        canGenerateStill: brief.canGenerateStill,
+        stillBlocker: brief.stillBlocker,
+        durationSec: brief.durationSec,
+        motionIntent: brief.motionIntent,
+        warnings: brief.warnings,
+        continuityBrief: brief.continuityBrief,
+      },
+    });
+  }
+
+  return {
+    ok: true,
+    readOnly: true,
+    shotCount: shots.length,
+    storyShotCount: story.length,
+    transitionCount: shots.length - story.length,
+    gaps: bridges.filter((b) => b.needsBridge).length,
+    pairs: bridges,
+  };
+}
+
+function critiqueVoiceScript(args: Record<string, unknown>) {
+  const text = typeof args.text === 'string' ? args.text.trim().slice(0, 5000) : '';
+  if (!text) throw new McpParamError('text is required');
+  const check = critiqueScriptEmotion({
+    text,
+    expectedEmotion: str(args.expectedEmotion, 40),
+    isRobotCharacter: args.isRobotCharacter === true,
+    sceneLines: strList(args.sceneLines, 50, 1000),
+  });
+  return { ok: true, readOnly: true, free: true, ...check };
+}
+
+function queueShotDryRun(args: Record<string, unknown>) {
+  const errors: string[] = [];
+  const engine = str(args.engine, 80);
+  const prompt = str(args.prompt, 4000);
+  if (!engine) errors.push('engine is required');
+  if (!prompt) errors.push('prompt is required');
+  const spec = engine ? engineSpec(engine) : undefined;
+  if (engine && !spec) errors.push('Unknown engine: ' + engine);
+  const durationArg = args.duration === undefined ? undefined : num(args.duration);
+  if (args.duration !== undefined && (durationArg === undefined || durationArg <= 0 || durationArg > 120)) {
+    errors.push('duration must be a number of seconds between 0 and 120');
+  }
+  const castRefs = strList(args.castRefs, 20, 500) ?? [];
+  const continuityRefs = strList(args.continuityRefs, 20, 2000) ?? [];
+  if (args.castRefs !== undefined && !Array.isArray(args.castRefs)) errors.push('castRefs must be an array of strings');
+  if (args.continuityRefs !== undefined && !Array.isArray(args.continuityRefs)) errors.push('continuityRefs must be an array of strings');
+
+  const base = {
+    dispatched: false as const,
+    dryRun: true as const,
+    charged: false as const,
+    creditsCharged: 0 as const,
+  };
+  if (errors.length || !spec || !prompt) {
+    return { ok: false, ...base, errors };
+  }
+
+  const durationSec = clampEngineDuration(spec.id, durationArg, 8);
+  const configured = listVideoEngines().find((e) => e.id === spec.id)?.enabled ?? false;
+  const klingPlan =
+    spec.id === KLING_ENGINE_ID
+      ? planKlingDispatch({
+          prompt,
+          duration: durationSec,
+          aspectRatio: str(args.aspectRatio, 12),
+          resolution: str(args.resolution, 12),
+          referenceImageUrls: continuityRefs.filter((u) => /^https:\/\//i.test(u)),
+        })
+      : undefined;
+
+  return {
+    ok: true,
+    ...base,
+    engine: spec.id,
+    engineLabel: spec.label,
+    provider: spec.provider,
+    configured,
+    liveDispatch: spec.id === KLING_ENGINE_ID ? klingLiveDispatchReady() : configured,
+    durationSec,
+    minDurationSec: minDurationForEngine(spec.id),
+    maxDurationSec: spec.maxDurationSec,
+    promptChars: prompt.length,
+    castRefs,
+    continuityRefs,
+    ...(klingPlan ? { klingPlan: { status: klingPlan.status, payload: klingPlan.payload } } : {}),
+    note: 'Dry run only: the shot was validated but not queued or rendered, and no credits were charged.',
+  };
+}
+
+export async function callMcpTool(
+  name: string,
+  args: Record<string, unknown>,
+  ctx: ToolContext
+): Promise<{ content: Array<{ type: 'text'; text: string }>; structuredContent: unknown; isError?: boolean }> {
+  let project: Record<string, unknown> | null = null;
+  if (name !== 'list_engines') project = await ownedProject(ctx, args);
+
+  let result: unknown;
+  switch (name) {
+    case 'list_engines':
+      result = { ok: true, readOnly: true, engines: listEnginesForMcp() };
+      break;
+    case 'estimate_episode_budget':
+      result = estimateEpisodeBudget(args);
+      break;
+    case 'scan_bridges':
+      result = scanBridges(args, project);
+      break;
+    case 'critique_voice_script':
+      result = critiqueVoiceScript(args);
+      break;
+    case 'queue_shot_dry_run':
+      result = queueShotDryRun(args);
+      break;
+    default:
+      throw new McpParamError('Unknown tool: ' + name);
+  }
+  const isError = isRecord(result) && result.ok === false;
+  return {
+    content: [{ type: 'text', text: JSON.stringify(result, null, 2) }],
+    structuredContent: result,
+    ...(isError ? { isError: true } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// JSON-RPC dispatch
+// ---------------------------------------------------------------------------
+
+export type McpHandleResult = { status: number; body: JsonRpcResponse | null };
+
+export async function handleMcpMessage(
+  message: unknown,
+  user: McpAuthUser,
+  opts: { checkProject?: ProjectAccessChecker } = {}
+): Promise<McpHandleResult> {
+  if (!isRecord(message)) {
+    return { status: 400, body: rpcError(null, JSON_RPC_INVALID_REQUEST, 'Invalid Request: expected a JSON-RPC object') };
+  }
+  const idRaw = message.id;
+  const hasId = idRaw !== undefined && idRaw !== null;
+  const id: JsonRpcId = typeof idRaw === 'string' || typeof idRaw === 'number' ? idRaw : null;
+
+  if (message.jsonrpc !== '2.0' || typeof message.method !== 'string') {
+    return { status: 400, body: rpcError(id, JSON_RPC_INVALID_REQUEST, 'Invalid Request: jsonrpc must be "2.0" and method must be a string') };
+  }
+  const method = message.method;
+  const params = message.params;
+  if (params !== undefined && !isRecord(params)) {
+    if (hasId) return { status: 200, body: rpcError(id, JSON_RPC_INVALID_PARAMS, 'Invalid params: params must be an object') };
+  }
+
+  // Notifications (no id) get no JSON-RPC response.
+  if (!hasId) return { status: 202, body: null };
+
+  switch (method) {
+    case 'initialize': {
+      const requested = isRecord(params) ? str(params.protocolVersion, 20) : undefined;
+      const protocolVersion = requested && SUPPORTED_PROTOCOL_VERSIONS.includes(requested) ? requested : MCP_PROTOCOL_VERSION;
+      return {
+        status: 200,
+        body: rpcResult(id, {
+          protocolVersion,
+          capabilities: { tools: { listChanged: false } },
+          serverInfo: { name: MCP_SERVER_NAME, title: 'MovieDirector.ai — The Studio For Movie Directors', version: MCP_SERVER_VERSION },
+          instructions:
+            'MovieDirector.ai studio tools. All tools are read-only or dry-run: queue_shot_dry_run always returns dispatched: false and no tool charges credits.',
+        }),
+      };
+    }
+    case 'ping':
+      return { status: 200, body: rpcResult(id, {}) };
+    case 'tools/list':
+      return { status: 200, body: rpcResult(id, { tools: MCP_TOOLS }) };
+    case 'tools/call': {
+      if (!isRecord(params) || typeof params.name !== 'string') {
+        return { status: 200, body: rpcError(id, JSON_RPC_INVALID_PARAMS, 'Invalid params: name is required') };
+      }
+      if (params.arguments !== undefined && !isRecord(params.arguments)) {
+        return { status: 200, body: rpcError(id, JSON_RPC_INVALID_PARAMS, 'Invalid params: arguments must be an object') };
+      }
+      if (!MCP_TOOLS.some((tool) => tool.name === params.name)) {
+        return { status: 200, body: rpcError(id, JSON_RPC_INVALID_PARAMS, 'Unknown tool: ' + params.name) };
+      }
+      try {
+        const result = await callMcpTool(params.name, (params.arguments as Record<string, unknown>) || {}, {
+          user,
+          checkProject: opts.checkProject || defaultProjectAccess,
+        });
+        return { status: 200, body: rpcResult(id, result) };
+      } catch (err) {
+        if (err instanceof McpParamError) {
+          return { status: 200, body: rpcError(id, JSON_RPC_INVALID_PARAMS, 'Invalid params: ' + err.message) };
+        }
+        if (err instanceof McpAccessError) {
+          return {
+            status: 200,
+            body: rpcResult(id, {
+              content: [{ type: 'text', text: JSON.stringify({ ok: false, error: err.message }) }],
+              structuredContent: { ok: false, error: err.message, status: err.status },
+              isError: true,
+            }),
+          };
+        }
+        return { status: 200, body: rpcError(id, JSON_RPC_INTERNAL_ERROR, 'Internal error') };
+      }
+    }
+    default:
+      return { status: 200, body: rpcError(id, JSON_RPC_METHOD_NOT_FOUND, 'Method not found: ' + method) };
+  }
+}
+
+export function mcpParseError(): JsonRpcResponse {
+  return rpcError(null, JSON_RPC_PARSE_ERROR, 'Parse error: invalid JSON');
+}

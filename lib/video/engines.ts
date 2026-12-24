@@ -6,7 +6,8 @@ export type EngineProviderId =
   | 'ltx'
   | 'pixverse'
   | 'dashscope'
-  | 'muse';
+  | 'muse'
+  | 'kling';
 
 export type EngineCaps = {
   firstFrame: boolean;
@@ -294,6 +295,26 @@ export const ENGINE_SPECS: EngineSpec[] = [
     requiredEnv: ['META_MUSE_API_KEY'],
     bestFor: 'Dialogue plus synced sound-effects budget tier, 4–30s at 720p.',
   },
+  {
+    id: 'kling-4.5',
+    provider: 'kling',
+    vendorModel: 'kling-4.5',
+    label: 'Kling 4.5',
+    tier: 'pro',
+    maxDurationSec: 15,
+    caps: {
+      firstFrame: true,
+      lastFrame: true,
+      referenceImages: true,
+      referenceVoices: false,
+      keyframes: false,
+      extend: false,
+      nativeAudio: true,
+      pinsWithRefs: false,
+    },
+    requiredEnv: ['KLING_API_KEY'],
+    bestFor: 'Longer multi-reference coverage with first/last frame control. Live Kling dispatch is not enabled yet, so requests fall back to Grok Imagine.',
+  },
 ];
 
 const ENGINE_BY_ID = new Map(ENGINE_SPECS.map((spec) => [spec.id, spec]));
@@ -327,6 +348,8 @@ export function minDurationForEngine(id: string): number {
       return 4;
     case 'ltx/2.5-fast':
       return 6;
+    case 'kling-4.5':
+      return 3;
     default:
       return 1;
   }
