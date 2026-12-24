@@ -84,7 +84,7 @@ export default function BillingPanel({
   onClose?: () => void;
   onAuthRequired?: () => void;
   onStartFirstCut?: () => void;
-  onStartTrial?: (mode: 'platform' | 'stripe') => Promise<void>;
+  onStartTrial?: (mode: 'platform' | 'stripe', plan?: 'creator' | 'pro' | 'studio') => Promise<void>;
 }) {
   const [account, setAccount] = useState<BillingAccount | null>(null);
   const [publicCatalog, setPublicCatalog] = useState<{
@@ -206,7 +206,7 @@ export default function BillingPanel({
             <div className="uppercase tracking-[3px] text-xs text-[var(--gold)] mb-1">MEMBERSHIP</div>
             <h1 className="font-display text-5xl tracking-tight">Membership & Credits</h1>
             <p className="text-white/60 mt-2 max-w-xl">
-              Hold a monthly membership for studio access. Spend credits on every frame and clip. First Cut includes 5 free frames + 3 free clips with Grok Imagine.
+              Hold a monthly membership for studio access. Spend credits on every frame and clip. Plan your First Cut and preview the $0 pre-rendered sample.
             </p>
           </div>
           {onClose && (
@@ -220,7 +220,7 @@ export default function BillingPanel({
           <div className="text-xs tracking-widest text-[var(--gold)] mb-1">FREE PATH</div>
           <div className="font-display text-2xl">Start your First Cut sample</div>
           <p className="text-sm text-white/60 mt-1">
-            Sitcom pilot, short film, commercial, or launch trailer — 5 free frames + 3 free clips with Grok Imagine. No card.
+            Sitcom pilot, short film, commercial, or launch trailer — plan it free and preview the $0 pre-rendered sample.
           </p>
         </div>
 
@@ -304,7 +304,7 @@ export default function BillingPanel({
           <div className="font-display text-2xl mb-4">What membership includes</div>
           <div className="grid gap-4 md:grid-cols-2 text-sm text-white/70">
             <p>Membership is studio access. Credits meter every frame and clip. Planning in Idea Lab stays free.</p>
-            <p>First Cut is the honest starter: 5 free frames + 3 free clips with Grok Imagine, then a trial when you want episode volume.</p>
+            <p>First Cut is the honest starter: plan your sample and preview the $0 pre-rendered sample, then the $9 / 10-day mini-trial when you want to generate your own.</p>
             <p>Credit packs top up any plan. Choose a plan or open the billing portal after you sign in.</p>
             <p>Generation costs stay visible on the plan cards above. No hidden studio fee beyond the membership and credits you spend.</p>
           </div>
@@ -353,7 +353,7 @@ export default function BillingPanel({
             <div className="text-xs tracking-widest text-[var(--gold)] mb-1">FREE PATH</div>
             <div className="font-display text-2xl">Start your First Cut sample</div>
             <p className="text-sm text-white/60 mt-1">
-              Sitcom pilot, short film, commercial, or launch trailer — 5 free frames + 3 free clips. No card.
+              Sitcom pilot, short film, commercial, or launch trailer — plan it free and preview the $0 pre-rendered sample.
             </p>
           </div>
           <button onClick={onStartFirstCut} className="btn-gold px-6 py-2.5 rounded-2xl text-black text-sm">
@@ -364,24 +364,18 @@ export default function BillingPanel({
       {account.funnel?.recommend === 'start_trial' && !account.trial?.active && (
         <div className="mb-6 p-5 rounded-3xl border border-[var(--gold)]/40 bg-[var(--gold)]/5 flex flex-wrap items-center justify-between gap-4">
           <div>
-            <div className="text-xs tracking-widest text-[var(--gold)] mb-1">FREE TRIAL</div>
-            <div className="font-display text-2xl">7 days of Creator · 1,000 credits</div>
+            <div className="text-xs tracking-widest text-[var(--gold)] mb-1">$9 MINI-TRIAL</div>
+            <div className="font-display text-2xl">$9 for 10 days · up to 90s video, 15 stills, 3K voice chars</div>
             <p className="text-sm text-white/60 mt-1">
-              Unlock full generation after your sample. No card platform trial, or Stripe trial ($0 today).
+              Generate your own after the sample. Your selected plan starts on day 10 unless you cancel.
             </p>
           </div>
           <div className="flex gap-2">
             <button
-              onClick={() => onStartTrial?.('platform')}
+              onClick={() => onStartTrial?.('stripe', 'creator')}
               className="btn-gold px-5 py-2.5 rounded-2xl text-black text-sm"
             >
-              Start free trial
-            </button>
-            <button
-              onClick={() => onStartTrial?.('stripe')}
-              className="btn-outline px-5 py-2.5 rounded-2xl text-sm"
-            >
-              Via Stripe
+              Start $9 mini-trial
             </button>
           </div>
         </div>
