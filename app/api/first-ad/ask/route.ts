@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getUserFromToken } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { completeText } from '@/lib/xai';
+import { detectPromptInjection, hardenSystemPrompt, scrubSystemPromptLeak, wrapUserPromptData } from '@/lib/ai-guard';
+import { logSecurityEvent } from '@/lib/security-log';
 import {
   FIRST_AD_PROMPT_VERSION,
   isDemoTrainingSession,
@@ -133,7 +135,7 @@ export async function POST(req: NextRequest) {
 
   const limited = await rateLimit(
     `first-ad-ask:${auth?.userId || 'demo'}:${clientIp(req)}`,
-    60,
+    auth ? 60 : 15,
     60 * 60 * 1000
   );
   if (!limited.ok) {
@@ -164,9 +166,12 @@ export async function POST(req: NextRequest) {
       `Next step: ${report.nextStep.title} — ${report.nextStep.detail}`,
     ].join('\n');
 
-    if (action === 'ideas' && process.env.XAI_API_KEY) {
+    if (action === 'ideas' && auth && process.env.XAI_API_KEY) {
+      if (detectPromptInjection(`${project.title || ''} ${project.logline || ''} ${project.concept || ''}`)) {
+        logSecurityEvent('prompt_injection_flagged', { route: '/api/first-ad/ask', userId: auth.userId, reason: 'ideas_input' });
+      }
       try {
-        const raw = await completeText(system, userMsg);
+        const raw = await completeText(hardenSystemPrompt(system), wrapUserPromptData('project', userMsg, 2000));
         ideas = parseCreativeIdeasFromModel(raw, report.ideas);
         source = 'model';
       } catch {
@@ -217,12 +222,31 @@ export async function POST(req: NextRequest) {
 
   let answer = fallbackFirstAdAnswer(question, context);
   let source: 'model' | 'fallback' = 'fallback';
-  if (process.env.XAI_API_KEY) {
+  const flaggedInjection = detectPromptInjection(question);
+  if (flaggedInjection) {
+    logSecurityEvent('prompt_injection_flagged', {
+      route: '/api/first-ad/ask',
+      userId: auth?.userId,
+      ip: clientIp(req),
+      reason: 'question_input',
+    });
+  }
+
+  if (auth && process.env.XAI_API_KEY && !flaggedInjection) {
     try {
-      const raw = await completeText(system, userMsg);
+      const fencedUser = [
+        `Screen: ${formatFirstAdContext(context)}`,
+        historyBlock ? wrapUserPromptData('history', historyBlock, 2000) : '',
+        wrapUserPromptData('question', question, QUESTION_MAX),
+        'Answer in 2–5 sentences using only the product knowledge.',
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      const raw = await completeText(hardenSystemPrompt(system), fencedUser);
       if (raw.trim()) {
-        answer = raw.trim().slice(0, 2000);
-        source = 'model';
+        const scrubbed = scrubSystemPromptLeak(raw.trim().slice(0, 2000));
+        answer = scrubbed.text;
+        source = scrubbed.scrubbed ? 'fallback' : 'model';
       }
     } catch {
       source = 'fallback';

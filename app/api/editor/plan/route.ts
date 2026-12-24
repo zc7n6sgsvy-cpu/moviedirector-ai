@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth';
+import { logSecurityEvent } from '@/lib/security-log';
 import { planEdit } from '@/lib/editor/agent-targeter';
 import { attachVendorPayload } from '@/lib/editor/v2v-adapters';
 import { parseVideoAnalysisIR, type EditLayer, type TargetScope } from '@/lib/editor/types';
@@ -8,6 +10,11 @@ export const maxDuration = 60;
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
+  const auth = requireAuth(req);
+  if ('error' in auth) {
+    logSecurityEvent('auth_missing', { route: '/api/editor/plan', reason: 'unauthorized' });
+    return NextResponse.json({ error: 'Sign in required to use the Native Editor.' }, { status: auth.status });
+  }
   const limited = await editorRateLimit(req, 'plan', 40);
   if (!limited.ok) {
     return NextResponse.json({ error: 'Rate limit exceeded', retryAfterSec: limited.retryAfterSec }, { status: 429 });
@@ -31,7 +38,7 @@ export async function POST(req: NextRequest) {
     );
     return NextResponse.json({ status: 'ok', plan });
   } catch (err) {
-    const message = err instanceof Error ? err.message : 'Could not build an edit plan';
-    return NextResponse.json({ error: message }, { status: 400 });
+    console.error('[editor/plan] error:', err);
+    return NextResponse.json({ error: 'Could not build an edit plan' }, { status: 400 });
   }
 }

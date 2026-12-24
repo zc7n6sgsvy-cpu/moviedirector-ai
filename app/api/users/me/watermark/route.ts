@@ -3,6 +3,8 @@ import { put } from '@vercel/blob';
 import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import { requireAuth } from '@/lib/auth';
+import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { logSecurityEvent } from '@/lib/security-log';
 import {
   mergeBrandWatermark,
   normalizeBrandWatermark,
@@ -15,6 +17,12 @@ export const maxDuration = 60;
 export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
+
+  const limited = await rateLimit(`upload-wm:${auth.userId}:${clientIp(req)}`, 20, 10 * 60 * 1000);
+  if (!limited.ok) {
+    logSecurityEvent('rate_limited', { route: '/api/users/me/watermark', userId: auth.userId });
+    return NextResponse.json({ error: 'Too many uploads. Try again shortly.' }, { status: 429 });
+  }
 
   const form = await req.formData();
   const file = form.get('file');

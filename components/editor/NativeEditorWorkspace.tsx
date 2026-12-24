@@ -28,6 +28,15 @@ import type {
   VideoAnalysisIR,
 } from '@/lib/editor/types';
 import { LOCAL_FFMPEG_BADGE } from '@/lib/editor/types';
+import { readSession } from '@/lib/session';
+
+function editorAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = readSession().token;
+  return {
+    ...(extra || {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  };
+}
 
 function base64ToUrl(base64: string, mime = 'video/mp4') {
   const binary = atob(base64);
@@ -82,11 +91,11 @@ export default function NativeEditorWorkspace() {
       if (opts.file) {
         const form = new FormData();
         form.set('file', opts.file);
-        res = await fetch('/api/editor/analyze', { method: 'POST', body: form });
+        res = await fetch('/api/editor/analyze', { method: 'POST', headers: editorAuthHeaders(), body: form });
       } else {
         res = await fetch('/api/editor/analyze', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: editorAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({ sample: opts.sample, url: opts.url }),
         });
       }
@@ -135,7 +144,7 @@ export default function NativeEditorWorkspace() {
       };
       const res = await fetch('/api/editor/plan', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: editorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           prompt: prompt.replace(/selected shot/g, selectedShot ? `shot ${selectedShot.index + 1}` : 'shot 1'),
           analysis: state.analysis,
@@ -175,11 +184,11 @@ export default function NativeEditorWorkspace() {
         form.set('file', sourceFile);
         form.set('analysis', JSON.stringify(state.analysis));
         form.set('layer', JSON.stringify(layer));
-        res = await fetch('/api/editor/apply', { method: 'POST', body: form });
+        res = await fetch('/api/editor/apply', { method: 'POST', headers: editorAuthHeaders(), body: form });
       } else {
         res = await fetch('/api/editor/apply', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: editorAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             sample,
             url: remoteUrl,
@@ -252,11 +261,11 @@ export default function NativeEditorWorkspace() {
         form.set('file', sourceFile);
         form.set('state', JSON.stringify(state));
         form.set('kind', kind);
-        res = await fetch('/api/editor/export', { method: 'POST', body: form });
+        res = await fetch('/api/editor/export', { method: 'POST', headers: editorAuthHeaders(), body: form });
       } else {
         res = await fetch('/api/editor/export', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: editorAuthHeaders({ 'Content-Type': 'application/json' }),
           body: JSON.stringify({
             sample,
             url: remoteUrl,

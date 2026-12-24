@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import bcrypt from 'bcryptjs';
-import jwt from 'jsonwebtoken';
-import { getJwtSecret } from '@/lib/auth';
+import { getJwtSecret, signAuthToken } from '@/lib/auth';
+import { logSecurityEvent } from '@/lib/security-log';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 
 export async function POST(request: NextRequest) {
@@ -43,19 +43,18 @@ export async function POST(request: NextRequest) {
     await dbConnect();
     const user = await User.findOne({ username: username.toLowerCase() });
     if (!user) {
+      logSecurityEvent('login_failed', { route: '/api/auth/login', ip: clientIp(request), reason: 'user_not_found' });
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
     const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) {
+      logSecurityEvent('login_failed', { route: '/api/auth/login', ip: clientIp(request), userId: user._id.toString(), reason: 'bad_password' });
       return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
     }
 
-    const token = jwt.sign(
-      { userId: user._id.toString(), username: user.username },
-      jwtSecret,
-      { expiresIn: '7d' }
-    );
+    const token = signAuthToken({ userId: user._id.toString(), username: user.username }, jwtSecret);
+    logSecurityEvent('login_succeeded', { route: '/api/auth/login', userId: user._id.toString() });
 
     return NextResponse.json({ token, user: { id: user._id.toString(), username: user.username } });
   } catch (err) {

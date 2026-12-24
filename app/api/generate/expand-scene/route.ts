@@ -6,6 +6,8 @@ import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { verifyProjectAccess } from '@/lib/project-auth';
 import { completeText } from '@/lib/xai';
+import { detectPromptInjection, hardenSystemPrompt, scrubSystemPromptLeak, wrapUserPromptData } from '@/lib/ai-guard';
+import { logSecurityEvent } from '@/lib/security-log';
 import {
   chargeCredits,
   refundCredits,
@@ -89,7 +91,7 @@ export async function POST(req: NextRequest) {
 
   const envBlock = envs.map((e) => `${e.name}: ${(e.description || '').slice(0, 100)}`).join('\n');
 
-  const system = `You are a TV/film director expanding a series episode beat sheet for MovieDirector.
+  const system = hardenSystemPrompt(`You are a TV/film director expanding a series episode beat sheet for MovieDirector.
 Return ONLY JSON (no markdown):
 {
   "description": "visual action for one new key still / shot",
@@ -100,7 +102,7 @@ Return ONLY JSON (no markdown):
   "environmentHint": "set name if using a locked set"
 }
 ${creative ? 'Be inventive but stay in the same series world.' : 'Stay tightly continuous with prior shots.'}
-Prefer reusing named cast and locked sets when listed. Original characters only — no celebrities.`;
+Prefer reusing named cast and locked sets when listed. Original characters only — no celebrities.`);
 
   const userMsg = [
     `Series: "${project.title}"`,
@@ -127,7 +129,10 @@ Prefer reusing named cast and locked sets when listed. Original characters only 
     });
     charged = EXPAND_CREDITS;
 
-    const text = await completeText(system, userMsg);
+    if (detectPromptInjection(`${project.script || ''} ${project.concept || ''}`)) {
+      logSecurityEvent('prompt_injection_flagged', { route: '/api/generate/expand-scene', userId: auth.userId, reason: 'scene_input' });
+    }
+    const text = scrubSystemPromptLeak(await completeText(system, wrapUserPromptData('expand_scene_request', userMsg, 8000))).text;
     const expanded = parseSceneExpandJson(text);
 
     const refreshed = await User.findById(auth.userId).select('creditBalance');
