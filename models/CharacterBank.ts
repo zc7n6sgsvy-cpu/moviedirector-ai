@@ -9,6 +9,9 @@ export interface ICharacterBank extends Document {
   wardrobeStates: unknown[];
   doNotChange: string[];
   voicePreset?: string;
+  voiceProfileId?: string;
+  voiceProvider?: string;
+  nonSpeaking?: boolean;
   fileId?: string;
   sourcePackId?: string;
   createdAt: Date;
@@ -25,6 +28,9 @@ const CharacterBankSchema = new Schema<ICharacterBank>(
     wardrobeStates: { type: [Schema.Types.Mixed], default: [] },
     doNotChange: { type: [String], default: [] },
     voicePreset: String,
+    voiceProfileId: String,
+    voiceProvider: { type: String, enum: ['xai', 'elevenlabs', 'cartesia'] },
+    nonSpeaking: Boolean,
     fileId: String,
     sourcePackId: { type: String, index: true },
   },

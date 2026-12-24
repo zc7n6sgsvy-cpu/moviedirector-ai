@@ -6,6 +6,7 @@ import { ltxVideoProvider } from '@/lib/video/ltx-provider';
 import { pixverseVideoProvider } from '@/lib/video/pixverse-provider';
 import { dashscopeVideoProvider } from '@/lib/video/dashscope-provider';
 import { museVideoProvider } from '@/lib/video/muse-provider';
+import { klingVideoProvider } from '@/lib/video/kling-provider';
 import { engineSpec } from '@/lib/video/engines';
 import type { VideoGenerateRequest, VideoGenerateResult, VideoProvider } from '@/lib/video/types';
 
@@ -17,6 +18,7 @@ const providers: VideoProvider[] = [
   pixverseVideoProvider,
   dashscopeVideoProvider,
   museVideoProvider,
+  klingVideoProvider,
   xaiVideoProvider,
 ];
 

@@ -36,6 +36,8 @@ export interface IProject extends Document {
   format?: 'movie' | 'show';
   episodes?: unknown[];
   scenes?: unknown[];
+  /** Optional, additive: seasons grouping episodes (Season -> Episode -> Scene -> Shot). */
+  seasons?: unknown[];
   assetRig?: Record<string, unknown>;
   commercialBreaks?: unknown[];
   /** Append-only production ledger. Missing on legacy documents. */
@@ -69,6 +71,7 @@ const ProjectSchema: Schema = new Schema(
     defaultEnvironmentId: String,
     props: { type: [Schema.Types.Mixed], default: [] },
     masterRenders: { type: [Schema.Types.Mixed], default: [] },
+    soundtrack: { type: Schema.Types.Mixed },
     directorsMarkInserted: { type: Boolean, default: false },
     calibrationReport: Schema.Types.Mixed,
     isPublic: { type: Boolean, default: false },
@@ -77,6 +80,7 @@ const ProjectSchema: Schema = new Schema(
     format: { type: String, enum: ['movie', 'show'], default: 'movie' },
     episodes: { type: [Schema.Types.Mixed], default: [] },
     scenes: { type: [Schema.Types.Mixed], default: [] },
+    seasons: { type: [Schema.Types.Mixed], default: [] },
     assetRig: Schema.Types.Mixed,
     commercialBreaks: { type: [Schema.Types.Mixed], default: [] },
     authorshipTrail: { type: [Schema.Types.Mixed], default: [] },

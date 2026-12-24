@@ -33,12 +33,25 @@ export interface SceneBeat {
   episodeId?: string;
 }
 
+/** Season -> Episode -> Scene -> Shot hierarchy. Additive: legacy shows have no seasons. */
+export interface SeasonBeat {
+  id: string;
+  number: number;
+  title: string;
+  logline?: string;
+  arc?: string;
+  status?: 'planning' | 'in_production' | 'locked' | 'released';
+  episodeIds?: string[];
+}
+
 export interface EpisodeBeat {
   id: string;
   number: number;
   title: string;
   logline?: string;
   sceneIds?: string[];
+  /** Optional, additive: season this episode belongs to. */
+  seasonId?: string;
 }
 
 export interface CommercialBreakConfig {
@@ -67,6 +80,13 @@ export interface Shot {
   voiceoverScript?: string;
   /** Generated TTS / VO audio URL (Blob or remote) */
   voiceAudioUrl?: string;
+  /**
+   * Per-character / per-line voice tracks on this shot (dub / VO).
+   * Re-dubbing one character replaces only that character's track.
+   */
+  voiceTracks?: ShotVoiceTrack[];
+  /** One-shot voice override (xAI preset id) for this shot only; never changes the character lock */
+  voiceOverrideId?: string;
   characterIds?: string[];
 
   // Advanced cinematic controls
@@ -82,6 +102,12 @@ export interface Shot {
   isTransition?: boolean;
   bridgeFromShotId?: string;
   bridgeToShotId?: string;
+  /** Bridge Scanner: chosen transition option id */
+  bridgeTransitionOptionId?: string;
+  /** Bridge Scanner: director's custom / edited bridge script (sanitized) */
+  bridgeCustomScript?: string;
+  /** Bridge Scanner: explicit character lock toggles (empty = no cast lock) */
+  bridgeLockedCharacterIds?: string[];
 
   /**
    * Full freeform frame prompt. If set, replaces the auto-built prompt entirely
@@ -212,6 +238,15 @@ export interface Character {
   activeVoiceId?: string;
   /** Preferred xAI TTS / video reference voice id (ara, eve, leo, rex, sal…) */
   ttsVoiceId?: string;
+  /** Saved Voice Library profile locked to this character (models/VoiceProfile id) */
+  voiceProfileId?: string;
+  /** Voice vendor for the locked voice. Defaults to xAI (zero-setup). */
+  voiceProvider?: VoiceProvider;
+  /** Non-speaking character (e.g. a silent mascot): never receives generated dialogue or dubs */
+  nonSpeaking?: boolean;
+  /** Alias of nonSpeaking kept for imported packs */
+  silent?: boolean;
+  voiceRole?: 'speaking' | 'non-speaking';
   /**
    * Optional URL of a short voice sample the director uploaded for craft notes.
    * Note: xAI video API accepts preset voice_ids only (not custom clips) in public API.
@@ -239,6 +274,41 @@ export interface Character {
   /** Link to downloaded/shared character pack id */
   packId?: string;
 }
+
+/** One spoken line attached to a shot */
+/** Stored summary of the last voice critique for a line. */
+export interface VoiceCritiqueSummary {
+  status: 'pass' | 'review' | 'regen_recommended';
+  roboticScore: number;
+  emotionMatchScore: number;
+  recommendedAction: 'keep' | 'adjust_tags' | 'redub_tts' | 'regen_video_audio';
+  reasons?: string[];
+  source?: 'tts_dub' | 'video_audio';
+  checkedAt?: string;
+}
+
+export interface ShotVoiceTrack {
+  id: string;
+  characterId?: string;
+  text: string;
+  audioUrl: string;
+  /** Resolved xAI preset voice used for this line */
+  voiceId: string;
+  voiceProfileId?: string;
+  mode: 'vo' | 'dub';
+  startSec?: number;
+  endSec?: number;
+  updatedAt?: string;
+  /** Optional ensemble-mix controls (all optional, backwards compatible). */
+  speed?: number;
+  pan?: number;
+  overlapMs?: number;
+  robotFx?: boolean;
+  expectedEmotion?: string;
+  critique?: VoiceCritiqueSummary;
+}
+
+export type VoiceProvider = 'xai' | 'elevenlabs' | 'cartesia';
 
 /** How a character sounds and reacts (packable with visual refs) */
 export interface VoiceProfile {
@@ -400,6 +470,8 @@ export interface Project {
   defaultEnvironmentId?: string;
   /** Project-tagged props pulled from the account Prop Bank */
   props?: PropAsset[];
+  /** Soundtrack plan: opening theme, mid-episode cues, ending credits music */
+  soundtrack?: import('@/lib/soundtrack').SoundtrackPlan;
   /** Baked master episode MP4s persisted to Blob */
   masterRenders?: MasterRenderRecord[];
   /** Whether Director's Mark title beat was inserted */
@@ -416,6 +488,8 @@ export interface Project {
   format?: ProductionFormat;
   episodes?: EpisodeBeat[];
   scenes?: SceneBeat[];
+  /** Optional, additive: seasons grouping episodes for shows. */
+  seasons?: SeasonBeat[];
   assetRig?: AssetRig;
   commercialBreaks?: CommercialBreakConfig[];
   authorshipTrail?: unknown[];
