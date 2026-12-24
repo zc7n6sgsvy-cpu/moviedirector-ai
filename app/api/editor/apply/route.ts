@@ -1,6 +1,8 @@
 import { copyFile } from 'fs/promises';
 import path from 'path';
 import { NextRequest, NextResponse } from 'next/server';
+import { requireAuth } from '@/lib/auth';
+import { logSecurityEvent } from '@/lib/security-log';
 import { renderLayerStackPreview } from '@/lib/editor/ffmpeg-finisher';
 import {
   parseCharacterLocks,
@@ -32,6 +34,11 @@ export const maxDuration = 180;
 export const runtime = 'nodejs';
 
 export async function POST(req: NextRequest) {
+  const auth = requireAuth(req);
+  if ('error' in auth) {
+    logSecurityEvent('auth_missing', { route: '/api/editor/apply', reason: 'unauthorized' });
+    return NextResponse.json({ error: 'Sign in required to use the Native Editor.' }, { status: auth.status });
+  }
   const limited = await editorRateLimit(req, 'apply', 20);
   if (!limited.ok) {
     return NextResponse.json({ error: 'Rate limit exceeded', retryAfterSec: limited.retryAfterSec }, { status: 429 });

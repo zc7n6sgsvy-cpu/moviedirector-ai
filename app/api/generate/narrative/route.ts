@@ -6,6 +6,8 @@ import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { verifyProjectAccess } from '@/lib/project-auth';
 import { completeText } from '@/lib/xai';
+import { detectPromptInjection, hardenSystemPrompt, scrubSystemPromptLeak, wrapUserPromptData } from '@/lib/ai-guard';
+import { logSecurityEvent } from '@/lib/security-log';
 import {
   chargeCredits,
   refundCredits,
@@ -118,7 +120,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const system = buildNarrativeSystemPrompt(genreResolved, modeResolved);
+  const system = hardenSystemPrompt(buildNarrativeSystemPrompt(genreResolved, modeResolved));
   const runtimePayload = buildRuntimeApiPayload({
     runtimeMinutes: runtimeMinutes ?? project.generationSettings?.runtimeMinutes,
     projectType: project.type,
@@ -144,7 +146,10 @@ export async function POST(req: NextRequest) {
     });
     charged = NARRATIVE_CREDITS;
 
-    const text = await completeText(system, userMsg);
+    if (detectPromptInjection(String(scriptExcerpt || ''))) {
+      logSecurityEvent('prompt_injection_flagged', { route: '/api/generate/narrative', userId: auth.userId, reason: 'script_excerpt' });
+    }
+    const text = scrubSystemPromptLeak(await completeText(system, wrapUserPromptData('narrative_request', userMsg, 12000))).text;
     const result = parseNarrativeResult(text, {
       mode: modeResolved,
       genre: genreResolved,

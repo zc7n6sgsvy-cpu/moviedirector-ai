@@ -2,9 +2,8 @@ import { createWriteStream } from 'fs';
 import { mkdir, mkdtemp, writeFile } from 'fs/promises';
 import os from 'os';
 import path from 'path';
-import { pipeline } from 'stream/promises';
-import { Readable } from 'stream';
-import { isHttpsUrl } from '@/lib/safe-url';
+import { isPublicHttpsUrl } from '@/lib/safe-url';
+import { logSecurityEvent } from '@/lib/security-log';
 import { newEditorId } from '@/lib/editor/ids';
 
 export { newEditorId };
@@ -50,7 +49,7 @@ export function isAllowedEditorUrl(value: unknown): value is string {
   if (trimmed.startsWith('/generated/') && EDITOR_ALLOWED_EXT.test(trimmed.split('?')[0])) {
     return !trimmed.includes('..');
   }
-  return isHttpsUrl(trimmed);
+  return isPublicHttpsUrl(trimmed);
 }
 
 export function validateEditorUpload(file: { type?: string; size?: number; name?: string }): { ok: true } | { ok: false; error: string } {
@@ -79,8 +78,11 @@ export async function writeUploadToWorkDir(workDir: string, bytes: Buffer, filen
 }
 
 export async function downloadHttpsToWorkDir(url: string, dest: string): Promise<void> {
-  if (!isHttpsUrl(url)) throw new Error('Editor refused a non-https media URL');
-  const res = await fetch(url);
+  if (!isPublicHttpsUrl(url)) {
+    logSecurityEvent('ssrf_blocked', { route: 'lib/editor/safe-io.downloadHttpsToWorkDir', reason: 'non_public_url' });
+    throw new Error('Editor refused a non-public or non-https media URL');
+  }
+  const res = await fetch(url, { redirect: 'error' });
   if (!res.ok) throw new Error(`Download failed ${res.status}`);
   const length = Number(res.headers.get('content-length') || 0);
   if (length > EDITOR_MAX_BYTES) throw new Error('Remote video is larger than 80MB');
@@ -90,6 +92,29 @@ export async function downloadHttpsToWorkDir(url: string, dest: string): Promise
     await writeFile(dest, buf);
     return;
   }
-  await pipeline(Readable.fromWeb(res.body as never), createWriteStream(dest));
+  const reader = res.body.getReader();
+  const writer = createWriteStream(dest);
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > EDITOR_MAX_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        writer.destroy();
+        throw new Error('Remote video is larger than 80MB');
+      }
+      if (!writer.write(value)) {
+        await new Promise<void>((resolve) => writer.once('drain', resolve));
+      }
+    }
+    await new Promise<void>((resolve, reject) => {
+      writer.end((err?: Error | null) => (err ? reject(err) : resolve()));
+    });
+  } catch (err) {
+    writer.destroy();
+    throw err;
+  }
 }
 
