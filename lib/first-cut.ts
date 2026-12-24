@@ -1,11 +1,12 @@
 /**
- * First Cut — free guided sample that converts to trial → paid.
+ * First Cut — guided sample walkthrough that converts to the paid mini-trial → paid.
  *
  * Design principles:
  * 1. Free forever for feed + pre-production (planning feels unlimited).
- * 2. One free "First Cut" sample with real Grok generations (capped COGS).
- * 3. Sample is complete enough to share / publish (dopamine + proof).
- * 4. After sample: 7-day Creator trial → paid membership + usage.
+ * 2. The $0 pre-rendered sample stays free to preview.
+ * 3. Live free First Cut generations are unbacked by default (0) and only
+ *    switch on while vendor/partner credits remain (lib/vendor-credit-gate.ts).
+ * 4. After the sample: $9 / 10-day paid mini-trial → selected paid membership.
  */
 
 import type { ProjectType, Shot } from '@/lib/types';
@@ -18,13 +19,21 @@ export type FirstCutPathId =
 
 export type FirstCutStatus = 'not_started' | 'in_progress' | 'completed' | 'skipped';
 
-/** Free generation budget for the First Cut sample (platform-sponsored). */
-export const FIRST_CUT_FREE_IMAGES = 5;
-export const FIRST_CUT_FREE_VIDEOS = 3;
+/**
+ * Unbacked free generation budget for the First Cut sample.
+ * Defaults are 0: live free samples only activate when vendor/partner credits
+ * fund them (see liveFreeFirstCutAllowance in lib/vendor-credit-gate.ts).
+ */
+export const FIRST_CUT_FREE_IMAGES = 0;
+export const FIRST_CUT_FREE_VIDEOS = 0;
 /** Short clips keep COGS predictable while still feeling cinematic. */
 export const FIRST_CUT_VIDEO_SECONDS = 6;
 
-/** Platform trial after First Cut (or skip). */
+/**
+ * Legacy platform-trial constants, kept for compatibility. The no-card platform
+ * trial is disabled; the live offer is the $9 / 10-day paid mini-trial
+ * (PAID_TRIAL_* in lib/plans.ts).
+ */
 export const TRIAL_DAYS = 7;
 export const TRIAL_PLAN: 'creator' = 'creator';
 /** Enough to finish a cold open with drafts — not six lonely clips. */
@@ -316,11 +325,11 @@ export function buildFirstCutProject(
 }
 
 export const FIRST_CUT_JOURNEY_COPY = {
-  heroCta: 'Create your free First Cut',
+  heroCta: 'Plan your First Cut',
   heroSub:
-    'No card required. Walk through a sitcom pilot, short film, commercial, or launch trailer — and generate a real sample with Grok.',
+    'Walk through a sitcom pilot, short film, commercial, or launch trailer, and preview the $0 pre-rendered sample.',
   afterSample:
-    'Your sample is ready. Start a 7-day free trial to unlock full episodes, batch generation, and monthly credits.',
+    'Your sample is ready. Start the $9 / 10-day mini-trial to unlock full episodes: up to 90s video, 15 stills, and 3,000 voice characters.',
   trialPitch:
-    '7 days of Creator free. 1,000 credits — enough for a cold open with drafts. Cancel before day 8 and you pay nothing if you cancel during trial (Stripe trial).',
+    '$9 today for 10 days: up to 90s video, 15 stills, and 3,000 voice characters. Your selected plan starts on day 10 unless you cancel. The $0 pre-rendered sample stays free to preview.',
 };

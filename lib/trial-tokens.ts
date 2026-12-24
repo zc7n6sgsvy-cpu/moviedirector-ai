@@ -1,5 +1,9 @@
-export const DEFAULT_TRIAL_TOKEN_GRANT = 15;
-export const DEFAULT_TRIAL_STILLS_GRANT = 6;
+/**
+ * Unbacked signup trial grants default to 0. Live free trial tokens/stills are
+ * only granted while vendor/partner credits remain (lib/vendor-credit-gate.ts).
+ */
+export const DEFAULT_TRIAL_TOKEN_GRANT = 0;
+export const DEFAULT_TRIAL_STILLS_GRANT = 0;
 export const DEFAULT_DAILY_TRIAL_BUDGET_USD = 25;
 export const DEFAULT_TRIAL_LITE_USD_PER_SEC = 0.04;
 export const DEFAULT_TRIAL_STILL_USD = 0.02;
