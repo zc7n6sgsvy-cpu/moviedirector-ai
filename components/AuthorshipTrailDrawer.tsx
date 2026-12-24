@@ -1,10 +1,19 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import AuthorshipTrailPanel from '@/components/AuthorshipTrailPanel';
 
 export default function AuthorshipTrailDrawer({ watchId }: { watchId: string }) {
   const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open]);
 
   return (
     <div className="mt-8">
@@ -18,6 +27,9 @@ export default function AuthorshipTrailDrawer({ watchId }: { watchId: string }) 
       {open && (
         <div className="fixed inset-0 z-[90] flex justify-end bg-black/60" onClick={() => setOpen(false)}>
           <aside
+            role="dialog"
+            aria-modal="true"
+            aria-label="Verified Authorship Trail"
             className="h-full w-full max-w-xl overflow-y-auto border-l border-white/10 bg-[#0b0910] p-6 shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >

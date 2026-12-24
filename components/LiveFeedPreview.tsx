@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { STUDIO_SAMPLE_RELEASES, type StudioSampleRelease } from '@/lib/studio-samples';
 
 type LiveFeedItem = {
@@ -55,20 +55,29 @@ export default function LiveFeedPreview({
   const [loading, setLoading] = useState(true);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [modal, setModal] = useState<{ title: string; clip: string; poster: string } | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
-      const res = await fetch('/api/feed?sort=latest&limit=5', { cache: 'no-store' });
+      const res = await fetch('/api/feed?sort=latest&limit=5', {
+        cache: 'no-store',
+        signal: controller.signal,
+      });
       const data = await res.json();
+      if (controller.signal.aborted) return;
       const next = Array.isArray(data.items) ? (data.items as LiveFeedItem[]) : [];
       setItems(next.slice(0, SLOT_COUNT));
       setDegraded(Boolean(data.degraded) || !res.ok);
       setUpdatedAt(new Date());
     } catch {
+      if (controller.signal.aborted) return;
       setDegraded(true);
       setUpdatedAt(new Date());
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }, []);
 
@@ -78,8 +87,20 @@ export default function LiveFeedPreview({
       if (document.hidden) return;
       void load();
     }, POLL_MS);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      abortRef.current?.abort();
+    };
   }, [load]);
+
+  useEffect(() => {
+    if (!modal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setModal(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modal]);
 
   const cards = useMemo<PreviewCard[]>(() => {
     const live = items.slice(0, SLOT_COUNT).map((item) => ({ kind: 'live' as const, item }));
@@ -222,6 +243,9 @@ export default function LiveFeedPreview({
       {modal && (
         <div
           className="fixed inset-0 z-[220] flex items-center justify-center bg-black/80 p-6"
+          role="dialog"
+          aria-modal="true"
+          aria-label={modal.title}
           onClick={() => setModal(null)}
         >
           <div

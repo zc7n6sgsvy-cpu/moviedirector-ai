@@ -16,8 +16,8 @@ type CinemaPlayerProps = {
 export default function CinemaPlayer({ playlist, title, aspectRatio, brandWatermark }: CinemaPlayerProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [index, setIndex] = useState(0);
-  const [remaining, setRemaining] = useState(0);
   const clip = playlist[index];
+  const [remaining, setRemaining] = useState(() => clip?.durationSec || 8);
   const isAd = clip?.kind === 'commercial';
 
   const canSkip = isAd && remaining <= Math.max(0, (clip?.durationSec || 15) - 5);
@@ -39,10 +39,18 @@ export default function CinemaPlayer({ playlist, title, aspectRatio, brandWaterm
   useEffect(() => {
     if (!clip) return;
     const timer = window.setInterval(() => {
-      setRemaining((n) => Math.max(0, n - 1));
+      setRemaining((n) => {
+        if (n <= 1) {
+          if (!clip.videoUrl && index < playlist.length - 1) {
+            setIndex((i) => Math.min(playlist.length - 1, i + 1));
+          }
+          return 0;
+        }
+        return n - 1;
+      });
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [clip, index]);
+  }, [clip, index, playlist.length]);
 
   const progressLabel = useMemo(() => {
     if (!clip) return '';

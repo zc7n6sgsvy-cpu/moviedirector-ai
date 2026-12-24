@@ -70,6 +70,12 @@ export default function IdentityBanksPanel({
       visualReferenceUrls: plates.map((plate) => plate.imageUrl).filter((url): url is string => Boolean(url)),
       packId: String(row.id),
       ttsVoiceId: typeof row.voicePreset === 'string' ? row.voicePreset : undefined,
+      voiceProfileId: typeof row.voiceProfileId === 'string' ? row.voiceProfileId : undefined,
+      voiceProvider:
+        row.voiceProvider === 'xai' || row.voiceProvider === 'elevenlabs' || row.voiceProvider === 'cartesia'
+          ? row.voiceProvider
+          : undefined,
+      nonSpeaking: row.nonSpeaking === true ? true : undefined,
       consistencyLock: {
         modelSheet: String(row.name || ''),
         doNotChange: Array.isArray(row.doNotChange) ? (row.doNotChange as string[]).join('; ') : 'Keep identity locked.',

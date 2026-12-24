@@ -44,8 +44,12 @@ export default function SharePanel({ title, logline, feedItemId, projectType }: 
       toast.success(`Opening ${platform === 'x' ? 'X' : 'LinkedIn'} share`);
       return;
     }
-    await copySharePack(caption, shareUrl);
-    toast.success(`${PLATFORMS.find(p => p.id === platform)?.label} pack copied — paste in the app`);
+    try {
+      await copySharePack(caption, shareUrl);
+      toast.success(`${PLATFORMS.find(p => p.id === platform)?.label} pack copied — paste in the app`);
+    } catch {
+      toast.error('Could not access clipboard — please copy the link manually');
+    }
   }
 
   async function handleNativeShare() {
@@ -56,8 +60,12 @@ export default function SharePanel({ title, logline, feedItemId, projectType }: 
         return;
       } catch { /* user cancelled */ }
     }
-    await copySharePack(caption, shareUrl);
-    toast.success('Share pack copied to clipboard');
+    try {
+      await copySharePack(caption, shareUrl);
+      toast.success('Share pack copied to clipboard');
+    } catch {
+      toast.error('Could not access clipboard — please copy the link manually');
+    }
   }
 
   return (
@@ -68,6 +76,7 @@ export default function SharePanel({ title, logline, feedItemId, projectType }: 
       </div>
 
       <button
+        type="button"
         onClick={handleNativeShare}
         className="btn-gold w-full py-3 rounded-2xl text-sm text-black flex items-center justify-center gap-2"
       >
@@ -78,6 +87,7 @@ export default function SharePanel({ title, logline, feedItemId, projectType }: 
         {PLATFORMS.map((p) => (
           <button
             key={p.id}
+            type="button"
             onClick={() => handleShare(p.id)}
             className="btn-outline py-2.5 px-3 rounded-xl text-xs text-left hover:border-[var(--gold)]"
           >
@@ -88,9 +98,15 @@ export default function SharePanel({ title, logline, feedItemId, projectType }: 
       </div>
 
       <button
+        type="button"
         onClick={async () => {
-          await navigator.clipboard.writeText(shareUrl);
-          toast.success('Link copied');
+          try {
+            if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+            await navigator.clipboard.writeText(shareUrl);
+            toast.success('Link copied');
+          } catch {
+            toast.error('Could not access clipboard — please copy the URL manually');
+          }
         }}
         className="flex items-center gap-2 text-xs text-white/50 hover:text-white"
       >
