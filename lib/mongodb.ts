@@ -57,6 +57,8 @@ async function dbConnect() {
     cached.promise = mongoose
       .connect(uri, {
         bufferCommands: false,
+        // Serverless-friendly cap: each warm lambda keeps at most 10 pooled sockets.
+        maxPoolSize: 10,
         // Node 18+ prefers IPv6; Atlas + Vercel often needs IPv4.
         family: 4,
         serverSelectionTimeoutMS: 8000,

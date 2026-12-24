@@ -1,6 +1,8 @@
 import { handleUpload, type HandleUploadBody } from '@vercel/blob/client';
 import { NextRequest, NextResponse } from 'next/server';
 import { editorRateLimit } from '@/app/api/editor/shared';
+import { requireAuth } from '@/lib/auth';
+import { logSecurityEvent } from '@/lib/security-log';
 import { EDITOR_MAX_BYTES } from '@/lib/editor/safe-io';
 
 export const runtime = 'nodejs';
@@ -15,6 +17,12 @@ export const EDITOR_UPLOAD_CONTENT_TYPES = ['video/mp4', 'video/webm', 'video/qu
  * /api/editor/analyze, /api/editor/apply, and /api/editor/export.
  */
 export async function POST(req: NextRequest) {
+  // Only signed-in directors may mint Blob upload tokens.
+  const auth = requireAuth(req);
+  if ('error' in auth) {
+    logSecurityEvent('auth_missing', { route: '/api/editor/upload-token', reason: 'unauthorized' });
+    return NextResponse.json({ error: 'Sign in required to upload editor clips.' }, { status: auth.status });
+  }
   const limited = await editorRateLimit(req, 'upload-token', 30);
   if (!limited.ok) {
     return NextResponse.json({ error: 'Rate limit exceeded', retryAfterSec: limited.retryAfterSec }, { status: 429 });

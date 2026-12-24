@@ -49,6 +49,11 @@ const nextConfig: NextConfig = {
           { key: 'Cross-Origin-Opener-Policy', value: 'same-origin' },
         ],
       },
+      {
+        // Static brand images: cache for a day, serve stale up to a week while revalidating.
+        source: '/:file(logo.png|logo-icon.png|apple-touch-icon.png|favicon-16.png|favicon-32.png)',
+        headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }],
+      },
     ];
   },
 };

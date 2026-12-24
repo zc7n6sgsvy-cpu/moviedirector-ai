@@ -476,13 +476,26 @@ describe('Streaming / Blob delivery', () => {
     assert.equal((data.layer as { lockedCharacters?: unknown[] }).lockedCharacters?.length, 1);
   });
 
-  it('upload-token route returns 503 BLOB_MISSING when the token is unset', async () => {
+  it('upload-token route returns 401 when unauthenticated', async () => {
     delete process.env.BLOB_READ_WRITE_TOKEN;
     const { POST } = await import('../app/api/editor/upload-token/route');
     const res = await POST(
       new NextRequest('http://localhost/api/editor/upload-token', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.14' },
+        body: JSON.stringify({ type: 'blob.generate-client-token', payload: { pathname: 'clip.mp4', multipart: false, clientPayload: null } }),
+      })
+    );
+    assert.equal(res.status, 401);
+  });
+
+  it('upload-token route returns 503 BLOB_MISSING when the token is unset and the caller is signed in', async () => {
+    delete process.env.BLOB_READ_WRITE_TOKEN;
+    const { POST } = await import('../app/api/editor/upload-token/route');
+    const res = await POST(
+      new NextRequest('http://localhost/api/editor/upload-token', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-forwarded-for': '10.0.0.14', ...editorAuthHeader() },
         body: JSON.stringify({ type: 'blob.generate-client-token', payload: { pathname: 'clip.mp4', multipart: false, clientPayload: null } }),
       })
     );

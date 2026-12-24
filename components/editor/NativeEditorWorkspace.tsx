@@ -252,6 +252,7 @@ export default function NativeEditorWorkspace() {
       const blob = await upload(`editor/uploads/${safeName}`, file, {
         access: 'public',
         handleUploadUrl: '/api/editor/upload-token',
+        headers: editorAuthHeaders(),
         contentType: file.type || 'video/mp4',
         multipart: file.size > 20 * 1024 * 1024,
       });

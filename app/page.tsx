@@ -653,10 +653,28 @@ export default function MovieDirector() {
     };
     queueMicrotask(syncView);
     window.addEventListener('popstate', syncView);
-    const timer = window.setInterval(syncView, 400);
+    // Client-side <Link> navigations use history.pushState/replaceState, which do not
+    // fire popstate. Listen to those instead of polling the URL every 400ms.
+    const historyEvents = ['moviedirector:locationchange'];
+    const originalPush = window.history.pushState;
+    const originalReplace = window.history.replaceState;
+    const notify = () => window.dispatchEvent(new Event('moviedirector:locationchange'));
+    window.history.pushState = function (...args: Parameters<History['pushState']>) {
+      const result = originalPush.apply(this, args);
+      notify();
+      return result;
+    };
+    window.history.replaceState = function (...args: Parameters<History['replaceState']>) {
+      const result = originalReplace.apply(this, args);
+      notify();
+      return result;
+    };
+    for (const name of historyEvents) window.addEventListener(name, syncView);
     return () => {
       window.removeEventListener('popstate', syncView);
-      window.clearInterval(timer);
+      for (const name of historyEvents) window.removeEventListener(name, syncView);
+      window.history.pushState = originalPush;
+      window.history.replaceState = originalReplace;
     };
   }, []);
 
