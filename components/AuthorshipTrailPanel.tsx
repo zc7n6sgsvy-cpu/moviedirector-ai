@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { AuthorshipManifest } from '@/lib/authorship-types';
 
 export default function AuthorshipTrailPanel({
@@ -15,6 +15,13 @@ export default function AuthorshipTrailPanel({
   const [manifest, setManifest] = useState<AuthorshipManifest | null>(null);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  const copyTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     const url = watchId
@@ -23,15 +30,24 @@ export default function AuthorshipTrailPanel({
         ? `/api/projects/${projectId}/authorship-trail`
         : '';
     if (!url) return;
+    const controller = new AbortController();
+    queueMicrotask(() => {
+      setError('');
+      setManifest(null);
+    });
     const headers: Record<string, string> = {};
     if (!watchId && token) headers.Authorization = `Bearer ${token}`;
-    fetch(url, { headers })
+    fetch(url, { headers, signal: controller.signal })
       .then(async (res) => {
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'Could not load the authorship trail');
         setManifest(data);
       })
-      .catch((err) => setError(err instanceof Error ? err.message : 'Trail unavailable'));
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setError(err instanceof Error ? err.message : 'Trail unavailable');
+      });
+    return () => controller.abort();
   }, [projectId, token, watchId]);
 
   function downloadManifest() {
@@ -47,9 +63,15 @@ export default function AuthorshipTrailPanel({
 
   async function copyFingerprint() {
     if (!manifest) return;
-    await navigator.clipboard.writeText(manifest.fingerprint.value);
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1600);
+    try {
+      if (!navigator.clipboard?.writeText) return;
+      await navigator.clipboard.writeText(manifest.fingerprint.value);
+      setCopied(true);
+      if (copyTimerRef.current !== null) window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      // Clipboard blocked in restricted browser context
+    }
   }
 
   function openCertificate() {
