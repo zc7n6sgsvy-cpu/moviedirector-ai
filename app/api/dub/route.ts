@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
+import Project from '@/models/Project';
 import { requireAuth } from '@/lib/auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
 import { verifyProjectAccess } from '@/lib/project-auth';
@@ -148,10 +149,23 @@ export async function POST(req: NextRequest) {
     const previousTracks = shot.voiceTracks || [];
     const preservedTracks = (updatedShot.voiceTracks || []).filter((t) => t.id !== track.id);
 
+    // Persist only this shot's voice fields server-side; visuals and all other shots stay untouched.
+    const projectUpdate = await Project.updateOne(
+      { _id: projectId, userId: auth.userId, 'shots.id': shotId },
+      {
+        $set: {
+          'shots.$.voiceAudioUrl': updatedShot.voiceAudioUrl,
+          'shots.$.voiceTracks': updatedShot.voiceTracks,
+        },
+      }
+    );
+    const projectSaved = projectUpdate.matchedCount > 0;
+
     const refreshed = await User.findById(auth.userId).select('creditBalance');
     return NextResponse.json({
       audioUrl,
       persisted,
+      projectSaved,
       mode,
       voice,
       voiceSource: resolved.source,

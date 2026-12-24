@@ -12,6 +12,14 @@ import {
   InsufficientCreditsError,
 } from '@/lib/billing';
 import { getPlan, speechCredits } from '@/lib/plans';
+import { NON_SPEAKING_MESSAGE } from '@/lib/voice-tts';
+import { loadLibraryVoices } from '@/lib/voice-library';
+import {
+  isNonSpeakingCharacter,
+  resolveCharacterVoice,
+  type VoiceLockCharacter,
+} from '@/lib/voice-lock';
+import type { Shot } from '@/lib/types';
 
 export const maxDuration = 60;
 
@@ -40,12 +48,13 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { text, voice, styleHint, projectId, shotId } = body as {
+  const { text, voice, styleHint, projectId, shotId, characterId } = body as {
     text?: string;
     voice?: string;
     styleHint?: string;
     projectId?: string;
     shotId?: string;
+    characterId?: string;
   };
 
   if (!text?.trim()) return NextResponse.json({ error: 'text required' }, { status: 400 });
@@ -53,6 +62,47 @@ export async function POST(req: NextRequest) {
 
   const access = await verifyProjectAccess(auth.userId, projectId);
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
+
+  const project = access.project as { shots?: Shot[]; characters?: VoiceLockCharacter[] };
+  const cast = (project.characters || []) as VoiceLockCharacter[];
+  const shots = (project.shots || []) as Shot[];
+  const shot = shotId ? shots.find((s) => s.id === shotId) : undefined;
+
+  let character: VoiceLockCharacter | null = null;
+  if (characterId) {
+    character = cast.find((c) => c.id === characterId) || null;
+    if (!character) {
+      return NextResponse.json({ error: 'Character not found in project' }, { status: 404 });
+    }
+  } else if (shot?.characterIds?.length) {
+    const tagged = shot.characterIds
+      .map((id) => cast.find((c) => c.id === id))
+      .filter(Boolean) as VoiceLockCharacter[];
+    character = tagged.find((c) => !isNonSpeakingCharacter(c)) || tagged[0] || null;
+  }
+
+  if (isNonSpeakingCharacter(character)) {
+    return NextResponse.json(
+      { error: NON_SPEAKING_MESSAGE, code: 'NON_SPEAKING_CHARACTER', characterId: character?.id },
+      { status: 400 }
+    );
+  }
+
+  let effectiveVoice = voice;
+  let effectiveStyleHint = styleHint;
+  if (!effectiveVoice && character) {
+    const library = await loadLibraryVoices(auth.userId);
+    const resolved = resolveCharacterVoice({
+      character,
+      shotOverride: shot?.voiceOverrideId,
+      library,
+    });
+    effectiveVoice = resolved.voiceId || 'ara';
+    if (!effectiveStyleHint && resolved.styleHint) {
+      effectiveStyleHint = resolved.styleHint;
+    }
+  }
+  const finalVoice = effectiveVoice || 'ara';
 
   const credits = speechCredits();
   let chargedAmount = 0;
@@ -62,14 +112,14 @@ export async function POST(req: NextRequest) {
       projectId,
       shotId,
       description: `TTS voice line (${credits} credits)`,
-      metadata: { kind: 'speech', voice: voice || 'ara' },
+      metadata: { kind: 'speech', voice: finalVoice, characterId: character?.id },
     });
     chargedAmount = credits;
 
     const { buffer, contentType } = await generateSpeech({
       text: text.trim().slice(0, 4000),
-      voice: voice || 'ara',
-      styleHint,
+      voice: finalVoice,
+      styleHint: effectiveStyleHint,
     });
 
     let audioUrl: string;
@@ -97,7 +147,8 @@ export async function POST(req: NextRequest) {
       persisted,
       creditsCharged: chargedAmount,
       creditBalance: refreshed?.creditBalance ?? null,
-      voice: voice || 'ara',
+      voice: finalVoice,
+      characterId: character?.id,
     });
   } catch (err) {
     if (chargedAmount > 0) {

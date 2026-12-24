@@ -213,7 +213,8 @@ export function attachVoiceTrack<T extends Pick<Shot, 'id' | 'voiceAudioUrl' | '
     if (shot.id !== shotId) return shot;
     const existing = shot.voiceTracks || [];
     const sameKey = (t: ShotVoiceTrack) =>
-      track.characterId ? t.characterId === track.characterId : !t.characterId && t.text === track.text;
+      t.id === track.id ||
+      (track.characterId ? t.characterId === track.characterId : !t.characterId && t.text === track.text);
     const next = [...existing.filter((t) => !sameKey(t)), track];
     return { ...shot, voiceTracks: next, voiceAudioUrl: track.audioUrl };
   });

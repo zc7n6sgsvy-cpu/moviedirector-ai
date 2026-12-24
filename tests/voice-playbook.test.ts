@@ -412,11 +412,78 @@ describe('voice playbook: API routes (stubbed xAI, in-memory Mongo)', () => {
     assert.equal(data.preserved.visuals, true);
     assert.equal(data.preserved.otherShots, true);
 
+    assert.equal(data.projectSaved, true);
+
+    // Server-side persistence: verify MongoDB Project saved shot s1's voice fields while keeping visuals & other shots intact
+    const Project = (await import('../models/Project')).default;
+    const persistedDoc = await Project.findById(projectId).lean();
+    assert.ok(persistedDoc);
+    const s1After = (persistedDoc.shots as Array<Record<string, unknown>>).find((s) => s.id === 's1');
+    const s2After = (persistedDoc.shots as Array<Record<string, unknown>>).find((s) => s.id === 's2');
+    assert.equal(s1After?.voiceAudioUrl, data.audioUrl);
+    assert.equal((s1After?.voiceTracks as unknown[])?.length, 1);
+    assert.equal(s2After?.voiceAudioUrl, undefined);
+
+    // Re-dubbing with explicit lineId replaces that line in-place without duplicating
+    const firstTrackId = data.shotUpdate.voiceTracks[0].id as string;
+    const redubRes = await POST(
+      req('/api/dub', 'POST', {
+        projectId,
+        shotId: 's1',
+        characterId: 'c-mira',
+        lineId: firstTrackId,
+        text: 'We roll at sunrise.',
+        mode: 'dub',
+        startSec: 1,
+        endSec: 3,
+      })
+    );
+    const redubData = await redubRes.json();
+    assert.equal(redubRes.status, 200, JSON.stringify(redubData));
+    assert.equal(redubData.projectSaved, true);
+    assert.equal(redubData.shotUpdate.voiceTracks.length, 1);
+    assert.equal(redubData.shotUpdate.voiceTracks[0].id, firstTrackId);
+    assert.equal(redubData.shotUpdate.voiceTracks[0].text, 'We roll at sunrise.');
+
     // Same character in a later shot keeps the same locked voice
     const res3 = await POST(req('/api/dub', 'POST', { projectId, shotId: 's3', text: 'Again.' }));
     const data3 = await res3.json();
     assert.equal(data3.voice, 'leo');
     assert.equal(data3.characterId, 'c-mira');
+  });
+
+  it('/api/generate/speech refuses non-speaking characters without charging or calling xAI', async () => {
+    const { POST } = await import('../app/api/generate/speech/route');
+    const User = (await import('../models/User')).default;
+    const beforeBal = (await User.findById(userId))!.creditBalance!;
+    let fetchCalled = false;
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = (async () => {
+      fetchCalled = true;
+      return new Response(new Uint8Array([0xff, 0xfb, 0x90, 0x00]), { status: 200, headers: { 'content-type': 'audio/mpeg' } });
+    }) as typeof fetch;
+    try {
+      // Explicit non-speaking characterId
+      const res1 = await POST(req('/api/generate/speech', 'POST', { projectId, characterId: 'c-pip', text: 'Pip speaks' }));
+      const data1 = await res1.json();
+      assert.equal(res1.status, 400);
+      assert.equal(data1.code, 'NON_SPEAKING_CHARACTER');
+
+      // Shot whose only tagged character is non-speaking
+      const res2 = await POST(req('/api/generate/speech', 'POST', { projectId, shotId: 's2', text: 'Pip speaks in s2' }));
+      const data2 = await res2.json();
+      assert.equal(res2.status, 400);
+      assert.equal(data2.code, 'NON_SPEAKING_CHARACTER');
+
+      // Unknown characterId returns 404 before charging
+      const res3 = await POST(req('/api/generate/speech', 'POST', { projectId, characterId: 'c-ghost', text: 'Ghost' }));
+      assert.equal(res3.status, 404);
+
+      assert.equal(fetchCalled, false);
+      assert.equal((await User.findById(userId))!.creditBalance!, beforeBal);
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   });
 
   it('/api/dub refuses a shot whose only tagged character is non-speaking', async () => {
@@ -487,6 +554,15 @@ describe('voice playbook: API routes (stubbed xAI, in-memory Mongo)', () => {
     const jo = await joRes.json();
     assert.equal(jo.voice, 'sal');
     assert.equal(jo.voiceSource, 'library-association');
+    assert.equal(jo.projectSaved, true);
+    assert.equal(jo.shotUpdate.voiceTracks.length, 2);
+    assert.equal(jo.preserved.otherCharacterTracks, 1);
+    const ProjectModel = (await import('../models/Project')).default;
+    const savedAfterJo = await ProjectModel.findById(projectId).lean();
+    const s1Tracks = ((savedAfterJo?.shots as Array<Record<string, unknown>>)?.find((s) => s.id === 's1')?.voiceTracks || []) as Array<{ characterId?: string }>;
+    assert.equal(s1Tracks.length, 2);
+    assert.ok(s1Tracks.some((t) => t.characterId === 'c-mira'));
+    assert.ok(s1Tracks.some((t) => t.characterId === 'c-jo'));
 
     const del = await voices.DELETE(req(`/api/voices?id=${id}`, 'DELETE'));
     assert.equal(del.status, 200);
