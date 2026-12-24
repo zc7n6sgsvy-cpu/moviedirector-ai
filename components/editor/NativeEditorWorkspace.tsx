@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { upload } from '@vercel/blob/client';
 import { useSearchParams } from 'next/navigation';
 import AgentPromptBar from '@/components/editor/AgentPromptBar';
 import CompareVideoPlayer, { type CompareMode } from '@/components/editor/CompareVideoPlayer';
@@ -30,15 +31,17 @@ import {
 } from '@/lib/editor/preview-messages';
 import { getSampleAnalysis, SAMPLE_SOURCE } from '@/lib/editor/sample-analysis';
 import { splitShotAt } from '@/lib/editor/shot-cuts';
+import { VERCEL_DIRECT_UPLOAD_THRESHOLD_BYTES } from '@/lib/editor/delivery-limits';
 import type {
   AgentEditPlan,
+  EditorCharacterLock,
   EditorProjectState,
   NormalizedBBox,
   EditLayer,
   ShotAnalysis,
   VideoAnalysisIR,
 } from '@/lib/editor/types';
-import { isExecutionMode, LOCAL_FFMPEG_BADGE } from '@/lib/editor/types';
+import { isExecutionMode, LOCAL_FFMPEG_BADGE, parseCharacterLocks } from '@/lib/editor/types';
 
 const STARTER_PROMPTS = [
   { label: 'Relight shot 1 with warm golden hour', prompt: 'relight shot 1 warm golden hour' },
@@ -46,6 +49,70 @@ const STARTER_PROMPTS = [
   { label: 'Slowly zoom in on shot 3', prompt: 'zoom in slowly on shot 3' },
   { label: 'Make it widescreen 2.35:1', prompt: 'crop to widescreen 2.35:1' },
 ];
+
+const LARGE_CLIP_PREVIEW_NOTICE =
+  'This clip is larger than 4 MB and direct upload storage is not available right now, so it opened in Browser Preview mode. You can still play it, detect shots, and plan edits.';
+
+type EditorOutput = {
+  url: string | null;
+  data: Record<string, unknown>;
+  delivery: 'stream' | 'blob' | 'base64' | 'none';
+};
+
+/**
+ * Read an /api/editor/apply or /api/editor/export response in any delivery mode:
+ *  1. binary video/mp4 stream -> object URL
+ *  2. JSON outputUrl (Vercel Blob) -> use the URL directly
+ *  3. JSON outputBase64 -> object URL from base64
+ */
+async function readEditorOutput(res: Response): Promise<EditorOutput> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
+  if (contentType.startsWith('video/')) {
+    const blob = await res.blob();
+    let meta: Record<string, unknown> = {};
+    const rawMeta = res.headers.get('x-editor-meta');
+    if (rawMeta) {
+      try {
+        meta = JSON.parse(rawMeta) as Record<string, unknown>;
+      } catch {
+        meta = {};
+      }
+    }
+    return { url: URL.createObjectURL(blob), data: { status: 'ok', ...meta }, delivery: 'stream' };
+  }
+  const data = (await res.json().catch(() => ({}) as Record<string, unknown>)) as Record<string, unknown>;
+  const mime = typeof data.mimeType === 'string' ? data.mimeType : 'video/mp4';
+  if (typeof data.outputUrl === 'string' && data.outputUrl) return { url: data.outputUrl, data, delivery: 'blob' };
+  if (typeof data.outputBase64 === 'string' && data.outputBase64) {
+    return { url: base64ToUrl(data.outputBase64, mime), data, delivery: 'base64' };
+  }
+  return { url: null, data, delivery: 'none' };
+}
+
+/** Map a Character Bank row (GET /api/banks/characters) into an editor Character Lock. */
+function bankRowToLock(row: unknown): EditorCharacterLock | null {
+  if (!row || typeof row !== 'object') return null;
+  const item = row as Record<string, unknown>;
+  const plates = Array.isArray(item.plates) ? (item.plates as Array<Record<string, unknown>>) : [];
+  const wardrobeStates = Array.isArray(item.wardrobeStates) ? (item.wardrobeStates as Array<Record<string, unknown>>) : [];
+  const firstPlate = plates.find((plate) => plate && typeof plate.imageUrl === 'string');
+  const wardrobe = wardrobeStates
+    .map((state) => (state && (typeof state.notes === 'string' ? state.notes : typeof state.label === 'string' ? state.label : '')))
+    .filter(Boolean)
+    .join('; ');
+  const [lock] = parseCharacterLocks([
+    {
+      id: item.id ?? item._id,
+      name: item.name,
+      role: item.role,
+      description: item.description,
+      wardrobe: wardrobe || undefined,
+      doNotChange: item.doNotChange,
+      referenceImageUrl: firstPlate?.imageUrl,
+    },
+  ]);
+  return lock || null;
+}
 
 function base64ToUrl(base64: string, mime = 'video/mp4') {
   const binary = atob(base64);
@@ -84,6 +151,120 @@ export default function NativeEditorWorkspace() {
   const previewAbortRef = useRef<AbortController | null>(null);
   const previewSeqRef = useRef(0);
   const lastExportKindRef = useRef<'master' | '16:9' | '2.35:1' | '9:16' | 'split_compare'>('master');
+  const [characterBank, setCharacterBank] = useState<EditorCharacterLock[]>([]);
+  const [adhocLocks, setAdhocLocks] = useState<EditorCharacterLock[]>([]);
+  const [lockedIds, setLockedIds] = useState<string[]>([]);
+  const [lockFormOpen, setLockFormOpen] = useState(false);
+  const [lockName, setLockName] = useState('');
+  const [lockWardrobe, setLockWardrobe] = useState('');
+  const [lockDoNotChange, setLockDoNotChange] = useState('');
+  /** Local files over 4 MB that could not be uploaded directly: never re-sent as multipart. */
+  const localOnlyLargeRef = useRef(false);
+
+  const lockCandidates = useMemo(() => {
+    const seen = new Set<string>();
+    return [...characterBank, ...adhocLocks].filter((lock) => (seen.has(lock.id) ? false : (seen.add(lock.id), true)));
+  }, [characterBank, adhocLocks]);
+  const lockedCharacters = useMemo(
+    () => lockCandidates.filter((lock) => lockedIds.includes(lock.id)),
+    [lockCandidates, lockedIds]
+  );
+  const lockedCharactersRef = useRef<EditorCharacterLock[]>([]);
+  lockedCharactersRef.current = lockedCharacters;
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/banks/characters', { credentials: 'same-origin' });
+        if (!res.ok) return; // 401 when signed out, or any other error: Character Lock still works ad hoc.
+        const data = (await res.json().catch(() => null)) as { items?: unknown[] } | null;
+        if (cancelled || !data || !Array.isArray(data.items)) return;
+        setCharacterBank(data.items.map(bankRowToLock).filter((lock): lock is EditorCharacterLock => Boolean(lock)).slice(0, 24));
+      } catch {
+        // Ignore network errors; ad-hoc locks remain available.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  function persistLocks(ids: string[]) {
+    const locks = lockCandidates.filter((lock) => ids.includes(lock.id));
+    lockedCharactersRef.current = locks;
+    setState((current) => {
+      if (!current) return current;
+      const next = { ...current };
+      if (locks.length) next.lockedCharacters = locks;
+      else delete next.lockedCharacters;
+      return next;
+    });
+  }
+
+  function toggleLock(id: string) {
+    const next = lockedIds.includes(id) ? lockedIds.filter((row) => row !== id) : [...lockedIds, id].slice(0, 12);
+    setLockedIds(next);
+    persistLocks(next);
+  }
+
+  function addAdhocLock() {
+    const name = lockName.trim();
+    if (!name) return;
+    const constraints = lockDoNotChange
+      .split(/[,;]/)
+      .map((row) => row.trim())
+      .filter(Boolean);
+    const [lock] = parseCharacterLocks([
+      {
+        id: `adhoc-${Date.now().toString(36)}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30)}`,
+        name,
+        wardrobe: lockWardrobe.trim() || undefined,
+        doNotChange: constraints,
+      },
+    ]);
+    if (!lock) return;
+    setAdhocLocks((current) => [...current, lock]);
+    const nextIds = lockedIds.length < 12 ? [...lockedIds, lock.id] : lockedIds;
+    setLockedIds(nextIds);
+    const locks = [...lockCandidates, lock].filter((row) => nextIds.includes(row.id));
+    lockedCharactersRef.current = locks;
+    setState((current) => (current ? { ...current, lockedCharacters: locks } : current));
+    setLockName('');
+    setLockWardrobe('');
+    setLockDoNotChange('');
+    setLockFormOpen(false);
+  }
+
+  /** Upload a large local clip straight to Blob. Returns the Blob URL, or null when unavailable. */
+  async function uploadLargeClip(file: File): Promise<string | null> {
+    try {
+      const safeName = (file.name || 'clip.mp4').replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+      const blob = await upload(`editor/uploads/${safeName}`, file, {
+        access: 'public',
+        handleUploadUrl: '/api/editor/upload-token',
+        contentType: file.type || 'video/mp4',
+        multipart: file.size > 20 * 1024 * 1024,
+      });
+      return blob?.url || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function openLargeClipLocally(file: File) {
+    setBusy('Reading clip in Browser Preview…');
+    const localUrl = URL.createObjectURL(file);
+    const analysis = await analyzeVideoInBrowser(localUrl, { clipId: 'upload' });
+    localOnlyLargeRef.current = true;
+    openClip(
+      { clipId: analysis.clipId, title: file.name || 'Uploaded clip', url: '', origin: analysis.footageOrigin },
+      analysis,
+      localUrl,
+      { file, preview: true }
+    );
+    setPreviewNotice(LARGE_CLIP_PREVIEW_NOTICE);
+  }
 
   const selectedShot = state?.analysis.shots.find((shot) => shot.shotId === selectedShotId) || null;
   const activeCount = state ? computeActiveStack(state).length : 0;
@@ -112,7 +293,8 @@ export default function NativeEditorWorkspace() {
       setSourceFile(opts.file || null);
       setSample(Boolean(opts.sample));
       setRemoteUrl(opts.remoteUrl ?? null);
-      setState(createEditorProjectState({ source, analysis }));
+      const fresh = createEditorProjectState({ source, analysis });
+      setState(lockedCharactersRef.current.length ? { ...fresh, lockedCharacters: lockedCharactersRef.current } : fresh);
       setSelectedShotId(analysis.shots[0]?.shotId || null);
       setEditedUrl(null);
       setPlan(null);
@@ -133,6 +315,46 @@ export default function NativeEditorWorkspace() {
     setRetryAction(null);
     try {
       let res: Response;
+      localOnlyLargeRef.current = false;
+      if (opts.file && opts.file.size > VERCEL_DIRECT_UPLOAD_THRESHOLD_BYTES) {
+        // Large clips bypass the ~4.5 MB serverless body limit via direct browser -> Blob upload.
+        setBusy('Uploading large clip…');
+        const blobUrl = await uploadLargeClip(opts.file);
+        if (!blobUrl) {
+          await openLargeClipLocally(opts.file);
+          return;
+        }
+        res = await fetch('/api/editor/analyze', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url: blobUrl }),
+        });
+        if (res.status === 413) {
+          await openLargeClipLocally(opts.file);
+          return;
+        }
+        const blobData = await res.json().catch(() => ({}) as Record<string, unknown>);
+        const localUrl = URL.createObjectURL(opts.file);
+        if (blobData.status === 'client_preview_only' || !blobData.analysis) {
+          setBusy('Reading clip in Browser Preview…');
+          const analysis = await analyzeVideoInBrowser(localUrl, { clipId: 'upload' });
+          openClip(
+            { clipId: analysis.clipId, title: opts.file.name || 'Uploaded clip', url: blobUrl, origin: analysis.footageOrigin },
+            analysis,
+            localUrl,
+            { remoteUrl: blobUrl, preview: true }
+          );
+          return;
+        }
+        if (!res.ok) throw new Error(friendlyEditorError(blobData.error, 'Could not open this clip. Please try again.'));
+        openClip(
+          { ...(blobData.source as EditorProjectState['source']), title: opts.file.name || 'Uploaded clip' },
+          blobData.analysis as VideoAnalysisIR,
+          localUrl,
+          { remoteUrl: blobUrl, preview: blobData.previewFallback === true }
+        );
+        return;
+      }
       if (opts.file) {
         const form = new FormData();
         form.set('file', opts.file);
@@ -222,6 +444,7 @@ export default function NativeEditorWorkspace() {
           currentSelection: selection,
           currentLayers: state.editLayers,
           genre,
+          lockedCharacters,
           styleProfile:
             state.analysis.styleProfile && state.analysis.styleProfile !== 'unspecified'
               ? state.analysis.styleProfile
@@ -254,6 +477,12 @@ export default function NativeEditorWorkspace() {
       }
       const payloadLayers = pendingLayer ? [...layers, pendingLayer] : layers;
       const layer = pendingLayer || payloadLayers[payloadLayers.length - 1];
+      const locks = lockedCharactersRef.current;
+      if (sourceFile && localOnlyLargeRef.current) {
+        setBrowserPreview(true);
+        setPreviewNotice(LARGE_CLIP_PREVIEW_NOTICE);
+        return { status: 'client_preview_only' as const, data: { status: 'client_preview_only' } };
+      }
       let res: Response;
       if (sourceFile) {
         const form = new FormData();
@@ -262,6 +491,7 @@ export default function NativeEditorWorkspace() {
         form.set('layer', JSON.stringify(layer));
         form.set('layers', JSON.stringify(payloadLayers));
         form.set('finishing', JSON.stringify(target.finishing));
+        if (locks.length) form.set('lockedCharacters', JSON.stringify(locks));
         res = await fetch('/api/editor/apply', { method: 'POST', body: form, signal: controller.signal });
       } else {
         res = await fetch('/api/editor/apply', {
@@ -274,11 +504,13 @@ export default function NativeEditorWorkspace() {
             layer,
             layers: payloadLayers,
             finishing: target.finishing,
+            ...(locks.length ? { lockedCharacters: locks } : {}),
           }),
           signal: controller.signal,
         });
       }
-      const data = await res.json().catch(() => ({}) as Record<string, unknown>);
+      const output = await readEditorOutput(res);
+      const data = output.data;
       if (seq !== previewSeqRef.current) return { status: 'stale' as const };
       if (data.status === 'client_preview_only') {
         setBrowserPreview(true);
@@ -288,8 +520,8 @@ export default function NativeEditorWorkspace() {
       if (!res.ok && data.status !== 'preview_simulation') {
         throw new Error(friendlyEditorError(data.error, 'Could not render this edit. Please try again.'));
       }
-      if (data.outputBase64) {
-        setEditedUrl(base64ToUrl(data.outputBase64, data.mimeType));
+      if (output.url) {
+        setEditedUrl(output.url);
       }
       return { status: String(data.status || 'ok'), data };
     },
@@ -353,9 +585,10 @@ export default function NativeEditorWorkspace() {
             : current
         );
       }
-      setState((current) =>
-        current
-          ? addLayer(current, {
+      const locksForLayer = lockedCharactersRef.current;
+      setState((current) => {
+        if (!current) return current;
+        const next = addLayer(current, {
               operation: plan.operation,
               label: plan.summary.slice(0, 80),
               prompt: plan.summary,
@@ -363,12 +596,16 @@ export default function NativeEditorWorkspace() {
               targetScope: plan.targetScope,
               version: {
                 executionMode: isExecutionMode(data.executionMode) ? data.executionMode : plan.executionMode,
-                outputUrl: data.outputBase64 ? 'applied' : undefined,
+                outputUrl: data.outputBase64 || data.outputUrl || data.delivery === 'stream' ? 'applied' : undefined,
                 warnings: plan.warnings,
               },
-            })
-          : current
-      );
+            });
+        if (!locksForLayer.length) return next;
+        const layers = [...next.editLayers];
+        const lastIndex = layers.length - 1;
+        if (lastIndex >= 0) layers[lastIndex] = { ...layers[lastIndex], lockedCharacters: locksForLayer };
+        return { ...next, editLayers: layers, lockedCharacters: locksForLayer };
+      });
       setPlan(null);
     } catch (err) {
       if (!(err instanceof DOMException && err.name === 'AbortError')) {
@@ -385,6 +622,11 @@ export default function NativeEditorWorkspace() {
     setBusy('Exporting…');
     setError('');
     try {
+      if (sourceFile && localOnlyLargeRef.current) {
+        setBrowserPreview(true);
+        setError(EXPORT_UNAVAILABLE_MESSAGE);
+        return;
+      }
       let res: Response;
       if (sourceFile) {
         const form = new FormData();
@@ -404,20 +646,23 @@ export default function NativeEditorWorkspace() {
           }),
         });
       }
-      const data = await res.json().catch(() => ({}) as Record<string, unknown>);
+      const output = await readEditorOutput(res);
+      const data = output.data;
       if (data.status === 'client_preview_only' || (!res.ok && /ffmpeg/i.test(String(data.error || '')))) {
         setBrowserPreview(true);
         setError(EXPORT_UNAVAILABLE_MESSAGE);
         setRetryAction(() => () => void exportKind(kind));
         return;
       }
-      if (!res.ok || !data.outputBase64) {
+      if (!res.ok || !output.url) {
         throw new Error(friendlyEditorError(data.error, 'Export failed. Please try again.'));
       }
       setRetryAction(null);
-      const url = base64ToUrl(data.outputBase64, data.mimeType);
+      const url = output.url;
       const anchor = document.createElement('a');
       anchor.href = url;
+      if (output.delivery === 'blob') anchor.target = '_blank';
+      anchor.rel = 'noopener';
       anchor.download = `moviedirector-edit-${kind.replace(':', 'x')}.mp4`;
       anchor.click();
     } catch (err) {
@@ -625,6 +870,97 @@ export default function NativeEditorWorkspace() {
               ))}
             </select>
             <span className="text-[11px] text-white/45">{genreLook(genre).styleHint}</span>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-black/20 p-3" aria-label="Character Lock">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-xs uppercase tracking-[0.18em] text-white/50">Character Lock</span>
+              <span
+                className={`rounded-full px-2.5 py-0.5 text-[11px] ${
+                  lockedCharacters.length ? 'border border-[var(--gold)]/70 bg-[var(--gold)]/10 text-[var(--gold)]' : 'bg-white/10 text-white/60'
+                }`}
+              >
+                {lockedCharacters.length ? `🔒 ${lockedCharacters.length} locked` : 'No locks'}
+              </span>
+              <button
+                type="button"
+                className="btn-outline ml-auto rounded-full px-3 py-1 text-xs"
+                onClick={() => setLockFormOpen((value) => !value)}
+                aria-expanded={lockFormOpen}
+              >
+                {lockFormOpen ? 'Close' : '+ Add character'}
+              </button>
+            </div>
+            {lockCandidates.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {lockCandidates.map((lock) => {
+                  const active = lockedIds.includes(lock.id);
+                  return (
+                    <button
+                      key={lock.id}
+                      type="button"
+                      aria-pressed={active}
+                      title={[lock.role, lock.wardrobe ? `Wardrobe: ${lock.wardrobe}` : '', lock.doNotChange?.length ? `Do not change: ${lock.doNotChange.join(', ')}` : '']
+                        .filter(Boolean)
+                        .join(' · ') || lock.name}
+                      onClick={() => toggleLock(lock.id)}
+                      className={`rounded-full border px-3 py-1 text-xs ${
+                        active ? 'border-[var(--gold)] bg-[var(--gold)]/15 text-[var(--gold)]' : 'border-white/15 text-white/70 hover:text-white'
+                      }`}
+                    >
+                      {active ? '🔒 ' : ''}
+                      {lock.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            {lockCandidates.length === 0 && !lockFormOpen && (
+              <p className="mt-2 text-[11px] text-white/45">
+                Lock a character so edits keep their face, wardrobe, and identity. Add one here, or save characters to your Character Bank.
+              </p>
+            )}
+            {lockFormOpen && (
+              <form
+                className="mt-2 grid gap-2 sm:grid-cols-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  addAdhocLock();
+                }}
+              >
+                <input
+                  aria-label="Character name"
+                  placeholder="Name"
+                  value={lockName}
+                  maxLength={80}
+                  onChange={(event) => setLockName(event.target.value)}
+                  className="rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white"
+                />
+                <input
+                  aria-label="Wardrobe"
+                  placeholder="Wardrobe (optional)"
+                  value={lockWardrobe}
+                  maxLength={200}
+                  onChange={(event) => setLockWardrobe(event.target.value)}
+                  className="rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white"
+                />
+                <input
+                  aria-label="Do not change"
+                  placeholder="Do not change (comma separated)"
+                  value={lockDoNotChange}
+                  maxLength={400}
+                  onChange={(event) => setLockDoNotChange(event.target.value)}
+                  className="rounded-lg border border-white/15 bg-black/40 px-2.5 py-1.5 text-xs text-white"
+                />
+                <button type="submit" className="btn-gold rounded-full px-3 py-1 text-xs font-semibold text-black sm:col-span-3 sm:justify-self-start" disabled={!lockName.trim()}>
+                  Lock character
+                </button>
+              </form>
+            )}
+            {lockedCharacters.length > 0 && (
+              <p className="mt-2 text-[11px] text-white/55">
+                Locked: {lockedCharacters.map((lock) => lock.name).join(', ')}. Plans and generative edits will preserve their identity.
+              </p>
+            )}
           </div>
           <AgentPromptBar
             chips={genreLook(genre).chips}
