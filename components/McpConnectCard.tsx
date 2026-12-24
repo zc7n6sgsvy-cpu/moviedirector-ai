@@ -12,6 +12,9 @@ const TOOLS: Array<{ name: string; label: string }> = [
   { name: 'intake_script_dry_run', label: 'Enhance, finish, package, or expand a script to seasons (dry run, same result as the native studio)' },
   { name: 'plan_private_lab_seasons', label: 'Plan up to 5 private lab seasons' },
   { name: 'audit_edit_quality', label: 'Audit edit quality against industry standards' },
+  { name: 'create_universe_dry_run', label: 'Build a structured universe overview from a script, premise, or description (dry run)' },
+  { name: 'resolve_universe_refs', label: 'Resolve locked canonical universe references for generation' },
+  { name: 'generate_universe_package_dry_run', label: 'Generate an episode package that inherits locked universe assets (dry run)' },
 ];
 
 /**

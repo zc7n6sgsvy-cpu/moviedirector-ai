@@ -22,6 +22,14 @@ import type { Character, EnvironmentLocation, Project, Shot } from '@/lib/types'
 import { runScriptIntake } from '@/lib/script-intake';
 import { LAB_TIERS, normalizeLabTier, planPrivateLabSeasons, type LabTier } from '@/lib/private-lab';
 import { parseVideoAnalysisIR, type TimeRange } from '@/lib/editor/types';
+import {
+  Universe,
+  buildUniverseEpisodePackage,
+  createUniverseFromInput,
+  resolveUniverseReferences,
+  serializeUniverse,
+  type UniverseData,
+} from '@/lib/universe';
 import { buildEditQualityReport, VISUAL_FLAG_KINDS, type BridgeGapInput, type EndingHookInput, type VisualFlagInput, type VoiceCritiqueInput } from '@/lib/editor/quality-report';
 
 export const MCP_SERVER_NAME = 'moviedirector-ai';
@@ -250,6 +258,59 @@ export const MCP_TOOLS: ToolDef[] = [
         ...PROJECT_ID_PROP,
       },
       required: ['analysis'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'create_universe_dry_run',
+    title: 'Create universe (dry run)',
+    description:
+      'Deterministic Universe Builder extraction. Turns a script, premise, or freeform description into a structured universe overview with character, location, prop, rule, and timeline assets (all unlocked drafts with placeholder visual anchors). Read-only: nothing is saved, dispatched: false, no credits charged.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sourceText: { type: 'string', description: 'Script, premise, or freeform description. Max 250,000 characters.' },
+        sourceType: { type: 'string', enum: ['script', 'premise', 'freeform', 'project'], description: 'Default script.' },
+        title: { type: 'string' },
+        ...PROJECT_ID_PROP,
+      },
+      required: ['sourceText'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'resolve_universe_refs',
+    title: 'Resolve universe references',
+    description:
+      'Returns the authoritative canonical reference bundle for a universe: locked characters, locations, props, active rules and timeline, promoted reference clips, and a promptContextBlock for generation. Pass an owned universeId, or an inline universe payload. Unlocked drafts are excluded from the locked lists. Read-only.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        universeId: { type: 'string', description: 'Universe id owned by the authenticated account.' },
+        universe: { type: 'object', description: 'Inline universe payload { title?, assets: [...] } as an alternative to universeId.' },
+        ...PROJECT_ID_PROP,
+      },
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'generate_universe_package_dry_run',
+    title: 'Generate universe episode package (dry run)',
+    description:
+      'Builds a dry-run editable scene/episode package from a universe that inherits its locked cast, locations, props, rules, timeline, and reference clips, with Bridge Creator continuity cues between scene jumps. Pass an owned universeId or an inline universe payload. Always dispatched: false, creditsCharged: 0.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        universeId: { type: 'string', description: 'Universe id owned by the authenticated account.' },
+        universe: { type: 'object', description: 'Inline universe payload { title?, sourceText?, assets: [...] }.' },
+        script: { type: 'string', description: 'Optional episode script. Defaults to the universe source text.' },
+        title: { type: 'string' },
+        episodeTitle: { type: 'string' },
+        ...PROJECT_ID_PROP,
+      },
       additionalProperties: false,
     },
     annotations: READ_ONLY,
@@ -695,6 +756,126 @@ function auditEditQuality(args: Record<string, unknown>) {
   });
 }
 
+const INLINE_UNIVERSE_CATEGORIES = ['character', 'location', 'prop', 'rule', 'timeline'];
+
+function inlineUniverse(raw: Record<string, unknown>): UniverseData {
+  const assets: UniverseData['assets'] = [];
+  const list = Array.isArray(raw.assets) ? raw.assets.slice(0, 1000) : [];
+  for (const item of list) {
+    if (!isRecord(item)) continue;
+    const category = typeof item.category === 'string' && INLINE_UNIVERSE_CATEGORIES.includes(item.category) ? (item.category as UniverseData['assets'][number]['category']) : null;
+    const name = str(item.name, 120);
+    if (!category || !name) continue;
+    const va = isRecord(item.visualAnchor) ? item.visualAnchor : {};
+    const clips = Array.isArray(item.referenceClips)
+      ? item.referenceClips
+          .filter(isRecord)
+          .filter((c) => typeof c.url === 'string' && /^https:\/\//i.test(c.url))
+          .slice(0, 12)
+          .map((c) => ({ url: String(c.url).slice(0, 2000), promotedAt: typeof c.promotedAt === 'string' ? c.promotedAt : '', ...(typeof c.clipId === 'string' ? { clipId: c.clipId.slice(0, 120) } : {}), ...(typeof c.note === 'string' ? { note: c.note.slice(0, 300) } : {}) }))
+      : [];
+    const version = num(item.canonicalVersion);
+    assets.push({
+      id: str(item.id, 120) || category + '-' + assets.length,
+      category,
+      name,
+      summary: typeof item.summary === 'string' ? item.summary.slice(0, 2000) : '',
+      visualAnchor: {
+        description: typeof va.description === 'string' ? va.description.slice(0, 2000) : '',
+        imageUrl: typeof va.imageUrl === 'string' && /^https:\/\//i.test(va.imageUrl) ? va.imageUrl.slice(0, 2000) : null,
+        placeholder: !(typeof va.imageUrl === 'string' && /^https:\/\//i.test(va.imageUrl)),
+      },
+      locked: item.locked === true,
+      canonicalVersion: version !== undefined && Number.isInteger(version) && version >= 1 ? version : 1,
+      referenceClips: clips,
+      constraints: strList(item.constraints, 20, 300) || [],
+      ...(item.isPocketDimension === true && (category === 'timeline' || category === 'rule') ? { isPocketDimension: true } : {}),
+      updatedAt: typeof item.updatedAt === 'string' ? item.updatedAt : '',
+    });
+  }
+  const sourceType = typeof raw.sourceType === 'string' && ['script', 'premise', 'freeform', 'project'].includes(raw.sourceType) ? (raw.sourceType as UniverseData['sourceType']) : 'script';
+  return {
+    title: str(raw.title, 120) || 'Untitled Universe',
+    sourceType,
+    sourceText: typeof raw.sourceText === 'string' ? raw.sourceText.slice(0, 250_000) : '',
+    assets,
+    allowTrainingLog: false,
+    visibility: 'private',
+    status: 'draft',
+  };
+}
+
+class UniverseLookupError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+async function universeForMcp(args: Record<string, unknown>, ctx: ToolContext): Promise<{ universe: UniverseData; source: 'owned' | 'inline' }> {
+  if (args.universeId !== undefined && args.universeId !== null && args.universeId !== '') {
+    if (typeof args.universeId !== 'string' || !/^[a-f0-9]{24}$/i.test(args.universeId.trim())) throw new UniverseLookupError('Universe not found', 404);
+    try {
+      const { default: dbConnect } = await import('@/lib/mongodb');
+      await dbConnect();
+    } catch {
+      throw new UniverseLookupError('Universe lookup unavailable', 503);
+    }
+    const doc = await Universe.findOne({ _id: args.universeId.trim(), userId: ctx.user.userId });
+    if (!doc) throw new UniverseLookupError('Universe not found', 404);
+    return { universe: serializeUniverse(doc), source: 'owned' };
+  }
+  if (isRecord(args.universe)) return { universe: inlineUniverse(args.universe), source: 'inline' };
+  throw new McpParamError('Provide universeId (owned) or an inline universe payload');
+}
+
+function createUniverseDryRun(args: Record<string, unknown>) {
+  if (typeof args.sourceText !== 'string') throw new McpParamError('sourceText is required');
+  const created = createUniverseFromInput({ title: args.title, sourceType: args.sourceType, sourceText: args.sourceText });
+  if (!created.ok) throw new McpParamError(created.error);
+  const u = created.universe;
+  return {
+    ok: true,
+    readOnly: true,
+    persisted: false,
+    universe: u,
+    counts: Object.fromEntries(INLINE_UNIVERSE_CATEGORIES.map((c) => [c, u.assets.filter((a) => a.category === c).length])),
+    dispatched: false,
+    dryRun: true,
+    creditsCharged: 0,
+    nativeStudioAvailable: true,
+    outsideAiRequired: false,
+  };
+}
+
+async function resolveUniverseRefsTool(args: Record<string, unknown>, ctx: ToolContext) {
+  try {
+    const { universe, source } = await universeForMcp(args, ctx);
+    return { ok: true, readOnly: true, source, references: resolveUniverseReferences(universe), dispatched: false, dryRun: true, creditsCharged: 0 };
+  } catch (err) {
+    if (err instanceof UniverseLookupError) return { ok: false, error: err.message, status: err.status };
+    throw err;
+  }
+}
+
+async function generateUniversePackageTool(args: Record<string, unknown>, ctx: ToolContext) {
+  let loaded: { universe: UniverseData; source: 'owned' | 'inline' };
+  try {
+    loaded = await universeForMcp(args, ctx);
+  } catch (err) {
+    if (err instanceof UniverseLookupError) return { ok: false, error: err.message, status: err.status };
+    throw err;
+  }
+  const built = buildUniverseEpisodePackage(loaded.universe, {
+    script: typeof args.script === 'string' ? args.script : undefined,
+    title: typeof args.title === 'string' ? args.title : undefined,
+    episodeTitle: typeof args.episodeTitle === 'string' ? args.episodeTitle : undefined,
+  });
+  if (!built.ok) throw new McpParamError(built.error);
+  return { ok: true, readOnly: true, persisted: false, source: loaded.source, package: built.package, dispatched: false, dryRun: true, creditsCharged: 0 };
+}
+
 export async function callMcpTool(
   name: string,
   args: Record<string, unknown>,
@@ -728,6 +909,15 @@ export async function callMcpTool(
       break;
     case 'audit_edit_quality':
       result = auditEditQuality(args);
+      break;
+    case 'create_universe_dry_run':
+      result = createUniverseDryRun(args);
+      break;
+    case 'resolve_universe_refs':
+      result = await resolveUniverseRefsTool(args, ctx);
+      break;
+    case 'generate_universe_package_dry_run':
+      result = await generateUniversePackageTool(args, ctx);
       break;
     default:
       throw new McpParamError('Unknown tool: ' + name);
