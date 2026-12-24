@@ -285,4 +285,79 @@ describe('Hardened API routes return 400 on malformed JSON or invalid IDs (never
     );
     assert.equal(rImport.status, 400);
   });
+
+  it('POST /api/render, /api/publish, /api/feed/comments, and /api/messages reject malformed and non-object JSON with 400', async () => {
+    const authHeader = { Authorization: `Bearer ${token}` };
+    const nullJson = (url: string) =>
+      new NextRequest(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...authHeader },
+        body: 'null',
+      });
+
+    const { POST: postRender } = await import('../app/api/render/route');
+    assert.equal((await postRender(badJsonRequest('http://localhost/api/render', 'POST', authHeader))).status, 400);
+    assert.equal((await postRender(nullJson('http://localhost/api/render'))).status, 400);
+
+    const { POST: postPublish } = await import('../app/api/publish/route');
+    assert.equal((await postPublish(badJsonRequest('http://localhost/api/publish', 'POST', authHeader))).status, 400);
+    assert.equal((await postPublish(nullJson('http://localhost/api/publish'))).status, 400);
+
+    const { POST: postComment } = await import('../app/api/feed/comments/route');
+    assert.equal((await postComment(nullJson('http://localhost/api/feed/comments'))).status, 400);
+    assert.equal((await postComment(arrayJsonRequest('http://localhost/api/feed/comments', 'POST', authHeader))).status, 400);
+
+    const { POST: postMessage } = await import('../app/api/messages/route');
+    assert.equal((await postMessage(nullJson('http://localhost/api/messages'))).status, 400);
+    assert.equal((await postMessage(arrayJsonRequest('http://localhost/api/messages', 'POST', authHeader))).status, 400);
+  });
+
+  it('POST /api/commercials, PATCH /api/commercials/[id], POST /api/banks/*, and POST /api/training/feedback reject non-object JSON with 400', async () => {
+    const authHeader = { Authorization: `Bearer ${token}` };
+    const validId = '507f1f77bcf86cd799439011';
+    const nullJson = (url: string, method = 'POST') =>
+      new NextRequest(url, {
+        method,
+        headers: { 'content-type': 'application/json', ...authHeader },
+        body: 'null',
+      });
+
+    const { POST: postCommercial } = await import('../app/api/commercials/route');
+    assert.equal((await postCommercial(nullJson('http://localhost/api/commercials'))).status, 400);
+
+    const { PATCH: patchCommercial } = await import('../app/api/commercials/[id]/route');
+    assert.equal(
+      (
+        await patchCommercial(nullJson(`http://localhost/api/commercials/${validId}`, 'PATCH'), {
+          params: Promise.resolve({ id: validId }),
+        })
+      ).status,
+      400
+    );
+
+    const { POST: postChar } = await import('../app/api/banks/characters/route');
+    assert.equal((await postChar(arrayJsonRequest('http://localhost/api/banks/characters', 'POST', authHeader))).status, 400);
+
+    const { POST: postLoc } = await import('../app/api/banks/locations/route');
+    assert.equal((await postLoc(nullJson('http://localhost/api/banks/locations'))).status, 400);
+
+    const { POST: postProp } = await import('../app/api/banks/props/route');
+    assert.equal((await postProp(arrayJsonRequest('http://localhost/api/banks/props', 'POST', authHeader))).status, 400);
+
+    const { POST: postFeedback } = await import('../app/api/training/feedback/route');
+    assert.equal((await postFeedback(nullJson('http://localhost/api/training/feedback'))).status, 400);
+  });
+
+  it('POST /api/first-ad handles null/non-object JSON gracefully without crashing', async () => {
+    const authHeader = { Authorization: `Bearer ${token}` };
+    const { POST: postFirstAd } = await import('../app/api/first-ad/route');
+    const res = await postFirstAd(
+      new NextRequest('http://localhost/api/first-ad', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...authHeader },
+        body: 'null',
+      })
+    );
+    assert.equal(res.status, 200);
+  });
 });

@@ -8,6 +8,7 @@ import { dbUnavailablePayload, isDbUnavailable } from '@/lib/db-errors';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
 import { clampInt } from '@/lib/input';
 import { isValidObjectId } from '@/lib/ids';
+import { readJsonObject } from '@/lib/request-json';
 
 function serializeCommercial(doc: object) {
   return serializeDoc(doc);
@@ -32,12 +33,9 @@ export async function POST(req: NextRequest) {
   const auth = requireAuth(req);
   if ('error' in auth) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
-  let body: Record<string, unknown>;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.data;
 
   const title = typeof body.title === 'string' ? body.title.trim() : '';
   const sponsorName = typeof body.sponsorName === 'string' ? body.sponsorName.trim() : '';

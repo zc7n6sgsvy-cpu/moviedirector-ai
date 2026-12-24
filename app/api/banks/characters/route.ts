@@ -5,6 +5,7 @@ import CharacterBank from '@/models/CharacterBank';
 import { sanitizeCharacterBankInput } from '@/lib/identity-banks';
 import { serializeDoc } from '@/lib/serialize';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
+import { readJsonObject } from '@/lib/request-json';
 
 export async function GET(req: NextRequest) {
   const auth = requireAuth(req);
@@ -20,12 +21,9 @@ export async function POST(req: NextRequest) {
   const limited = await rateLimit(`banks-char:${auth.userId}:${clientIp(req)}`, 60, 60 * 60 * 1000);
   if (!limited.ok) return NextResponse.json({ error: 'Rate limit exceeded' }, { status: 429 });
 
-  let body: Record<string, unknown>;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: 'Invalid JSON body' }, { status: 400 });
-  }
+  const parsed = await readJsonObject(req);
+  if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
+  const body = parsed.data;
 
   try {
     const data = sanitizeCharacterBankInput(body);
