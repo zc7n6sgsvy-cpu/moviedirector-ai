@@ -23,7 +23,7 @@ type Props = {
     freeVideosRemaining: number;
     sampleOutcome?: string;
   }) => void;
-  onStartTrial: (mode: 'platform' | 'stripe') => Promise<void>;
+  onStartTrial: (mode: 'platform' | 'stripe', plan?: 'creator' | 'pro' | 'studio') => Promise<void>;
   onOpenBilling: () => void;
 };
 
@@ -101,7 +101,7 @@ export default function FirstCutWalkthrough({
           ? 'Resuming your First Cut sample'
           : data.alreadyCompleted
             ? 'Opening your completed First Cut'
-            : 'First Cut project ready — generate free frames & clips'
+            : 'First Cut project ready — preview the $0 sample'
       );
 
       onProjectReady(data.project, {
@@ -142,7 +142,7 @@ export default function FirstCutWalkthrough({
         </button>
 
         <div className="uppercase tracking-[3px] text-xs text-[var(--gold)] mb-2">
-          FREE FIRST CUT · NO CARD
+          FIRST CUT · $0 PRE-RENDERED SAMPLE
         </div>
         <div className="font-display text-3xl md:text-4xl tracking-tight mb-2">
           {step === 'done_offer' ? 'Your sample journey' : 'Direct a free sample'}
@@ -217,7 +217,7 @@ export default function FirstCutWalkthrough({
               </button>
             </div>
             <p className="text-[11px] text-white/35 mt-4">
-              Includes 5 free frames + 3 free Grok video clips. Pre-production (shots, cast, style)
+              Plan your shots, then preview the $0 pre-rendered sample. Pre-production (shots, cast, style)
               stays free forever.
             </p>
           </div>
@@ -238,21 +238,21 @@ export default function FirstCutWalkthrough({
             <div className="flex flex-col sm:flex-row gap-3">
               <button
                 disabled={!!trialBusy || userState?.hasUsedTrial}
-                onClick={() => startTrial('platform')}
+                onClick={() => startTrial('stripe')}
                 className="btn-gold px-6 py-3 rounded-2xl text-black text-sm disabled:opacity-40"
               >
                 {trialBusy === 'platform'
                   ? 'Starting…'
                   : userState?.hasUsedTrial
                     ? 'Trial already used'
-                    : 'Start 7-day free trial (no card)'}
+                    : 'Start $9 / 10-day mini-trial'}
               </button>
               <button
                 disabled={!!trialBusy}
                 onClick={() => startTrial('stripe')}
                 className="btn-outline px-6 py-3 rounded-2xl text-sm disabled:opacity-40"
               >
-                {trialBusy === 'stripe' ? 'Redirecting…' : 'Trial with Stripe (card, $0 today)'}
+                {trialBusy === 'stripe' ? 'Redirecting…' : 'See how the $9 mini-trial works'}
               </button>
               <button onClick={onOpenBilling} className="btn-ghost px-4 py-3 text-sm">
                 See paid plans

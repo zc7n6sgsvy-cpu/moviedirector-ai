@@ -520,7 +520,8 @@ export default function MovieDirector() {
     } catch {}
   }
 
-  async function startTrial(mode: 'platform' | 'stripe') {
+  async function startTrial(mode: 'platform' | 'stripe', plan?: 'creator' | 'pro' | 'studio') {
+    void mode; // the no-card platform trial is disabled; always use $9 Checkout
     if (!token) {
       setShowAuthModal(true);
       return;
@@ -532,7 +533,7 @@ export default function MovieDirector() {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ mode }),
+        body: JSON.stringify({ mode: 'stripe', plan: plan || 'creator' }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -540,13 +541,6 @@ export default function MovieDirector() {
           toast.error(data.error);
           setCurrentView('billing');
           return;
-        }
-        if (data.code === 'STRIPE_NOT_CONFIGURED' || data.code === 'PRICE_NOT_CONFIGURED') {
-          // Fallback to platform trial
-          if (mode === 'stripe') {
-            toast.message('Stripe trial not configured — starting no-card trial');
-            return startTrial('platform');
-          }
         }
         throw new Error(data.error || 'Could not start trial');
       }
@@ -560,8 +554,8 @@ export default function MovieDirector() {
       setHasUsedTrial(true);
       setShowTrialOffer(false);
       setShowFirstCut(false);
-      toast.success(data.message || 'Creator free trial is active', {
-        description: `${data.trialCredits || 500} credits · ${data.trialDays || 7} days`,
+      toast.success(data.message || '$9 mini-trial is active', {
+        description: 'Up to 90s video, 15 stills, 3K voice chars · 10 days',
       });
       await refreshBilling(token);
     } catch (err) {
@@ -579,14 +573,14 @@ export default function MovieDirector() {
         data.nextStep === 'first_cut'
           ? 'Start your free First Cut walkthrough'
           : data.nextStep === 'start_trial'
-            ? 'Start a 7-day free trial to keep creating'
+            ? 'Start the $9 / 10-day mini-trial to keep creating'
             : 'Open Billing to upgrade or buy credits',
       action: {
         label:
           data.nextStep === 'first_cut'
             ? 'First Cut'
             : data.nextStep === 'start_trial'
-              ? 'Free trial'
+              ? '$9 mini-trial'
               : 'Billing',
         onClick: () => {
           if (data.nextStep === 'first_cut') setShowFirstCut(true);
@@ -613,7 +607,7 @@ export default function MovieDirector() {
         setFirstCutStatus('completed');
         setShowTrialOffer(true);
         toast.success('First Cut sample complete', {
-          description: 'Start a free trial to unlock full generation',
+          description: 'Start the $9 / 10-day mini-trial to generate your own frames and clips',
         });
       }
     } catch {}
@@ -3481,7 +3475,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
               </button>
             </div>
             <p className="mt-6 text-sm text-white/45 max-w-xl mx-auto">
-              First Cut includes 5 free frames + 3 free clips. Plan for free, then start a 7-day Creator trial when you want full episode volume.
+              Plan your First Cut for free and preview the $0 pre-rendered sample, then start the $9 / 10-day mini-trial when you want to generate your own.
             </p>
 
             <div className="mt-16 flex flex-wrap justify-center gap-3">
@@ -3605,22 +3599,22 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
               <div className="flex-1 min-w-[240px]">
                 <div className="uppercase text-xs tracking-widest mb-1 text-[var(--gold)]">
                   {firstCutStatus === 'not_started' || firstCutStatus === 'skipped'
-                    ? 'FREE FIRST CUT · NO CARD'
+                    ? 'FIRST CUT · $0 PRE-RENDERED SAMPLE'
                     : firstCutStatus === 'in_progress'
-                      ? 'FIRST CUT IN PROGRESS · FREE SAMPLE GENS'
+                      ? 'FIRST CUT IN PROGRESS'
                       : trialActive
                         ? 'CREATOR TRIAL ACTIVE'
                         : 'DIRECTOR JOURNEY'}
                 </div>
                 <div className="text-sm">
                   {firstCutStatus === 'not_started' || firstCutStatus === 'skipped' ? (
-                    <>Start a free walkthrough: sitcom pilot, short film, commercial, or launch trailer. Get a real sample media asset — then a 7-day free trial.</>
+                    <>Plan a walkthrough: sitcom pilot, short film, commercial, or launch trailer. Preview the $0 pre-rendered sample — then the $9 / 10-day mini-trial.</>
                   ) : firstCutStatus === 'in_progress' ? (
-                    <>Generate free frames ({firstCutFree?.images ?? 0} left) + free clips ({firstCutFree?.videos ?? 0} left) on your sample project. Then start trial for full episodes.</>
+                    <>Preview the $0 pre-rendered sample, or start the $9 / 10-day mini-trial to generate frames ({firstCutFree?.images ?? 0} sponsored left) and clips ({firstCutFree?.videos ?? 0} sponsored left).</>
                   ) : trialActive ? (
                     <>Trial credits power full generation. Finish your film, publish to the feed, then stay on Creator when trial ends.</>
                   ) : (
-                    <>1. First Cut sample → 2. Free trial → 3. Paid membership + usage credits. Planning is always free.</>
+                    <>1. First Cut + $0 pre-rendered sample → 2. $9 / 10-day mini-trial → 3. Paid membership + usage credits. Planning is always free.</>
                   )}
                 </div>
               </div>
@@ -3630,7 +3624,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   <button onClick={() => setShowFirstCut(true)} className="btn-gold text-xs px-4 py-1.5 rounded-full text-black">Start First Cut</button>
                 )}
                 {firstCutStatus === 'completed' && !trialActive && !hasUsedTrial && (
-                  <button onClick={() => setShowTrialOffer(true)} className="btn-gold text-xs px-4 py-1.5 rounded-full text-black">Start free trial</button>
+                  <button onClick={() => setShowTrialOffer(true)} className="btn-gold text-xs px-4 py-1.5 rounded-full text-black">Start $9 mini-trial</button>
                 )}
                 <button onClick={() => setCurrentView('billing')} className="text-xs underline text-white/60">Billing & plans</button>
               </div>
@@ -6112,7 +6106,7 @@ curl -X POST /api/generate/batch \\
           await refreshBilling(data.token);
           const bal = (data.user as { creditBalance?: number }).creditBalance;
           toast.success(`Welcome, Director @${data.user.username}`, {
-            description: 'Direct your free First Cut — 5 free frames + 3 free clips. Join the repertory feed and the Director Inbox.',
+            description: 'Plan your First Cut and preview the $0 pre-rendered sample. Join the repertory feed and the Director Inbox.',
           });
 
           // New directors → First Cut walkthrough (genius free path)
@@ -6149,7 +6143,7 @@ curl -X POST /api/generate/batch \\
           setFirstCutStatus('in_progress');
           setFirstCutFree({ images: meta.freeImagesRemaining, videos: meta.freeVideosRemaining });
           toast.success('First Cut project ready', {
-            description: meta.sampleOutcome || 'Generate free frames, then free video clips in Clips.',
+            description: meta.sampleOutcome || 'Preview the $0 pre-rendered sample in Clips.',
           });
         }}
         onStartTrial={startTrial}
@@ -6164,7 +6158,7 @@ curl -X POST /api/generate/batch \\
         onClose={() => setShowTrialOffer(false)}
         hasUsedTrial={hasUsedTrial}
         onStartPlatformTrial={() => startTrial('platform')}
-        onStartStripeTrial={() => startTrial('stripe')}
+        onStartStripeTrial={(plan) => startTrial('stripe', plan)}
         onOpenBilling={() => {
           setShowTrialOffer(false);
           setCurrentView('billing');

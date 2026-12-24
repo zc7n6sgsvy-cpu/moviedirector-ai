@@ -77,11 +77,11 @@ export async function sendWelcomeEmail(
   return sendEmail({
     to: email,
     subject: 'Welcome to MovieDirector.ai — your free First Cut is ready',
-    text: `Welcome ${username}!\n\nYou're a Director on MovieDirector.ai.\n\nNo card required. Start your free First Cut walkthrough:\n• Sitcom pilot cold open\n• Short film beats\n• Brand commercial\n• Launch trailer\n\nYou get 5 free frames + 3 free video clips to create a real sample asset.\n\nThen start a 7-day Creator free trial for full episodes + 1,000 credits.\n\nStart here: ${base}\n\n— The MovieDirector Team`,
+    text: `Welcome ${username}!\n\nYou're a Director on MovieDirector.ai.\n\nStart your First Cut walkthrough:\n• Sitcom pilot cold open\n• Short film beats\n• Brand commercial\n• Launch trailer\n\nPlan your sample and preview the $0 pre-rendered sample.\n\nThen start the $9 / 10-day mini-trial: up to 90s video, 15 stills, and 3,000 voice characters. Your selected plan starts on day 10 unless you cancel.\n\nStart here: ${base}\n\n— The MovieDirector Team`,
     html: `<p>Welcome <strong>${username}</strong>!</p>
-      <p><strong>No card required.</strong> Start your free <em>First Cut</em> walkthrough — sitcom pilot, short film, commercial, or launch trailer.</p>
-      <p>You get <strong>5 free frames + 3 free video clips</strong> to create a real sample.</p>
-      <p>Then unlock a <strong>7-day Creator free trial</strong> (1,000 credits) to finish full projects.</p>
+      <p>Start your <em>First Cut</em> walkthrough — sitcom pilot, short film, commercial, or launch trailer.</p>
+      <p>Plan your sample and preview the <strong>$0 pre-rendered sample</strong>.</p>
+      <p>Then start the <strong>$9 / 10-day mini-trial</strong> (up to 90s video, 15 stills, 3,000 voice characters) to finish full projects. Your selected plan starts on day 10 unless you cancel.</p>
       <p><a href="${base}">Create your free First Cut</a></p>`,
   });
 }

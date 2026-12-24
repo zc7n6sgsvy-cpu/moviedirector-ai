@@ -191,7 +191,7 @@ export default function AuthModal({
             </div>
             {mode === 'signup' && (
               <p className="rounded-2xl border border-[var(--gold)]/25 bg-[var(--gold)]/8 px-4 py-3 text-sm text-white/75">
-                Direct your free First Cut: 5 free frames + 3 free clips with Grok Imagine. Join the repertory feed, message directors in the Inbox, and publish your picture. Continuity Lock unlocks with paid or Pro credits.
+                Plan your First Cut and preview the $0 pre-rendered sample. Join the repertory feed, message directors in the Inbox, and publish your picture. Continuity Lock unlocks with paid or Pro credits.
               </p>
             )}
             {mode === 'signup' && (

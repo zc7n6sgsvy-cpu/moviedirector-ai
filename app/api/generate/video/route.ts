@@ -36,6 +36,18 @@ import {
   refundTrialTokens,
   reserveDailyTrialBudget,
 } from '@/lib/trial-ledger';
+import {
+  VENDOR_FREE_SAMPLE_UNIT_USD,
+  isLiveFreeSampleEnabled,
+  refundVendorFreeSampleUsd,
+  reserveVendorFreeSampleUsd,
+} from '@/lib/vendor-credit-gate';
+import {
+  consumePaidTrialUnits,
+  paidTrialCapMessage,
+  planPaidTrialVideo,
+  refundPaidTrialUnits,
+} from '@/lib/paid-trial';
 import { SeedanceConstraintError } from '@/lib/video/seedance-payload';
 import { sanitizeHttpsUrl, sanitizeHttpsUrlList } from '@/lib/safe-url';
 import type { VideoMode } from '@/lib/xai';
@@ -106,7 +118,7 @@ export async function POST(req: NextRequest) {
         .filter((frame): frame is { imageUrl: string; timestampSec: number } => Boolean(frame))
         .slice(0, 4)
     : undefined;
-  const duration = typeof body.duration === 'number' ? body.duration : Number(body.duration);
+  let duration = typeof body.duration === 'number' ? body.duration : Number(body.duration);
   const mode = (
     body.mode === 'text-to-video' ||
     body.mode === 'image-to-video' ||
@@ -222,6 +234,15 @@ export async function POST(req: NextRequest) {
     routedModel = 'grok-imagine-video-1.5-lite';
   }
 
+  // $9 paid mini-trial: clamp this request to the remaining trial video seconds
+  // so a single call can never burn past the 90s cap.
+  const paidTrialPlan = await planPaidTrialVideo(auth.userId, Number.isFinite(duration) && duration > 0 ? duration : 8);
+  let paidTrialVideoCap = paidTrialPlan.useTrialCap;
+  let paidTrialClamped = paidTrialPlan.clamped;
+  if (paidTrialVideoCap) {
+    duration = paidTrialPlan.duration;
+  }
+
   const billedSeedance = isSeedanceModel(routedModel);
   const effectiveDuration = durationForEngine(routedModel, duration, {
     trialEligible,
@@ -230,15 +251,64 @@ export async function POST(req: NextRequest) {
     fallbackDuration: effectiveVideoDuration(duration || 8, quality),
   });
   const credits = estimateVideoCharge(duration || 8, quality, isRetake);
+
+  // Some engines enforce a minimum clip length (e.g. 4s). If that minimum is
+  // longer than the remaining mini-trial seconds, do not generate past the cap.
+  if (paidTrialVideoCap && effectiveDuration > paidTrialPlan.remaining) {
+    const wallet = await User.findById(auth.userId).select('creditBalance');
+    if ((wallet?.creditBalance ?? 0) >= credits) {
+      paidTrialVideoCap = false;
+      paidTrialClamped = false;
+    } else {
+      return NextResponse.json(
+        {
+          error:
+            'This engine needs at least ' + effectiveDuration + 's, but only ' + paidTrialPlan.remaining + 's remain on your $9 mini-trial video allowance. Buy credits or upgrade to keep generating.',
+          code: 'PAID_TRIAL_CAP',
+          kind: 'video',
+          remaining: paidTrialPlan.remaining,
+          nextStep: 'buy_credits',
+        },
+        { status: 402 }
+      );
+    }
+  }
   const trialUsd = estimateTrialLiteUsd(effectiveDuration);
   let chargedAmount = 0;
   let chargedTrialSeconds = 0;
   let reservedTrialUsd = 0;
   let wasFree = false;
   let usedTrialTokens = false;
+  let chargedPaidTrialSeconds = 0;
+  let reservedVendorUsd = 0;
 
   try {
-    if (trialEligible) {
+    if (paidTrialVideoCap) {
+      const consumed = await consumePaidTrialUnits(auth.userId, 'video', effectiveDuration, {
+        projectId,
+        shotId,
+        description: 'Paid mini-trial video ' + effectiveDuration + 's',
+      });
+      if (consumed) {
+        chargedPaidTrialSeconds = Math.max(1, Math.ceil(effectiveDuration));
+      } else {
+        // Lost a race for the last trial seconds: fall back to the wallet.
+        paidTrialVideoCap = false;
+        paidTrialClamped = false;
+      }
+    }
+    if (chargedPaidTrialSeconds > 0) {
+      // paid from the mini-trial video-seconds cap
+    } else if (trialEligible) {
+      // Legacy trial tokens are live free samples: only while vendor credits remain.
+      const vendorUsd = VENDOR_FREE_SAMPLE_UNIT_USD.liteVideoPerSecond * Math.max(1, effectiveDuration);
+      if (!(await isLiveFreeSampleEnabled()) || !(await reserveVendorFreeSampleUsd(vendorUsd))) {
+        throw new TrialCapError(
+          0,
+          'Live free trial clips are not available. Start the $9 / 10-day mini-trial to keep generating.'
+        );
+      }
+      reservedVendorUsd = vendorUsd;
       await reserveDailyTrialBudget(trialUsd);
       reservedTrialUsd = trialUsd;
       await chargeTrialTokens(auth.userId, effectiveDuration, {
@@ -439,6 +509,9 @@ export async function POST(req: NextRequest) {
       trialUsd: usedTrialTokens ? trialUsd : 0,
       freeSample: wasFree,
       trial: usedTrialTokens,
+      paidTrial: chargedPaidTrialSeconds > 0,
+      paidTrialSecondsCharged: chargedPaidTrialSeconds,
+      paidTrialClamped,
       quality: trialEligible ? 'draft' : quality,
       isRetake,
       effectiveDuration,
@@ -464,6 +537,29 @@ export async function POST(req: NextRequest) {
     if (reservedTrialUsd > 0) {
       await refundDailyTrialBudget(reservedTrialUsd).catch(() => {});
     }
+    if (chargedPaidTrialSeconds > 0) {
+      await refundPaidTrialUnits(auth.userId, 'video', chargedPaidTrialSeconds).catch(() => {});
+    }
+    if (reservedVendorUsd > 0) {
+      await refundVendorFreeSampleUsd(reservedVendorUsd).catch(() => {});
+    }
+
+    if (
+      paidTrialPlan.onTrial &&
+      paidTrialPlan.remaining <= 0 &&
+      err instanceof InsufficientCreditsError
+    ) {
+      return NextResponse.json(
+        {
+          error: paidTrialCapMessage('video', 0),
+          code: 'PAID_TRIAL_CAP',
+          kind: 'video',
+          remaining: 0,
+          nextStep: 'buy_credits',
+        },
+        { status: 402 }
+      );
+    }
 
     if (err instanceof TrialCapError || err instanceof TrialBudgetError) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: 402 });
@@ -487,7 +583,7 @@ export async function POST(req: NextRequest) {
           error: err.message,
           code: err.code,
           nextStep: err.nextStep,
-          upgradeHint: 'Start your 7-day free Creator trial to keep generating.',
+          upgradeHint: 'Start the $9 / 10-day mini-trial to keep generating.',
         },
         { status: 402 }
       );
@@ -501,7 +597,7 @@ export async function POST(req: NextRequest) {
           required: err.required,
           balance: err.balance,
           nextStep: err.nextStep,
-          upgradeHint: 'Start free trial or upgrade in Billing.',
+          upgradeHint: 'Start the $9 / 10-day mini-trial or upgrade in Billing.',
         },
         { status: 402 }
       );
