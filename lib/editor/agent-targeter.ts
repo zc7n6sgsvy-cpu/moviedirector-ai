@@ -2,10 +2,13 @@ import { completeText } from '@/lib/xai';
 import { resolveExecution } from '@/lib/editor/v2v-adapters';
 import {
   defaultTargetScope,
+  isGenerativeOperation,
   parseAgentEditPlan,
+  parseCharacterLocks,
   type AgentEditPlan,
   type EditLayer,
   type EditOperation,
+  type EditorCharacterLock,
   type EditorAspectRatio,
   type GradePreset,
   type NormalizedBBox,
@@ -23,6 +26,8 @@ export type PlanRequest = {
   genre?: string | null;
   /** Optional, additive: active style profile; defaults to analysis.styleProfile. */
   styleProfile?: string | null;
+  /** Optional, additive: Character Lock cast whose identity must be preserved. */
+  lockedCharacters?: EditorCharacterLock[] | null;
 };
 
 const ALL_SHOTS_RE =
@@ -91,11 +96,28 @@ function unsupportedRequest(prompt: string): string | null {
   return null;
 }
 
+/** Concise Character Lock summary naming each locked character and its do-not-change constraints. */
+export function characterLockSummary(locks: EditorCharacterLock[]): string {
+  const parts = locks.map((lock) => {
+    const constraints = lock.doNotChange?.length ? ` (do not change: ${lock.doNotChange.join(', ')})` : '';
+    const wardrobe = lock.wardrobe ? ` [wardrobe: ${lock.wardrobe}]` : '';
+    return `${lock.name}${wardrobe}${constraints}`;
+  });
+  return `Character Lock (preserve exact identity): ${parts.join('; ')}.`;
+}
+
+function lockAppliesToOperation(plan: AgentEditPlan): boolean {
+  return isGenerativeOperation(plan.operation) || plan.operation === 'relight' || plan.operation === 'grade';
+}
+
 function withStyleContext(plan: AgentEditPlan, request: PlanRequest, prompt: string): AgentEditPlan {
   const style = activeStyleLabel(request);
-  const preserveCharacter = KEEP_CHARACTER_RE.test(prompt);
+  const locks = parseCharacterLocks(request.lockedCharacters);
+  const hasLocks = locks.length > 0;
+  const preserveCharacter = KEEP_CHARACTER_RE.test(prompt) || hasLocks;
   const preserveStyle = KEEP_STYLE_RE.test(prompt);
   const next: AgentEditPlan = { ...plan };
+  if (hasLocks) next.lockedCharacters = locks;
   if (style !== 'current' || (typeof request.analysis.styleProfile === 'string' && request.analysis.styleProfile)) {
     next.activeStyleProfile = style === 'current' ? request.analysis.styleProfile || 'unspecified' : style;
   }
@@ -107,6 +129,11 @@ function withStyleContext(plan: AgentEditPlan, request: PlanRequest, prompt: str
     next.warnings = [...plan.warnings, note];
   } else if (note) {
     next.styleConsistencyNote = note;
+  }
+  if (hasLocks && lockAppliesToOperation(plan)) {
+    const summary = characterLockSummary(locks);
+    if (!next.styleConsistencyNote) next.styleConsistencyNote = summary.slice(0, 240);
+    if (!next.warnings.includes(summary)) next.warnings = [...next.warnings, summary];
   }
   return next;
 }
