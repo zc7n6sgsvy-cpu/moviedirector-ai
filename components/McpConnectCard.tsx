@@ -5,11 +5,11 @@ import { toast } from 'sonner';
 
 const TOOLS: Array<{ name: string; label: string }> = [
   { name: 'list_engines', label: 'List video engines, including Kling 4.5' },
-  { name: 'estimate_episode_budget', label: 'Estimate episode budget and hybrid pacing' },
+  { name: 'estimate_episode_budget', label: 'Estimate episode budget, hybrid pacing, and optional sponsor-offset break-even' },
   { name: 'scan_bridges', label: 'Scan bridge gaps between shots' },
   { name: 'critique_voice_script', label: 'Critique a voice script before TTS' },
   { name: 'queue_shot_dry_run', label: 'Validate a shot as a dry run' },
-  { name: 'intake_script_dry_run', label: 'Enhance, finish, or package a script (dry run)' },
+  { name: 'intake_script_dry_run', label: 'Enhance, finish, package, or expand a script to seasons (dry run, same result as the native studio)' },
   { name: 'plan_private_lab_seasons', label: 'Plan up to 5 private lab seasons' },
   { name: 'audit_edit_quality', label: 'Audit edit quality against industry standards' },
 ];

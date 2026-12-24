@@ -19,7 +19,12 @@ export type EditQualityCardFinding = {
   reason: string;
   recommendation: string;
   fixAction: string;
+  seekSec?: number;
+  intentional?: boolean;
+  suppliedMetadata?: boolean;
 };
+
+export type EditQualityJumpTarget = { shotId?: string; seekSec: number };
 
 export type EditQualityCardReport = {
   clipId: string;
@@ -54,7 +59,27 @@ function actionLabel(action: string): string {
   return action.replace(/_/g, ' ');
 }
 
-export default function EditQualityReportCard({ report }: { report: EditQualityCardReport }) {
+export default function EditQualityReportCard({
+  report,
+  onJumpToShot,
+}: {
+  report: EditQualityCardReport;
+  /** Called with the finding's shot and seek position when the user clicks Jump. */
+  onJumpToShot?: (target: EditQualityJumpTarget) => void;
+}) {
+  const jump = (f: EditQualityCardFinding) =>
+    onJumpToShot?.({ ...(f.shotId ? { shotId: f.shotId } : {}), seekSec: typeof f.seekSec === 'number' ? f.seekSec : f.startSec });
+  const jumpButton = (f: EditQualityCardFinding) => (
+    <button
+      type="button"
+      onClick={() => jump(f)}
+      className="rounded-full border border-white/15 px-2 py-0.5 text-[10px] uppercase tracking-[1.5px] text-white/70 hover:text-white"
+      aria-label={'Jump to ' + stamp(typeof f.seekSec === 'number' ? f.seekSec : f.startSec) + ': ' + f.title}
+      title={'Jump to ' + stamp(typeof f.seekSec === 'number' ? f.seekSec : f.startSec)}
+    >
+      Jump
+    </button>
+  );
   const [showPass, setShowPass] = useState(false);
   const issues = useMemo(() => report.findings.filter((f) => f.severity !== 'pass'), [report.findings]);
   const passes = useMemo(() => report.findings.filter((f) => f.severity === 'pass'), [report.findings]);
@@ -106,8 +131,11 @@ export default function EditQualityReportCard({ report }: { report: EditQualityC
                   <span className="mr-2 font-mono text-white/50">{stamp(f.startSec)}–{stamp(f.endSec)}</span>
                   {f.title}
                 </span>
-                <span className={'text-[10px] uppercase tracking-[1.5px] ' + (f.severity === 'below_standard' ? 'text-rose-200/80' : 'text-amber-100/80')}>
-                  {f.severity.replace(/_/g, ' ')} · {f.category.replace(/_/g, ' ')}
+                <span className="flex items-center gap-2">
+                  <span className={'text-[10px] uppercase tracking-[1.5px] ' + (f.severity === 'below_standard' ? 'text-rose-200/80' : 'text-amber-100/80')}>
+                    {f.severity.replace(/_/g, ' ')} · {f.category.replace(/_/g, ' ')}
+                  </span>
+                  {jumpButton(f)}
                 </span>
               </div>
               <div className="mt-1 text-white/50">{f.reason}</div>
@@ -142,7 +170,10 @@ export default function EditQualityReportCard({ report }: { report: EditQualityC
       {showPass ? (
         <ul className="mt-1 space-y-0.5 text-xs text-white/45">
           {passes.map((f) => (
-            <li key={f.id}>✓ {f.title}</li>
+            <li key={f.id} className="flex items-center gap-2">
+              <span>✓ {f.title}{f.intentional ? ' (intentional)' : ''}</span>
+              {jumpButton(f)}
+            </li>
           ))}
         </ul>
       ) : null}

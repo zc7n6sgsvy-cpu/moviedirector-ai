@@ -7,7 +7,9 @@ import {
   PRIVATE_LAB_LIMITS_STATUS,
   PRIVATE_LAB_MAX_PLANS_PER_USER,
   PRIVATE_LAB_SEASON_LIMITS,
+  PRIVATE_LAB_TIER_NOTE,
   applyLabSeasonEdit,
+  exportSeasonTeleplay,
   normalizeLabTier,
   planPrivateLabSeasons,
   serializeLabPlan,
@@ -73,12 +75,40 @@ function applyLocksForTier(seasons: LabSeason[], tier: LabTier): LabSeason[] {
   }));
 }
 
-/** GET /api/lab/seasons — list the caller's saved private lab plans (read-only). */
+/**
+ * GET /api/lab/seasons — list the caller's saved private lab plans (read-only).
+ * With ?planId=...&export=teleplay&season=N returns the owner's season as a teleplay
+ * (text/plain, or JSON { teleplay } with ?format=json or Accept: application/json).
+ */
 export async function GET(req: NextRequest) {
   const g = await guard(req);
   if (g.response || !g.user) return g.response;
   await db();
   const tier = await callerTier(g.user.userId);
+
+  const params = req.nextUrl.searchParams;
+  if (params.get('export') !== null || params.get('planId') !== null) {
+    if (params.get('export') !== 'teleplay') return NextResponse.json({ error: 'export must be teleplay' }, { status: 400, headers: HEADERS });
+    const planId = (params.get('planId') || '').trim();
+    if (!mongoose.isValidObjectId(planId)) return NextResponse.json({ error: 'Lab plan not found' }, { status: 404, headers: HEADERS });
+    const seasonNumber = Number(params.get('season') ?? '1');
+    if (!Number.isInteger(seasonNumber) || seasonNumber < 1) return NextResponse.json({ error: 'season must be a positive integer' }, { status: 400, headers: HEADERS });
+    const doc = await LabPlan.findOne({ _id: planId, userId: g.user.userId });
+    if (!doc) return NextResponse.json({ error: 'Lab plan not found' }, { status: 404, headers: HEADERS });
+    const exported = exportSeasonTeleplay({ title: doc.title, seasons: doc.seasons || [] }, seasonNumber);
+    if (!exported.ok) return NextResponse.json({ error: exported.error }, { status: exported.status, headers: HEADERS });
+    const wantsJson = params.get('format') === 'json' || (req.headers.get('accept') || '').includes('application/json');
+    if (wantsJson) {
+      return NextResponse.json({ ok: true, planId, seasonNumber, format: 'teleplay', teleplay: exported.teleplay }, { headers: HEADERS });
+    }
+    return new NextResponse(exported.teleplay, {
+      headers: {
+        ...HEADERS,
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Content-Disposition': 'attachment; filename="private-lab-season-' + seasonNumber + '.txt"',
+      },
+    });
+  }
   const docs = await LabPlan.find({ userId: g.user.userId }).sort({ updatedAt: -1 }).limit(PRIVATE_LAB_MAX_PLANS_PER_USER);
   return NextResponse.json(
     {
@@ -87,7 +117,7 @@ export async function GET(req: NextRequest) {
         const s = serializeLabPlan(d);
         return { ...s, seasons: applyLocksForTier(s.seasons, tier) };
       }),
-      access: { tier, unlockedSeasonCount: PRIVATE_LAB_SEASON_LIMITS[tier], limits: { ...PRIVATE_LAB_SEASON_LIMITS }, limitsStatus: PRIVATE_LAB_LIMITS_STATUS },
+      access: { tier, unlockedSeasonCount: PRIVATE_LAB_SEASON_LIMITS[tier], limits: { ...PRIVATE_LAB_SEASON_LIMITS }, limitsStatus: PRIVATE_LAB_LIMITS_STATUS, tierNote: PRIVATE_LAB_TIER_NOTE },
       visibility: 'private',
     },
     { headers: HEADERS }
@@ -154,8 +184,9 @@ export async function POST(req: NextRequest) {
 }
 
 /**
- * PATCH /api/lab/seasons — owner edits a saved season title / arc / episode note or title.
- * Body: { id, seasonNumber, title?, seasonArc?, episodeNumber?, episodeNote?, episodeTitle? }
+ * PATCH /api/lab/seasons — owner edits a saved season.
+ * Body: { id, seasonNumber, title?, seasonArc?, episodeNumber?, episodeNote?, episodeTitle?, dialogueNote?,
+ *         seasonCast?, castNotes?, reorderEpisodes? (permutation of episode numbers) }
  */
 export async function PATCH(req: NextRequest) {
   const g = await guard(req);

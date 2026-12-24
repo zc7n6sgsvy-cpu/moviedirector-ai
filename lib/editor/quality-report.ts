@@ -14,7 +14,7 @@ import type { AudioProfile, ShotAnalysis, TimeRange, VideoAnalysisIR } from '@/l
 import type { VoiceCritiqueSummary } from '@/lib/types';
 
 export type EditFindingSeverity = 'pass' | 'polish' | 'below_standard';
-export type EditFindingCategory = 'pacing' | 'dead_air' | 'audio' | 'continuity' | 'voice';
+export type EditFindingCategory = 'pacing' | 'dead_air' | 'audio' | 'continuity' | 'voice' | 'hook';
 export type EditFixAction = 'trim' | 'split' | 'bridge_shot' | 'redub_tts' | 'regenerate_video' | 'normalize_audio' | 'add_cutaway' | 'keep';
 export type EditGrade = 'release_ready' | 'needs_polish' | 'below_standard';
 
@@ -29,6 +29,12 @@ export type EditFinding = {
   reason: string;
   recommendation: string;
   fixAction: EditFixAction;
+  /** Timeline position to jump to when reviewing this finding (defaults to startSec). */
+  seekSec: number;
+  /** True when a silence was kept on purpose (intentional beat / pause). */
+  intentional?: boolean;
+  /** True when the finding comes from caller-supplied check metadata rather than measured analysis. */
+  suppliedMetadata?: boolean;
 };
 
 export type BridgeGapInput = {
@@ -83,12 +89,45 @@ export const EDIT_QA_THRESHOLDS = Object.freeze({
   targetLoudnessDb: -16,
 });
 
+export type EndingHookInput = {
+  hasCliffhanger?: boolean;
+  note?: string;
+  tailSilenceSec?: number;
+};
+
+export type VisualFlagKind = 'character_drift' | 'visual_artifact' | 'continuity_break';
+export const VISUAL_FLAG_KINDS: VisualFlagKind[] = ['character_drift', 'visual_artifact', 'continuity_break'];
+
+/** Caller-supplied visual check metadata. The report never claims to have run vision analysis itself. */
+export type VisualFlagInput = {
+  startSec: number;
+  endSec: number;
+  shotId?: string;
+  kind: VisualFlagKind;
+  note?: string;
+};
+
 export type QualityReportInput = {
   analysis: VideoAnalysisIR;
   bridgeGaps?: BridgeGapInput[];
   voiceCritiques?: VoiceCritiqueInput[];
   targetPacingSec?: number;
+  intentionalSilenceRanges?: TimeRange[];
+  endingHook?: EndingHookInput;
+  visualFlags?: VisualFlagInput[];
 };
+
+function cleanRanges(ranges: unknown): TimeRange[] {
+  if (!Array.isArray(ranges)) return [];
+  return ranges
+    .filter((r): r is TimeRange => Boolean(r) && typeof r === 'object' && Number.isFinite((r as TimeRange).startSec) && Number.isFinite((r as TimeRange).endSec))
+    .map((r) => ({ startSec: Math.max(0, Math.min(r.startSec, r.endSec)), endSec: Math.max(r.startSec, r.endSec) }))
+    .slice(0, 500);
+}
+
+function overlapSec(a: TimeRange, ranges: TimeRange[]): number {
+  return ranges.reduce((acc, r) => acc + Math.max(0, Math.min(a.endSec, r.endSec) - Math.max(a.startSec, r.startSec)), 0);
+}
 
 function round2(n: number): number {
   return Math.round(n * 100) / 100;
@@ -117,9 +156,21 @@ export function buildEditQualityReport(input: QualityReportInput): EditQualityRe
   const target = typeof input.targetPacingSec === 'number' && input.targetPacingSec > 0 ? input.targetPacingSec : null;
   const findings: EditFinding[] = [];
   let n = 0;
-  const add = (f: Omit<EditFinding, 'id'>) => {
+  const add = (f: Omit<EditFinding, 'id' | 'seekSec'> & { seekSec?: number }) => {
     n += 1;
-    findings.push({ id: 'finding-' + n, ...f, startSec: round2(Math.max(0, f.startSec)), endSec: round2(Math.max(f.startSec, f.endSec)) });
+    const startSec = round2(Math.max(0, f.startSec));
+    findings.push({
+      id: 'finding-' + n,
+      ...f,
+      startSec,
+      endSec: round2(Math.max(f.startSec, f.endSec)),
+      seekSec: round2(Math.max(0, typeof f.seekSec === 'number' && Number.isFinite(f.seekSec) ? f.seekSec : startSec)),
+    });
+  };
+  const intentional = cleanRanges(input.intentionalSilenceRanges);
+  const isIntentional = (range: TimeRange) => {
+    const len = range.endSec - range.startSec;
+    return len > 0 && intentional.length > 0 && overlapSec(range, intentional) / len >= 0.8;
   };
 
   // ---- Pacing / hold length -------------------------------------------------
@@ -196,6 +247,21 @@ export function buildEditQualityReport(input: QualityReportInput): EditQualityRe
     if (coveredByMusic(s, audio.musicCues || [])) continue;
     const leading = s.startSec <= 0.05;
     const trailing = s.endSec >= duration - 0.05;
+    if (isIntentional(s)) {
+      const whereI = leading && trailing ? 'Whole clip' : leading ? 'Leading' : trailing ? 'Trailing' : 'Internal';
+      add({
+        category: 'dead_air',
+        severity: 'pass',
+        startSec: s.startSec,
+        endSec: s.endSec,
+        intentional: true,
+        title: 'Intentional silence drop (' + whereI.toLowerCase() + ', ' + len.toFixed(1) + 's)',
+        reason: whereI + ' silence from ' + fmt(s.startSec) + ' to ' + fmt(s.endSec) + ' falls inside a marked intentional beat / pause, so it is kept as a deliberate silence drop rather than penalized as dead air.',
+        recommendation: 'Keep the intentional pause. Remove the intentional marker only if the beat no longer needs it.',
+        fixAction: 'keep',
+      });
+      continue;
+    }
     const edge = leading || trailing;
     const polishAt = edge ? T.leadingSilencePolishSec : T.internalSilencePolishSec;
     const belowAt = edge ? T.leadingSilenceBelowSec : T.internalSilenceBelowSec;
@@ -386,6 +452,161 @@ export function buildEditQualityReport(input: QualityReportInput): EditQualityRe
     });
   });
 
+  // ---- Hook / cliffhanger strength -------------------------------------------
+  const OPEN_WINDOW = Math.min(5, duration);
+  if (duration > 0 && OPEN_WINDOW > 0) {
+    const open: TimeRange = { startSec: 0, endSec: OPEN_WINDOW };
+    const silentOpen = overlapSec(open, silences.filter((r) => !coveredByMusic(r, audio.musicCues || [])));
+    const speechOpen = overlapSec(open, audio.speechSegments || []);
+    const musicOpen = overlapSec(open, audio.musicCues || []);
+    const openShots = shots.filter((sh) => sh.startSec < OPEN_WINDOW && sh.endSec > 0);
+    const openMotion = openShots.length ? openShots.reduce((acc, sh) => acc + (typeof sh.motionIntensity === 'number' ? sh.motionIntensity : 0), 0) / openShots.length : 0;
+    const firstShot = openShots[0];
+    if (isIntentional(open)) {
+      add({
+        category: 'hook',
+        severity: 'pass',
+        startSec: 0,
+        endSec: OPEN_WINDOW,
+        shotId: firstShot?.shotId,
+        intentional: true,
+        title: 'Intentional quiet cold open',
+        reason: 'The opening 0–' + OPEN_WINDOW.toFixed(0) + 's is marked as an intentional beat, so the quiet open is treated as a deliberate choice.',
+        recommendation: 'Keep as is.',
+        fixAction: 'keep',
+      });
+    } else if (analysis.hasAudio && silentOpen >= OPEN_WINDOW * 0.6) {
+      add({
+        category: 'hook',
+        severity: silentOpen >= OPEN_WINDOW * 0.9 ? 'below_standard' : 'polish',
+        startSec: 0,
+        endSec: OPEN_WINDOW,
+        shotId: firstShot?.shotId,
+        title: 'Silent cold open (' + silentOpen.toFixed(1) + 's of the first ' + OPEN_WINDOW.toFixed(0) + 's)',
+        reason: 'The first ' + OPEN_WINDOW.toFixed(0) + ' seconds are mostly silent, which weakens the opening hook unless the pause is intentional.',
+        recommendation: 'Open on dialogue, a sound cue, or music, or mark the pause as an intentional beat.',
+        fixAction: 'trim',
+      });
+    } else if (speechOpen < 0.5 && musicOpen < 0.5 && openShots.length > 0 && openMotion <= T.staticMotionMax) {
+      add({
+        category: 'hook',
+        severity: 'polish',
+        startSec: 0,
+        endSec: OPEN_WINDOW,
+        shotId: firstShot?.shotId,
+        title: 'Flat cold open',
+        reason: 'The opening 0–' + OPEN_WINDOW.toFixed(0) + 's has no dialogue or music and mostly static framing, so the hook may not land.',
+        recommendation: 'Start with a question, conflict, striking image, or sound cue within the first 5 seconds.',
+        fixAction: 'add_cutaway',
+      });
+    } else {
+      add({
+        category: 'hook',
+        severity: 'pass',
+        startSec: 0,
+        endSec: OPEN_WINDOW,
+        shotId: firstShot?.shotId,
+        title: 'Opening hook present',
+        reason: 'The opening 0–' + OPEN_WINDOW.toFixed(0) + 's has audio or visual activity.',
+        recommendation: 'Keep as is.',
+        fixAction: 'keep',
+      });
+    }
+  }
+
+  const ending = input.endingHook && typeof input.endingHook === 'object' ? input.endingHook : null;
+  if (ending) {
+    const tailStart = Math.max(0, duration - 5);
+    const note = typeof ending.note === 'string' ? ending.note.trim().slice(0, 500) : '';
+    const tailSilence = typeof ending.tailSilenceSec === 'number' && Number.isFinite(ending.tailSilenceSec) ? Math.max(0, ending.tailSilenceSec) : null;
+    const trailingSilence = silences.find((r) => r.endSec >= duration - 0.05);
+    const measuredTail = trailingSilence ? trailingSilence.endSec - trailingSilence.startSec : 0;
+    const tail = tailSilence ?? measuredTail;
+    const lastShot = shots[shots.length - 1];
+    if (ending.hasCliffhanger === false) {
+      add({
+        category: 'hook',
+        severity: 'polish',
+        startSec: tailStart,
+        endSec: duration,
+        shotId: lastShot?.shotId,
+        title: 'Ending has no cliffhanger',
+        reason: 'The supplied ending check says the episode does not end on a cliffhanger or hook.' + (note ? ' Note: ' + note : ''),
+        recommendation: 'End on an unanswered question, reveal, reversal, or deadline that pulls viewers into the next episode.',
+        fixAction: 'keep',
+      });
+    } else if (ending.hasCliffhanger === true) {
+      add({
+        category: 'hook',
+        severity: 'pass',
+        startSec: tailStart,
+        endSec: duration,
+        shotId: lastShot?.shotId,
+        title: 'Ending cliffhanger present',
+        reason: 'The supplied ending check confirms a cliffhanger or hook.' + (note ? ' Note: ' + note : ''),
+        recommendation: 'Keep as is.',
+        fixAction: 'keep',
+      });
+    } else if (!note) {
+      add({
+        category: 'hook',
+        severity: 'polish',
+        startSec: tailStart,
+        endSec: duration,
+        shotId: lastShot?.shotId,
+        title: 'Ending hook not described',
+        reason: 'No cliffhanger flag or ending hook note was supplied, so the ending hook cannot be confirmed.',
+        recommendation: 'Describe the ending hook, or confirm whether the episode ends on a cliffhanger.',
+        fixAction: 'keep',
+      });
+    }
+    if (tail >= 1.5 && !(trailingSilence && isIntentional(trailingSilence))) {
+      add({
+        category: 'hook',
+        severity: tail >= 3 ? 'below_standard' : 'polish',
+        startSec: Math.max(0, duration - tail),
+        endSec: duration,
+        shotId: lastShot?.shotId,
+        title: 'Ending trails off (' + tail.toFixed(1) + 's silent tail)',
+        reason: 'The episode ends with ' + tail.toFixed(1) + 's of silence, which dulls the final hook.',
+        recommendation: 'Cut on the hook beat, or land a sound cue / sting on the final frame.',
+        fixAction: 'trim',
+      });
+    }
+  }
+
+  // ---- Supplied visual check metadata (drift / artifacts / continuity) --------
+  const visualFlags = Array.isArray(input.visualFlags) ? input.visualFlags : [];
+  const FLAG_LABEL: Record<VisualFlagKind, string> = {
+    character_drift: 'Character drift',
+    visual_artifact: 'Visual artifact',
+    continuity_break: 'Continuity break',
+  };
+  for (const flag of visualFlags.slice(0, 500)) {
+    if (!flag || typeof flag !== 'object' || !VISUAL_FLAG_KINDS.includes(flag.kind)) continue;
+    const start = Number.isFinite(flag.startSec) ? Math.max(0, flag.startSec) : 0;
+    const end = Number.isFinite(flag.endSec) ? Math.max(start, flag.endSec) : start;
+    const shot = flag.shotId ? shots.find((sh) => sh.shotId === flag.shotId) : shots.find((sh) => sh.startSec <= start && sh.endSec > start);
+    const note = typeof flag.note === 'string' ? flag.note.trim().slice(0, 500) : '';
+    add({
+      category: 'continuity',
+      severity: flag.kind === 'visual_artifact' ? 'polish' : 'below_standard',
+      startSec: start,
+      endSec: end,
+      shotId: flag.shotId || shot?.shotId,
+      suppliedMetadata: true,
+      title: FLAG_LABEL[flag.kind] + ' (supplied check) at ' + fmt(start),
+      reason: 'Supplied check metadata flagged ' + FLAG_LABEL[flag.kind].toLowerCase() + ' from ' + fmt(start) + ' to ' + fmt(end) + '.' + (note ? ' Note: ' + note : '') + ' This report did not run its own vision analysis.',
+      recommendation:
+        flag.kind === 'character_drift'
+          ? 'Re-anchor the shot to the locked character reference, or regenerate with the locked cast reference.'
+          : flag.kind === 'visual_artifact'
+            ? 'Regenerate or repair the affected frames, or cover them with a cutaway.'
+            : 'Fix the continuity break with a Bridge Creator transition or a matching reshoot.',
+      fixAction: flag.kind === 'continuity_break' ? 'bridge_shot' : 'regenerate_video',
+    });
+  }
+
   // ---- Score / grade --------------------------------------------------------
   findings.sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec || a.id.localeCompare(b.id));
   const counts: Record<EditFindingSeverity, number> = { pass: 0, polish: 0, below_standard: 0 };
@@ -401,7 +622,7 @@ export function buildEditQualityReport(input: QualityReportInput): EditQualityRe
     if (cat === 'voice' && !critiques.length) continue;
     if (!findings.some((f) => f.category === cat && f.severity !== 'pass')) {
       n += 1;
-      findings.push({ id: 'finding-' + n, category: cat, severity: 'pass', startSec: 0, endSec: round2(duration), title, reason: 'No issues detected.', recommendation: 'Keep as is.', fixAction: 'keep' });
+      findings.push({ id: 'finding-' + n, category: cat, severity: 'pass', startSec: 0, endSec: round2(duration), seekSec: 0, title, reason: 'No issues detected.', recommendation: 'Keep as is.', fixAction: 'keep' });
       counts.pass += 1;
     }
   }

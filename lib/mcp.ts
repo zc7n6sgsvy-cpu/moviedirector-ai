@@ -20,9 +20,9 @@ import { isTransitionShot } from '@/lib/transitions';
 import { critiqueScriptEmotion } from '@/lib/voice-critique';
 import type { Character, EnvironmentLocation, Project, Shot } from '@/lib/types';
 import { runScriptIntake } from '@/lib/script-intake';
-import { LAB_TIERS, planPrivateLabSeasons } from '@/lib/private-lab';
-import { parseVideoAnalysisIR } from '@/lib/editor/types';
-import { buildEditQualityReport, type BridgeGapInput, type VoiceCritiqueInput } from '@/lib/editor/quality-report';
+import { LAB_TIERS, normalizeLabTier, planPrivateLabSeasons, type LabTier } from '@/lib/private-lab';
+import { parseVideoAnalysisIR, type TimeRange } from '@/lib/editor/types';
+import { buildEditQualityReport, VISUAL_FLAG_KINDS, type BridgeGapInput, type EndingHookInput, type VisualFlagInput, type VoiceCritiqueInput } from '@/lib/editor/quality-report';
 
 export const MCP_SERVER_NAME = 'moviedirector-ai';
 export const MCP_SERVER_VERSION = '0.1.0';
@@ -117,7 +117,7 @@ export const MCP_TOOLS: ToolDef[] = [
     name: 'estimate_episode_budget',
     title: 'Estimate episode budget',
     description:
-      'Read-only estimate of generation cost for an episode from the episode-economy model (~$0.05 per second of pure final video). Accepts duration (minutes or seconds) and hybrid pacing params. Does not charge credits.',
+      'Read-only estimate of generation cost for an episode from the episode-economy model (~$0.05 per second of pure final video). Accepts duration (minutes or seconds) and hybrid pacing params. Optional sponsorSlotPriceUsd adds honest sponsor-offset break-even math (no sponsorship is guaranteed). Does not charge credits.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -126,6 +126,7 @@ export const MCP_TOOLS: ToolDef[] = [
         hybridStretch: { type: 'number', description: 'Hybrid pacing stretch 1.0–2.0 (assembled minutes per pure final minute). Default 1.5.' },
         wasteFactor: { type: 'number', description: 'Draft/retake multiplier 1.0–3.0. Default 1.5.' },
         planUsd: { type: 'number', description: 'Optional monthly plan price to compare against break-even minutes.' },
+        sponsorSlotPriceUsd: { type: 'number', description: 'Optional sponsor slot price in USD. Break-even math is returned only when supplied.' },
         ...PROJECT_ID_PROP,
       },
       additionalProperties: false,
@@ -195,12 +196,14 @@ export const MCP_TOOLS: ToolDef[] = [
     name: 'intake_script_dry_run',
     title: 'Script intake (dry run)',
     description:
-      'Deterministic Script Intake Agent. mode enhance returns per-scene notes, dialogue emotion checks, a cliffhanger audit and a tightened draft; finish appends continuation scaffolding for open endings; produce_package extracts cast, locations, props, scenes, suggested shots and bridge points. Always dispatched: false, no credits charged.',
+      'Deterministic Script Intake Agent. mode enhance returns per-scene notes, dialogue emotion checks, a cliffhanger audit and a tightened draft; finish appends continuation scaffolding for open endings; produce_package extracts cast, locations, props, scenes, suggested shots and bridge points; expand_to_seasons maps the script into seasonCount (1-5) private lab seasons. Returns the same structured payload as the native POST /api/script/intake. Always dispatched: false, no credits charged.',
     inputSchema: {
       type: 'object',
       properties: {
         script: { type: 'string', description: 'Script text (plain text, Markdown, or Fountain). Max 250,000 characters.' },
-        mode: { type: 'string', enum: ['enhance', 'finish', 'produce_package'], description: 'Default enhance.' },
+        mode: { type: 'string', enum: ['enhance', 'finish', 'produce_package', 'expand_to_seasons'], description: 'Default enhance.' },
+        seasonCount: { type: 'integer', description: 'For expand_to_seasons: number of seasons, 1 to 5. Default 5.' },
+        episodesPerSeason: { type: 'integer', description: 'For expand_to_seasons: episodes per season, capped at 12. Default 6.' },
         ...PROJECT_ID_PROP,
       },
       required: ['script'],
@@ -241,6 +244,9 @@ export const MCP_TOOLS: ToolDef[] = [
         bridgeGaps: { type: 'array', items: { type: 'object' } },
         voiceCritiques: { type: 'array', items: { type: 'object' } },
         targetPacingSec: { type: 'number' },
+        intentionalSilenceRanges: { type: 'array', items: { type: 'object' }, description: 'Ranges of intentional silence drops / beats that should not be penalized as dead air.' },
+        endingHook: { type: 'object', description: '{ hasCliffhanger?, note?, tailSilenceSec? } ending hook check.' },
+        visualFlags: { type: 'array', items: { type: 'object' }, description: 'Supplied visual check metadata: { startSec, endSec, shotId?, kind: character_drift | visual_artifact | continuity_break, note? }.' },
         ...PROJECT_ID_PROP,
       },
       required: ['analysis'],
@@ -343,6 +349,31 @@ function estimateEpisodeBudget(args: Record<string, unknown>) {
         }
       : null;
 
+  let sponsorSlotPriceUsd: number | null = null;
+  if (args.sponsorSlotPriceUsd !== undefined && args.sponsorSlotPriceUsd !== null && args.sponsorSlotPriceUsd !== '') {
+    const price = num(args.sponsorSlotPriceUsd);
+    if (price === undefined || price <= 0 || price > 1_000_000) {
+      throw new McpParamError('sponsorSlotPriceUsd must be a positive number');
+    }
+    sponsorSlotPriceUsd = price;
+  }
+  const episodeCostUsd = round2(withRetakesCogsUsd);
+  const sponsorOffset =
+    sponsorSlotPriceUsd === null
+      ? {
+          sponsorSlotPriceUsd: null,
+          note: 'Supply sponsorSlotPriceUsd to see how many sponsor slots would offset this episode. Sponsorships are never guaranteed.',
+        }
+      : {
+          sponsorSlotPriceUsd,
+          episodeCostUsd,
+          sponsorSlotsToBreakEven: Math.ceil(episodeCostUsd / sponsorSlotPriceUsd),
+          episodesToBreakEven: Math.max(0, Math.floor(sponsorSlotPriceUsd / Math.max(episodeCostUsd, 0.01))),
+          remainingNetCostUsd: round2(Math.max(0, episodeCostUsd - sponsorSlotPriceUsd)),
+          surplusUsd: round2(Math.max(0, sponsorSlotPriceUsd - episodeCostUsd)),
+          note: 'Illustrative math only: one sponsor slot at the supplied price offsets this episode render estimate. Sponsorships are not guaranteed.',
+        };
+
   return {
     ok: true,
     readOnly: true,
@@ -356,6 +387,10 @@ function estimateEpisodeBudget(args: Record<string, unknown>) {
     estimatedPureCogsUsd: round2(pureCogsUsd),
     estimatedCogsWithRetakesUsd: round2(withRetakesCogsUsd),
     planComparison,
+    sponsorOffset,
+    path: 'draft -> voice_critic -> final',
+    nativeStudioAvailable: true,
+    outsideAiRequired: false,
     note: 'Estimate only, based on Grok video cost of goods. No credits are charged by this tool.',
   };
 }
@@ -532,11 +567,34 @@ function queueShotDryRun(args: Record<string, unknown>) {
   };
 }
 
-function intakeScriptDryRun(args: Record<string, unknown>) {
+async function storedLabTierForMcp(userId: string): Promise<LabTier> {
+  try {
+    const { default: dbConnect } = await import('@/lib/mongodb');
+    const User = (await import('@/models/User')).default;
+    await dbConnect();
+    const user = await User.findById(userId).select('plan planStatus').lean<{ plan?: string; planStatus?: string } | null>();
+    if (!user) return 'free';
+    if (user.planStatus && !['active', 'trialing'].includes(user.planStatus)) return 'free';
+    return normalizeLabTier(user.plan);
+  } catch {
+    return 'free';
+  }
+}
+
+async function intakeScriptDryRun(args: Record<string, unknown>, ctx: ToolContext, project: Record<string, unknown> | null) {
+  void project;
   if (typeof args.script !== 'string') throw new McpParamError('script is required');
-  const result = runScriptIntake({ script: args.script, mode: args.mode });
+  const tier = args.mode === 'expand_to_seasons' ? await storedLabTierForMcp(ctx.user.userId) : undefined;
+  const result = runScriptIntake({
+    script: args.script,
+    mode: args.mode,
+    seasonCount: args.seasonCount,
+    episodesPerSeason: args.episodesPerSeason,
+    tier,
+  });
   if (!result.ok) throw new McpParamError(result.error);
-  return result;
+  // Same envelope as native POST /api/script/intake (which adds projectId).
+  return { ...result, projectId: typeof args.projectId === 'string' && args.projectId ? args.projectId : null };
 }
 
 async function planLabSeasons(args: Record<string, unknown>, ctx: ToolContext) {
@@ -577,11 +635,63 @@ function auditEditQuality(args: Record<string, unknown>) {
   if (args.targetPacingSec !== undefined && (target === undefined || target <= 0 || target > 60)) {
     throw new McpParamError('targetPacingSec must be between 0 and 60');
   }
+  let intentionalSilenceRanges: TimeRange[] | undefined;
+  if (args.intentionalSilenceRanges !== undefined && args.intentionalSilenceRanges !== null) {
+    if (!Array.isArray(args.intentionalSilenceRanges)) throw new McpParamError('intentionalSilenceRanges must be an array');
+    intentionalSilenceRanges = [];
+    for (const r of args.intentionalSilenceRanges.slice(0, 500)) {
+      if (!isRecord(r)) throw new McpParamError('intentionalSilenceRanges entries must be objects');
+      const start = num(r.startSec);
+      const end = num(r.endSec);
+      if (start === undefined || end === undefined || start < 0 || end < start) throw new McpParamError('intentionalSilenceRanges entries need 0 <= startSec <= endSec');
+      intentionalSilenceRanges.push({ startSec: start, endSec: end });
+    }
+  }
+  let endingHook: EndingHookInput | undefined;
+  if (args.endingHook !== undefined && args.endingHook !== null) {
+    if (!isRecord(args.endingHook)) throw new McpParamError('endingHook must be an object');
+    endingHook = {};
+    if (args.endingHook.hasCliffhanger !== undefined) {
+      if (typeof args.endingHook.hasCliffhanger !== 'boolean') throw new McpParamError('endingHook.hasCliffhanger must be a boolean');
+      endingHook.hasCliffhanger = args.endingHook.hasCliffhanger;
+    }
+    if (args.endingHook.note !== undefined) {
+      if (typeof args.endingHook.note !== 'string') throw new McpParamError('endingHook.note must be a string');
+      endingHook.note = args.endingHook.note.slice(0, 500);
+    }
+    if (args.endingHook.tailSilenceSec !== undefined) {
+      const t = num(args.endingHook.tailSilenceSec);
+      if (t === undefined || t < 0 || t > 3600) throw new McpParamError('endingHook.tailSilenceSec must be between 0 and 3600');
+      endingHook.tailSilenceSec = t;
+    }
+  }
+  let visualFlags: VisualFlagInput[] | undefined;
+  if (args.visualFlags !== undefined && args.visualFlags !== null) {
+    if (!Array.isArray(args.visualFlags)) throw new McpParamError('visualFlags must be an array');
+    visualFlags = [];
+    for (const f of args.visualFlags.slice(0, 500)) {
+      if (!isRecord(f)) throw new McpParamError('visualFlags entries must be objects');
+      if (typeof f.kind !== 'string' || !(VISUAL_FLAG_KINDS as string[]).includes(f.kind)) throw new McpParamError('visualFlags kind must be one of: ' + VISUAL_FLAG_KINDS.join(', '));
+      const start = num(f.startSec);
+      const end = f.endSec === undefined ? start : num(f.endSec);
+      if (start === undefined || end === undefined || start < 0 || end < start) throw new McpParamError('visualFlags entries need 0 <= startSec <= endSec');
+      visualFlags.push({
+        startSec: start,
+        endSec: end,
+        kind: f.kind as VisualFlagInput['kind'],
+        ...(typeof f.shotId === 'string' ? { shotId: f.shotId.slice(0, 120) } : {}),
+        ...(typeof f.note === 'string' ? { note: f.note.slice(0, 500) } : {}),
+      });
+    }
+  }
   return buildEditQualityReport({
     analysis: analysis.value,
     bridgeGaps: Array.isArray(args.bridgeGaps) ? (args.bridgeGaps.filter(isRecord).slice(0, 500) as BridgeGapInput[]) : undefined,
     voiceCritiques: Array.isArray(args.voiceCritiques) ? (args.voiceCritiques.filter(isRecord).slice(0, 500) as VoiceCritiqueInput[]) : undefined,
     targetPacingSec: target,
+    intentionalSilenceRanges,
+    endingHook,
+    visualFlags,
   });
 }
 
@@ -611,7 +721,7 @@ export async function callMcpTool(
       result = queueShotDryRun(args);
       break;
     case 'intake_script_dry_run':
-      result = intakeScriptDryRun(args);
+      result = await intakeScriptDryRun(args, ctx, project);
       break;
     case 'plan_private_lab_seasons':
       result = await planLabSeasons(args, ctx);

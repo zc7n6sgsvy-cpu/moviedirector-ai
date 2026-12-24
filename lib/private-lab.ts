@@ -9,7 +9,7 @@
  */
 
 import mongoose, { Schema, type Document, type Model } from 'mongoose';
-import { SEASON_EPISODE_CAP, rotateSeasonEndingShapes, type EpisodeDraft } from '@/lib/script-draft';
+import { SEASON_EPISODE_CAP, draftToTeleplay, rotateSeasonEndingShapes, type EpisodeDraft, type ScriptDraft } from '@/lib/script-draft';
 import { ENDING_SHAPES, type EndingShape } from '@/lib/script-presets';
 import { parseScript, producePackage, extractCast, type ProducePackageResult } from '@/lib/script-intake';
 
@@ -36,6 +36,18 @@ export const PRIVATE_LAB_SEASON_LIMITS: Readonly<Record<LabTier, number>> = Obje
 
 export const PRIVATE_LAB_LIMITS_STATUS = 'proposed_awaiting_approval' as const;
 
+/**
+ * High-agency tier note: native Script Intake (enhance, finish, produce_package) and the Smart Editor
+ * Quality Report work on every tier without needing an outside AI. The proposed caps above only govern
+ * how many Private Lab seasons can be saved/unlocked, never access to the core studio tools.
+ */
+export const PRIVATE_LAB_TIER_NOTE =
+  'Native Script Intake (enhance, finish, produce full scenes + cast + assets) and the Smart Editor Quality Report work on every tier without needing an outside AI. ' +
+  'Proposed tier caps only govern saved Private Lab season volume (free 0, creator 1, pro 3, studio 5) and are awaiting approval.';
+
+export const LAB_CAST_MAX = 40;
+export const LAB_CAST_NAME_MAX = 80;
+
 export function normalizeLabTier(value: unknown): LabTier {
   return typeof value === 'string' && (LAB_TIERS as string[]).includes(value) ? (value as LabTier) : 'free';
 }
@@ -49,6 +61,8 @@ export type LabEpisode = {
   sceneCount: number;
   estimatedRuntimeSec: number;
   note?: string;
+  /** Editable draft dialogue note for this episode. */
+  dialogueNote?: string;
 };
 
 export type LabSeason = {
@@ -61,6 +75,10 @@ export type LabSeason = {
   locked: boolean;
   previewOnly: boolean;
   episodes: LabEpisode[];
+  /** Editable season cast list. */
+  seasonCast?: string[];
+  /** Editable cast notes for the season. */
+  castNotes?: string;
   episodeCount: number;
   estimatedRuntimeSec: number;
 };
@@ -70,6 +88,7 @@ export type LabAccess = {
   unlockedSeasonCount: number;
   limits: Record<LabTier, number>;
   limitsStatus: typeof PRIVATE_LAB_LIMITS_STATUS;
+  tierNote: string;
   upgradeHint: string | null;
 };
 
@@ -267,6 +286,7 @@ export function planPrivateLabSeasons(input: PlanLabInput): PrivateLabPlan | Pla
       unlockedSeasonCount: unlockedCount,
       limits: { ...PRIVATE_LAB_SEASON_LIMITS },
       limitsStatus: PRIVATE_LAB_LIMITS_STATUS,
+      tierNote: PRIVATE_LAB_TIER_NOTE,
       upgradeHint,
     },
     visibility: 'private',
@@ -340,6 +360,10 @@ export type LabEditInput = {
   episodeNumber?: unknown;
   episodeNote?: unknown;
   episodeTitle?: unknown;
+  dialogueNote?: unknown;
+  seasonCast?: unknown;
+  castNotes?: unknown;
+  reorderEpisodes?: unknown;
 };
 
 export function applyLabSeasonEdit(seasons: LabSeason[], edit: LabEditInput): { ok: true; seasons: LabSeason[] } | PlanLabError {
@@ -375,6 +399,80 @@ export function applyLabSeasonEdit(seasons: LabSeason[], edit: LabEditInput): { 
       changed = true;
     }
   }
+  if (edit.dialogueNote !== undefined) {
+    const ep = season.episodes.find((e) => e.number === Number(edit.episodeNumber));
+    if (!ep) return { ok: false, error: 'Episode not found', status: 404 };
+    ep.dialogueNote = clip(edit.dialogueNote, LAB_NOTE_MAX);
+    changed = true;
+  }
+  if (edit.seasonCast !== undefined) {
+    if (!Array.isArray(edit.seasonCast)) return { ok: false, error: 'seasonCast must be an array of names', status: 400 };
+    if (edit.seasonCast.length > LAB_CAST_MAX) return { ok: false, error: 'seasonCast supports at most ' + LAB_CAST_MAX + ' names', status: 400 };
+    if (!edit.seasonCast.every((c) => typeof c === 'string')) return { ok: false, error: 'seasonCast must be an array of names', status: 400 };
+    const seen = new Set<string>();
+    season.seasonCast = (edit.seasonCast as string[])
+      .map((c) => clip(c, LAB_CAST_NAME_MAX))
+      .filter((c) => c && !seen.has(c.toLowerCase()) && seen.add(c.toLowerCase()));
+    changed = true;
+  }
+  if (edit.castNotes !== undefined) {
+    if (typeof edit.castNotes !== 'string') return { ok: false, error: 'castNotes must be a string', status: 400 };
+    season.castNotes = clip(edit.castNotes, LAB_NOTE_MAX);
+    changed = true;
+  }
+  if (edit.reorderEpisodes !== undefined) {
+    const order = edit.reorderEpisodes;
+    const current = season.episodes.map((e) => e.number);
+    const valid =
+      Array.isArray(order) &&
+      order.length === current.length &&
+      order.every((n) => typeof n === 'number' && Number.isInteger(n)) &&
+      new Set(order as number[]).size === order.length &&
+      (order as number[]).every((n) => current.includes(n));
+    if (!valid) {
+      return { ok: false, error: 'reorderEpisodes must be a permutation of the season episode numbers', status: 400 };
+    }
+    const byNumber = new Map(season.episodes.map((e) => [e.number, e]));
+    season.episodes = (order as number[]).map((n, i) => ({ ...(byNumber.get(n) as LabEpisode), number: i + 1 }));
+    changed = true;
+  }
   if (!changed) return { ok: false, error: 'Nothing to update', status: 400 };
   return { ok: true, seasons: next };
+}
+
+/**
+ * Exports one Private Lab season as a teleplay using the same conventions as draftToTeleplay.
+ */
+export function exportSeasonTeleplay(
+  plan: { title: string; seasons: LabSeason[] },
+  seasonNumber: number
+): { ok: true; teleplay: string; seasonNumber: number } | PlanLabError {
+  const season = (plan.seasons || []).find((s) => s.seasonNumber === seasonNumber);
+  if (!season) return { ok: false, error: 'Season not found', status: 404 };
+  const draft: ScriptDraft = {
+    title: season.title || plan.title,
+    logline: season.seasonArc || '',
+    scope: 'season',
+    presetId: 'micro-drama-cliffhanger',
+    boxes: {
+      beginning: { text: '', hookPoints: [] },
+      middle: { text: '', hookPoints: [] },
+      end: { text: '', hookPoints: [] },
+    },
+    proBeatDrafts: [
+      { key: 'season_arc', label: 'Season Arc', text: season.seasonArc || '' },
+      ...(season.seasonCast && season.seasonCast.length ? [{ key: 'cast', label: 'Cast', text: season.seasonCast.join(', ') }] : []),
+      ...(season.castNotes ? [{ key: 'cast_notes', label: 'Cast Notes', text: season.castNotes }] : []),
+    ],
+    episodes: season.episodes.map((ep) => ({
+      number: ep.number,
+      title: ep.title,
+      logline: ep.premise,
+      endingShape: ep.endingShape,
+      middle: [ep.note ? 'NOTE: ' + ep.note : '', ep.dialogueNote ? 'DIALOGUE NOTE: ' + ep.dialogueNote : ''].filter(Boolean).join('\n') || undefined,
+      end: ep.cliffhangerHook,
+    })),
+  };
+  const teleplay = draftToTeleplay(draft);
+  return { ok: true, teleplay, seasonNumber };
 }

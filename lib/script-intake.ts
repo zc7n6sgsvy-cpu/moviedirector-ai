@@ -2,10 +2,11 @@
  * Script Intake Agent — deterministic, zero-cost (no LLM, no network, no paid calls).
  *
  * Parses pasted / uploaded scripts (plain text, Markdown, Fountain) and runs one of
- * three modes:
+ * four modes:
  *   - enhance: per-scene structural notes + a tightened draft
  *   - finish: detects open endings / incomplete acts and appends continuation scaffolding
  *   - produce_package: cast, locations, props, scenes, suggested shots, bridge points
+ *   - expand_to_seasons: maps the script into 1-5 private lab seasons (delegates to planPrivateLabSeasons)
  *
  * Every result is a dry run: dispatched: false, dryRun: true, creditsCharged: 0.
  * Outputs are deterministic scaffolds that can be handed to a live LLM polish step later.
@@ -13,9 +14,15 @@
 
 import { auditCliffhangerChain, emptyDraft, type CliffhangerAudit, type CliffhangerChain } from '@/lib/script-draft';
 import { critiqueScriptEmotion, type ScriptEmotionCheck } from '@/lib/voice-critique';
+// private-lab imports this module; the cycle is safe because planPrivateLabSeasons is only called at request time.
+import { planPrivateLabSeasons, type PrivateLabPlan } from '@/lib/private-lab';
+import { execFileSync } from 'node:child_process';
+import { accessSync, constants as fsConstants, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 
 export const SCRIPT_INTAKE_MAX_CHARS = 250_000;
-export const SCRIPT_INTAKE_MODES = ['enhance', 'finish', 'produce_package'] as const;
+export const SCRIPT_INTAKE_MODES = ['enhance', 'finish', 'produce_package', 'expand_to_seasons'] as const;
 export type ScriptIntakeMode = (typeof SCRIPT_INTAKE_MODES)[number];
 export type ScriptFormat = 'fountain' | 'markdown' | 'plain';
 
@@ -882,7 +889,7 @@ export type ScriptIntakeResult = {
   episodeCount: number;
   truncated: boolean;
   parsed: { scenes: Array<{ id: string; number: number; episode: number | null; heading: string }> };
-  result: EnhanceResult | FinishResult | ProducePackageResult;
+  result: EnhanceResult | FinishResult | ProducePackageResult | ExpandToSeasonsResult;
   dispatched: false;
   dryRun: true;
   charged: false;
@@ -890,9 +897,23 @@ export type ScriptIntakeResult = {
   note: string;
 };
 
+export type ExpandToSeasonsResult = {
+  mode: 'expand_to_seasons';
+  seasonCount: number;
+  plan: PrivateLabPlan;
+};
+
 export type ScriptIntakeError = { ok: false; error: string; status: number };
 
-export function runScriptIntake(input: { script: unknown; mode?: unknown }): ScriptIntakeResult | ScriptIntakeError {
+export type ScriptIntakeInput = {
+  script: unknown;
+  mode?: unknown;
+  seasonCount?: unknown;
+  episodesPerSeason?: unknown;
+  tier?: unknown;
+};
+
+export function runScriptIntake(input: ScriptIntakeInput): ScriptIntakeResult | ScriptIntakeError {
   if (typeof input.script !== 'string' || !input.script.trim()) {
     return { ok: false, error: 'script text is required', status: 400 };
   }
@@ -904,7 +925,22 @@ export function runScriptIntake(input: { script: unknown; mode?: unknown }): Scr
     return { ok: false, error: 'mode must be one of: ' + SCRIPT_INTAKE_MODES.join(', '), status: 400 };
   }
   const parsed = parseScript(input.script);
-  const result = mode === 'enhance' ? enhanceScript(parsed) : mode === 'finish' ? finishScript(parsed) : producePackage(parsed);
+  let result: ScriptIntakeResult['result'];
+  if (mode === 'expand_to_seasons') {
+    const plan = planPrivateLabSeasons({
+      script: input.script,
+      requestedSeasons: input.seasonCount,
+      episodesPerSeason: input.episodesPerSeason,
+      tier: input.tier,
+      savedToLab: false,
+    });
+    if ('error' in plan) {
+      return { ok: false, error: plan.error.replace(/requestedSeasons/g, 'seasonCount'), status: plan.status };
+    }
+    result = { mode: 'expand_to_seasons', seasonCount: plan.requestedSeasons, plan };
+  } else {
+    result = mode === 'enhance' ? enhanceScript(parsed) : mode === 'finish' ? finishScript(parsed) : producePackage(parsed);
+  }
   const episodes = new Set(parsed.scenes.map((s) => s.episode).filter((e) => e !== null));
   return {
     ok: true,
@@ -919,4 +955,93 @@ export function runScriptIntake(input: { script: unknown; mode?: unknown }): Scr
     ...DRY_RUN,
     note: 'Deterministic script intake. No generation was dispatched and no credits were charged.',
   };
+}
+
+// ---------------------------------------------------------------------------
+// Uploaded script files (.txt / .md / .fountain / .pdf)
+// ---------------------------------------------------------------------------
+
+export const SCRIPT_UPLOAD_MAX_BYTES = 5 * 1024 * 1024;
+export const SCRIPT_UPLOAD_EXTENSIONS = ['txt', 'md', 'fountain', 'pdf'] as const;
+export const PDF_FALLBACK_MESSAGE =
+  'PDF text extraction is not available on this server. Please paste the script text or upload a .txt or .fountain file.';
+
+export type UploadReadResult = { ok: true; text: string; fileName: string; kind: string } | ScriptIntakeError;
+
+function uploadExtension(name: string): string {
+  const m = /\.([A-Za-z0-9]+)$/.exec(name.trim());
+  return m ? m[1].toLowerCase() : '';
+}
+
+function pdftotextOnPath(): boolean {
+  const dirs = (process.env.PATH || '').split(delimiter).filter(Boolean);
+  return dirs.some((dir) => {
+    try {
+      accessSync(join(dir, 'pdftotext'), fsConstants.X_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+}
+
+/** Extracts text from a PDF with pdftotext (no shell). Returns null when extraction fails. */
+export function extractPdfText(bytes: Uint8Array): string | null {
+  if (!pdftotextOnPath()) return null;
+  let dir: string | null = null;
+  try {
+    dir = mkdtempSync(join(tmpdir(), 'md-script-pdf-'));
+    const pdfPath = join(dir, 'upload.pdf');
+    writeFileSync(pdfPath, bytes);
+    const out = execFileSync('pdftotext', ['-layout', '-enc', 'UTF-8', '-q', pdfPath, '-'], {
+      timeout: 15_000,
+      maxBuffer: 16 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    return out.toString('utf8');
+  } catch {
+    return null;
+  } finally {
+    if (dir) {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+      } catch {
+        // best effort cleanup
+      }
+    }
+  }
+}
+
+/** Validates and decodes an uploaded script file. Never fabricates text. */
+export async function readUploadedScriptFile(file: File): Promise<UploadReadResult> {
+  const fileName = typeof file.name === 'string' ? file.name : '';
+  const ext = uploadExtension(fileName);
+  const isPdf = ext === 'pdf' || (!ext && file.type === 'application/pdf');
+  const kind = isPdf ? 'pdf' : ext;
+  if (!(SCRIPT_UPLOAD_EXTENSIONS as readonly string[]).includes(kind)) {
+    return { ok: false, error: 'Unsupported file type. Upload a .txt, .md, .fountain, or .pdf file, or paste the script.', status: 415 };
+  }
+  if (file.size > SCRIPT_UPLOAD_MAX_BYTES) {
+    return { ok: false, error: 'Uploaded script is too large (max 5 MB).', status: 413 };
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let text: string;
+  if (kind === 'pdf') {
+    if (!pdftotextOnPath()) return { ok: false, error: PDF_FALLBACK_MESSAGE, status: 422 };
+    const extracted = extractPdfText(bytes);
+    if (extracted === null || !extracted.trim()) {
+      return {
+        ok: false,
+        error: 'Could not extract text from this PDF (it may be scanned or invalid). Please paste the script text or upload a .txt or .fountain file.',
+        status: 422,
+      };
+    }
+    text = extracted;
+  } else {
+    text = new TextDecoder('utf-8').decode(bytes);
+  }
+  if (text.length > SCRIPT_INTAKE_MAX_CHARS) {
+    return { ok: false, error: 'script exceeds ' + SCRIPT_INTAKE_MAX_CHARS + ' characters', status: 413 };
+  }
+  return { ok: true, text, fileName, kind };
 }
