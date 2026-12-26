@@ -15,6 +15,9 @@ const TOOLS: Array<{ name: string; label: string }> = [
   { name: 'create_universe_dry_run', label: 'Build a structured universe overview from a script, premise, or description (dry run)' },
   { name: 'resolve_universe_refs', label: 'Resolve locked canonical universe references for generation' },
   { name: 'generate_universe_package_dry_run', label: 'Generate an episode package that inherits locked universe assets (dry run)' },
+  { name: 'plan_autopilot_pipeline', label: 'Budget-capped autopilot plan from a script/book with Spend Mode routing, Cast Lock checks, and Voice critique' },
+  { name: 'check_autopilot_budget_guard', label: 'Pre-flight Spend Mode & hard maxCredits ceiling gate before any autopilot render batch' },
+  { name: 'stage_autopilot_universe_draft', label: 'Extract & merge new Universe assets from source text while preserving all locked canonical assets' },
 ];
 
 /**

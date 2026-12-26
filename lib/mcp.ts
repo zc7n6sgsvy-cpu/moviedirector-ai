@@ -30,6 +30,7 @@ import {
   serializeUniverse,
   type UniverseData,
 } from '@/lib/universe';
+import { checkAutopilotBudgetGuard, planAutopilotPipeline, stageAutopilotUniverseDraft } from '@/lib/mcp-autopilot';
 import { buildEditQualityReport, VISUAL_FLAG_KINDS, type BridgeGapInput, type EndingHookInput, type VisualFlagInput, type VoiceCritiqueInput } from '@/lib/editor/quality-report';
 
 export const MCP_SERVER_NAME = 'moviedirector-ai';
@@ -311,6 +312,70 @@ export const MCP_TOOLS: ToolDef[] = [
         episodeTitle: { type: 'string' },
         ...PROJECT_ID_PROP,
       },
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'plan_autopilot_pipeline',
+    title: 'Plan budget-capped autopilot pipeline',
+    description:
+      'Turns a script, biography, or premise into a budget-capped, Spend-Mode-routed autopilot production plan with Universe Cast Lock checks, Bridge gap count, Voice emotion alerts, and a hard maxCredits ceiling. Always dispatched: false, creditsCharged: 0.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sourceText: { type: 'string', description: 'Script, biography, or premise text (max 250,000 chars).' },
+        title: { type: 'string' },
+        spendMode: { type: 'string', enum: ['reserve', 'unhinged', 'full_throttle'], description: 'Default reserve (lowest-cost auto-route).' },
+        maxCredits: { type: 'number', description: 'Hard credit ceiling for autopilot (default 500, max 100,000).' },
+        universeId: { type: 'string', description: 'Optional owned Universe id to enforce locked cast/locations.' },
+        universe: { type: 'object', description: 'Optional inline universe payload.' },
+        includeVoiceCritique: { type: 'boolean', description: 'Default true.' },
+        ...PROJECT_ID_PROP,
+      },
+      required: ['sourceText'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'check_autopilot_budget_guard',
+    title: 'Check autopilot budget guard',
+    description:
+      'Deterministic pre-flight budget gate for MCP autopilot loops. Routes each shot by Spend Mode and returns allowed: false with BUDGET_CAP_REACHED if the next batch would exceed maxCredits. Always dispatched: false, creditsCharged: 0.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        spendMode: { type: 'string', enum: ['reserve', 'unhinged', 'full_throttle'], description: 'Default reserve.' },
+        maxCredits: { type: 'number', description: 'Hard credit ceiling.' },
+        spentCreditsSoFar: { type: 'number', description: 'Credits already spent in this autopilot session.' },
+        nextBatchShots: {
+          type: 'array',
+          description: 'Upcoming shots to route and budget-check.',
+          items: { type: 'object' },
+        },
+        ...PROJECT_ID_PROP,
+      },
+      required: ['nextBatchShots'],
+      additionalProperties: false,
+    },
+    annotations: READ_ONLY,
+  },
+  {
+    name: 'stage_autopilot_universe_draft',
+    title: 'Stage lock-preserving autopilot universe draft',
+    description:
+      'Extracts Universe characters, locations, props, and rules from source text and merges them into an existing Universe draft while strictly preserving every locked canonical asset. Always persisted: false, dispatched: false, creditsCharged: 0.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sourceText: { type: 'string', description: 'Script, biography, or reference text.' },
+        title: { type: 'string' },
+        universeId: { type: 'string', description: 'Optional owned Universe id to merge against.' },
+        universe: { type: 'object', description: 'Optional inline Universe payload.' },
+        ...PROJECT_ID_PROP,
+      },
+      required: ['sourceText'],
       additionalProperties: false,
     },
     annotations: READ_ONLY,
@@ -919,6 +984,67 @@ export async function callMcpTool(
     case 'generate_universe_package_dry_run':
       result = await generateUniversePackageTool(args, ctx);
       break;
+    case 'plan_autopilot_pipeline': {
+      let existingUniverse: UniverseData | null = null;
+      if (args.universeId || isRecord(args.universe)) {
+        try {
+          existingUniverse = (await universeForMcp(args, ctx)).universe;
+        } catch (err) {
+          if (err instanceof UniverseLookupError) {
+            result = { ok: false, error: err.message, status: err.status };
+            break;
+          }
+          throw err;
+        }
+      }
+      result = planAutopilotPipeline({
+        sourceText: typeof args.sourceText === 'string' ? args.sourceText : '',
+        title: str(args.title, 120),
+        spendMode: args.spendMode,
+        maxCredits: args.maxCredits,
+        universe: existingUniverse,
+        includeVoiceCritique: args.includeVoiceCritique !== false,
+      });
+      if (!isRecord(result) || result.ok !== true) throw new McpParamError(String((result as { error?: string })?.error || 'Invalid autopilot plan'));
+      break;
+    }
+    case 'check_autopilot_budget_guard': {
+      if (!Array.isArray(args.nextBatchShots)) throw new McpParamError('nextBatchShots must be an array');
+      result = checkAutopilotBudgetGuard({
+        spendMode: args.spendMode,
+        maxCredits: args.maxCredits,
+        spentCreditsSoFar: args.spentCreditsSoFar,
+        nextBatchShots: args.nextBatchShots as Array<{
+          durationSec?: number;
+          requires1080p?: boolean;
+          isHeroShot?: boolean;
+          requiresMultiRef?: boolean;
+          isRetake?: boolean;
+        }>,
+      });
+      break;
+    }
+    case 'stage_autopilot_universe_draft': {
+      let existingUniverse: UniverseData | null = null;
+      if (args.universeId || isRecord(args.universe)) {
+        try {
+          existingUniverse = (await universeForMcp(args, ctx)).universe;
+        } catch (err) {
+          if (err instanceof UniverseLookupError) {
+            result = { ok: false, error: err.message, status: err.status };
+            break;
+          }
+          throw err;
+        }
+      }
+      result = stageAutopilotUniverseDraft({
+        sourceText: typeof args.sourceText === 'string' ? args.sourceText : '',
+        title: str(args.title, 120),
+        existingUniverse,
+      });
+      if (!isRecord(result) || result.ok !== true) throw new McpParamError(String((result as { error?: string })?.error || 'Invalid universe draft'));
+      break;
+    }
     default:
       throw new McpParamError('Unknown tool: ' + name);
   }

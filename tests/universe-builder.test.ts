@@ -399,10 +399,10 @@ describe('MCP universe tools', () => {
     return data.result?.structuredContent ?? data;
   }
 
-  it('tools/list returns 11 tools', async () => {
+  it('tools/list returns 14 tools', async () => {
     const { data } = await rpc('tools/list');
-    assert.equal(data.result.tools.length, 11);
-    assert.equal(MCP_TOOLS.length, 11);
+    assert.equal(data.result.tools.length, 14);
+    assert.equal(MCP_TOOLS.length, 14);
     const card = readFileSync(new URL('../components/McpConnectCard.tsx', import.meta.url), 'utf8');
     for (const n of ['create_universe_dry_run', 'resolve_universe_refs', 'generate_universe_package_dry_run']) assert.ok(card.includes("name: '" + n + "'"));
   });

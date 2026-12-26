@@ -574,14 +574,14 @@ describe('MCP script lab and edit QA tools', () => {
     return data.result?.structuredContent;
   }
 
-  it('tools/list returns all 11 tools', async () => {
+  it('tools/list returns all 14 tools', async () => {
     const { data } = await rpc('tools/list');
     const names = data.result.tools.map((t: { name: string }) => t.name).sort();
     assert.deepEqual(names, [
-      'audit_edit_quality', 'create_universe_dry_run', 'critique_voice_script', 'estimate_episode_budget', 'generate_universe_package_dry_run', 'intake_script_dry_run',
-      'list_engines', 'plan_private_lab_seasons', 'queue_shot_dry_run', 'resolve_universe_refs', 'scan_bridges',
+      'audit_edit_quality', 'check_autopilot_budget_guard', 'create_universe_dry_run', 'critique_voice_script', 'estimate_episode_budget', 'generate_universe_package_dry_run', 'intake_script_dry_run',
+      'list_engines', 'plan_autopilot_pipeline', 'plan_private_lab_seasons', 'queue_shot_dry_run', 'resolve_universe_refs', 'scan_bridges', 'stage_autopilot_universe_draft',
     ]);
-    assert.equal(MCP_TOOLS.length, 11);
+    assert.equal(MCP_TOOLS.length, 14);
     const card = readFileSync(new URL('../components/McpConnectCard.tsx', import.meta.url), 'utf8');
     for (const n of names) assert.ok(card.includes("name: '" + n + "'"), 'card missing ' + n);
   });
