@@ -4511,6 +4511,12 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                       };
                     })
                   }
+                  onChangeSpendMode={(spendMode) =>
+                    updateProject((p) => ({
+                      ...p,
+                      generationSettings: { ...p.generationSettings, spendMode },
+                    }))
+                  }
                   onSendBrief={() => void sendBriefToFirstAd()}
                   onLockBeats={() => {
                     updateProject((p) => ({

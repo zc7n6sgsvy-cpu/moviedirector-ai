@@ -95,6 +95,34 @@ export default function DirectorControlsBar({ value, onChange }: Props) {
             labels={PERFORMANCE_EMOTION_LABELS}
             onChange={(performanceEmotion) => onChange({ ...controls, performanceEmotion })}
           />
+          <div className="col-span-2">
+            <div className="mb-1 flex items-center justify-between text-[9px] uppercase tracking-wider text-white/40">
+              <span>Emotion intensity</span>
+              <span className="text-[var(--gold)]">{controls.emotionIntensity ?? 5}/10</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="range"
+                min={1}
+                max={10}
+                value={controls.emotionIntensity ?? 5}
+                onChange={(e) => onChange({ ...controls, emotionIntensity: Number(e.target.value) })}
+                className="w-full accent-[var(--gold)]"
+              />
+              {([['Subtle', 3], ['Med', 5], ['High', 9]] as const).map(([lbl, val]) => (
+                <button
+                  key={lbl}
+                  type="button"
+                  onClick={() => onChange({ ...controls, emotionIntensity: val })}
+                  className={`rounded px-1.5 py-0.5 text-[9px] ${
+                    (controls.emotionIntensity ?? 5) === val ? 'bg-[var(--gold)] text-black' : 'border border-white/15 text-white/60'
+                  }`}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
+          </div>
           <SelectRow
             label="Look"
             value={controls.visualLook}

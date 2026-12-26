@@ -31,6 +31,8 @@ export interface SceneBeat {
   logline?: string;
   shotIds?: string[];
   episodeId?: string;
+  /** Optional per-scene target duration in seconds. */
+  targetDurationSec?: number;
 }
 
 /** Season -> Episode -> Scene -> Shot hierarchy. Additive: legacy shows have no seasons. */
@@ -54,6 +56,7 @@ export interface EpisodeBeat {
   seasonId?: string;
   /** Optional per-episode runtime length in minutes. */
   runtimeMinutes?: number;
+  spendMode?: 'reserve' | 'unhinged' | 'full_throttle';
 }
 
 export interface CommercialBreakConfig {
@@ -173,6 +176,7 @@ export type WorkflowMode = 'auto' | 'lab';
 
 /** Project-level generation / prompt control (Concept Lab · Prompts station) */
 export interface GenerationSettings {
+  spendMode?: 'reserve' | 'unhinged' | 'full_throttle';
   /** auto = minimal one-click build; lab = full pre-production control */
   workflowMode?: WorkflowMode;
   /** Default quality for generate buttons */

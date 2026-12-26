@@ -20,6 +20,7 @@ type UniverseSummaryItem = {
 type UniverseFullPayload = {
   id: string;
   title: string;
+  assets?: Array<{ id: string; category: string; name: string; summary?: string; description?: string; visualAnchor?: { imageUrl?: string | null } }>;
   characters?: Array<{ id: string; name: string; description?: string; visualAnchor?: { imageUrl?: string } }>;
   locations?: Array<{ id: string; name: string; description?: string; visualAnchor?: { imageUrl?: string } }>;
   props?: Array<{ id: string; name: string; description?: string; visualAnchor?: { imageUrl?: string } }>;
@@ -104,29 +105,40 @@ export default function UniverseScenePicker({
     });
   }
 
-  const allAssets: UniverseAssetPick[] = [
-    ...(detail?.locations || []).map((l) => ({
-      kind: 'location' as const,
-      id: l.id,
-      name: l.name,
-      description: l.description || '',
-      imageUrl: l.visualAnchor?.imageUrl,
-    })),
-    ...(detail?.characters || []).map((c) => ({
-      kind: 'character' as const,
-      id: c.id,
-      name: c.name,
-      description: c.description || '',
-      imageUrl: c.visualAnchor?.imageUrl,
-    })),
-    ...(detail?.props || []).map((p) => ({
-      kind: 'prop' as const,
-      id: p.id,
-      name: p.name,
-      description: p.description || '',
-      imageUrl: p.visualAnchor?.imageUrl,
-    })),
-  ];
+  const flatAssets: UniverseAssetPick[] = (detail?.assets || [])
+    .filter((a) => a.category === 'character' || a.category === 'location' || a.category === 'prop')
+    .map((a) => ({
+      kind: a.category as 'character' | 'location' | 'prop',
+      id: a.id,
+      name: a.name,
+      description: a.summary || a.description || '',
+      imageUrl: a.visualAnchor?.imageUrl || undefined,
+    }));
+  const allAssets: UniverseAssetPick[] = flatAssets.length
+    ? flatAssets
+    : [
+        ...(detail?.locations || []).map((l) => ({
+          kind: 'location' as const,
+          id: l.id,
+          name: l.name,
+          description: l.description || '',
+          imageUrl: l.visualAnchor?.imageUrl,
+        })),
+        ...(detail?.characters || []).map((c) => ({
+          kind: 'character' as const,
+          id: c.id,
+          name: c.name,
+          description: c.description || '',
+          imageUrl: c.visualAnchor?.imageUrl,
+        })),
+        ...(detail?.props || []).map((p) => ({
+          kind: 'prop' as const,
+          id: p.id,
+          name: p.name,
+          description: p.description || '',
+          imageUrl: p.visualAnchor?.imageUrl,
+        })),
+      ];
 
   const pickedList = Object.values(picked);
 

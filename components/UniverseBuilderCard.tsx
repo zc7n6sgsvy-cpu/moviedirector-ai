@@ -55,6 +55,8 @@ export default function UniverseBuilderCard({
   const [entry, setEntry] = useState<'script' | 'premise' | 'freeform'>('script');
   const [title, setTitle] = useState('');
   const [sourceText, setSourceText] = useState('');
+  const [refMediaUrl, setRefMediaUrl] = useState('');
+  const [refMediaNote, setRefMediaNote] = useState('');
   const [universe, setUniverse] = useState<UniverseCardUniverse | null>(initialUniverse);
   const [tab, setTab] = useState<UniverseCardCategory>('character');
   const [busy, setBusy] = useState(false);
@@ -147,7 +149,21 @@ export default function UniverseBuilderCard({
             placeholder="Universe title (optional)"
             className="w-full rounded-lg border border-white/15 bg-black/40 px-3 py-2 text-sm"
           />
-          <textarea
+          <div className="grid gap-2 sm:grid-cols-2">
+          <input
+            value={refMediaUrl}
+            onChange={(e) => setRefMediaUrl(e.target.value)}
+            placeholder="Optional reference image or video URL (https://…)"
+            className="director-input w-full rounded-xl px-3 py-2 text-xs"
+          />
+          <input
+            value={refMediaNote}
+            onChange={(e) => setRefMediaNote(e.target.value)}
+            placeholder="Reference note (e.g. lead character face, downtown skyline)"
+            className="director-input w-full rounded-xl px-3 py-2 text-xs"
+          />
+        </div>
+        <textarea
             value={sourceText}
             onChange={(e) => setSourceText(e.target.value)}
             placeholder={ENTRIES.find((e) => e.id === entry)?.placeholder}

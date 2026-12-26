@@ -52,6 +52,8 @@ export type DirectorControls = {
   cameraMotion: CameraMotion;
   lensFraming: LensFraming;
   performanceEmotion: PerformanceEmotion;
+  /** Optional intensity 1-10 (default 5). */
+  emotionIntensity?: number;
   visualLook: VisualLook;
 };
 
@@ -61,6 +63,7 @@ export const DEFAULT_DIRECTOR_CONTROLS: DirectorControls = {
   cameraMotion: 'auto',
   lensFraming: 'auto',
   performanceEmotion: 'auto',
+  emotionIntensity: 5,
   visualLook: 'auto',
 };
 
@@ -175,7 +178,10 @@ export function isVisualLook(value: unknown): value is VisualLook {
 
 export function normalizeDirectorControls(raw: unknown): DirectorControls {
   const src = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+  const rawIntensity = Number((raw as Record<string, unknown>)?.emotionIntensity);
+  const emotionIntensity = Number.isFinite(rawIntensity) ? Math.max(1, Math.min(10, Math.round(rawIntensity))) : 5;
   return {
+    emotionIntensity,
     cameraMotion: isCameraMotion(src.cameraMotion) ? src.cameraMotion : 'auto',
     lensFraming: isLensFraming(src.lensFraming) ? src.lensFraming : 'auto',
     performanceEmotion: isPerformanceEmotion(src.performanceEmotion) ? src.performanceEmotion : 'auto',
@@ -199,7 +205,7 @@ export function directorControlsSummary(raw: unknown): string {
   return [
     controls.cameraMotion !== 'auto' ? CAMERA_MOTION_LABELS[controls.cameraMotion] : '',
     controls.lensFraming !== 'auto' ? LENS_FRAMING_LABELS[controls.lensFraming] : '',
-    controls.performanceEmotion !== 'auto' ? PERFORMANCE_EMOTION_LABELS[controls.performanceEmotion] : '',
+    controls.performanceEmotion !== 'auto' ? `${PERFORMANCE_EMOTION_LABELS[controls.performanceEmotion]}${(controls.emotionIntensity ?? 5) !== 5 ? ` (${controls.emotionIntensity}/10)` : ''}` : '',
     controls.visualLook !== 'auto' ? VISUAL_LOOK_LABELS[controls.visualLook] : '',
   ]
     .filter(Boolean)
@@ -215,7 +221,11 @@ export function compileDirectorDirective(raw: unknown, target: DirectorPromptTar
     );
   }
   if (controls.lensFraming !== 'auto') parts.push(LENS_TEXT[controls.lensFraming]);
-  if (controls.performanceEmotion !== 'auto') parts.push(EMOTION_TEXT[controls.performanceEmotion]);
+  if (controls.performanceEmotion !== 'auto') {
+    const lvl = controls.emotionIntensity ?? 5;
+    const suffix = lvl !== 5 ? ` (${lvl <= 3 ? 'subtle, restrained' : lvl >= 8 ? 'high-intensity, heightened' : 'balanced'} intensity, ${lvl}/10)` : '';
+    parts.push(`${EMOTION_TEXT[controls.performanceEmotion]}${suffix}`);
+  }
   if (controls.visualLook !== 'auto') parts.push(LOOK_TEXT[controls.visualLook]);
   if (!parts.length) return '';
   return `${DIRECTOR_DIRECTIVE_PREFIX} ${parts.join('; ')}.`;

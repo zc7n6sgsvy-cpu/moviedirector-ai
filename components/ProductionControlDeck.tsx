@@ -4,6 +4,7 @@ import React, { useMemo } from 'react';
 import type { ProductionFormat, Project, ProjectType } from '@/lib/types';
 import EpisodeReadinessChecklist from '@/components/EpisodeReadinessChecklist';
 import TermHelp from '@/components/TermHelp';
+import { SPEND_MODES, normalizeSpendMode, type SpendMode } from '@/lib/spend-modes';
 import { PROJECT_TYPES } from '@/lib/types';
 import {
   RUNTIME_MINUTES,
@@ -36,6 +37,7 @@ type Props = {
   onChangeFormat: (format: ProductionFormat) => void;
   onChangeRuntime: (minutes: RuntimeMinutes) => void;
   onChangeEpisodeRuntime?: (episodeId: string, minutes: RuntimeMinutes) => void;
+  onChangeSpendMode?: (mode: SpendMode) => void;
   onSendBrief: () => void;
   onLockBeats: () => void;
   onRenderEpisode: () => void;
@@ -53,6 +55,7 @@ export default function ProductionControlDeck({
   onChangeFormat,
   onChangeRuntime,
   onChangeEpisodeRuntime,
+  onChangeSpendMode,
   onSendBrief,
   onLockBeats,
   onRenderEpisode,
@@ -82,6 +85,7 @@ export default function ProductionControlDeck({
     [project.type, project.format]
   );
   const episodes = project.episodes || [];
+  const spendMode = normalizeSpendMode(project.generationSettings?.spendMode);
 
   const lockedBoxes = beatLockStatus?.boxesLocked ?? 0;
   const lockedBeats = beatLockStatus?.beatsLocked ?? 0;
@@ -198,7 +202,33 @@ export default function ProductionControlDeck({
             </div>
           )}
 
-          <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
+          {onChangeSpendMode && (
+            <div className="rounded-2xl border border-white/10 bg-black/30 p-4">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="text-[11px] uppercase tracking-widest text-white/45">Spend mode · lowest-cost auto-route</div>
+                <div className="text-[11px] text-[var(--gold)]">{SPEND_MODES.find((m) => m.id === spendMode)?.label}</div>
+              </div>
+              <div className="grid gap-2 sm:grid-cols-3">
+                {SPEND_MODES.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onChangeSpendMode(m.id)}
+                    className={`rounded-xl border p-2.5 text-left transition ${
+                      spendMode === m.id
+                        ? 'border-[var(--gold)] bg-[var(--gold)]/10 text-white'
+                        : 'border-white/10 bg-black/40 text-white/70 hover:border-white/25'
+                    }`}
+                  >
+                    <div className="text-xs font-medium">{m.label}</div>
+                    <div className="mt-0.5 text-[10px] text-white/50">{m.tagline}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+                    <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
             <div className="text-[10px] uppercase tracking-widest text-[var(--gold)]">Adapted beat spine <TermHelp term="beat-spine" /></div>
             <div className="mt-1 font-display text-2xl">
               {spec.minutes}m · {spec.formatName}

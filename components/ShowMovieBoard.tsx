@@ -160,8 +160,33 @@ export default function ShowMovieBoard({
                   }
                   className="director-input w-full rounded-xl px-3 py-2"
                 />
-                <div className="mt-2 text-xs text-white/40">
-                  Scene {scene.number} · {shots.length} shots
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-white/40">
+                  <span>
+                    Scene {scene.number} · {shots.length} shots
+                    {scene.targetDurationSec ? ` · ${scene.targetDurationSec}s target` : ''}
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    <span className="text-[10px] uppercase tracking-wider text-white/35">Length:</span>
+                    {[15, 30, 60, 90].map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() =>
+                          commit({
+                            ...hydrated,
+                            scenes: (hydrated.scenes || []).map((row) =>
+                              row.id === scene.id ? { ...row, targetDurationSec: sec } : row
+                            ),
+                          })
+                        }
+                        className={`rounded-full px-2 py-0.5 text-[10px] ${
+                          scene.targetDurationSec === sec ? 'bg-[var(--gold)] text-black font-medium' : 'border border-white/15 text-white/60'
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
                 </div>
                 {scene.logline && <div className="mt-1.5 text-xs text-white/60">{scene.logline}</div>}
                 <div className="mt-3 space-y-2">
