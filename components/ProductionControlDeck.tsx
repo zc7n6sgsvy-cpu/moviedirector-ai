@@ -3,6 +3,7 @@
 import React, { useMemo } from 'react';
 import type { ProductionFormat, Project, ProjectType } from '@/lib/types';
 import EpisodeReadinessChecklist from '@/components/EpisodeReadinessChecklist';
+import TermHelp from '@/components/TermHelp';
 import { PROJECT_TYPES } from '@/lib/types';
 import {
   RUNTIME_MINUTES,
@@ -198,7 +199,7 @@ export default function ProductionControlDeck({
           )}
 
           <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
-            <div className="text-[10px] uppercase tracking-widest text-[var(--gold)]">Adapted format structure</div>
+            <div className="text-[10px] uppercase tracking-widest text-[var(--gold)]">Adapted beat spine <TermHelp term="beat-spine" /></div>
             <div className="mt-1 font-display text-2xl">
               {spec.minutes}m · {spec.formatName}
             </div>

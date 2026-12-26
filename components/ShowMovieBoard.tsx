@@ -7,11 +7,15 @@ import {
   addSceneToEpisode,
   addShotToScene,
   ensureProjectHierarchy,
+  insertBridgeSceneBetween,
+  insertSceneAfter,
   isShowFormat,
   scenesForEpisode,
   shotsForScene,
 } from '@/lib/episode-hierarchy';
 import { expandFourShotCoverage } from '@/lib/coverage';
+import TermHelp from '@/components/TermHelp';
+import UniverseScenePicker, { type UniverseAssetPick } from '@/components/UniverseScenePicker';
 
 export default function ShowMovieBoard({
   project,
@@ -28,6 +32,7 @@ export default function ShowMovieBoard({
   const format = isShowFormat(hydrated) ? 'show' : 'movie';
   const episodes = hydrated.episodes || [];
   const [localEpisodeId, setLocalEpisodeId] = useState(episodes[0]?.id || '');
+  const [universeSceneId, setUniverseSceneId] = useState<string | null>(null);
   const episodeId = selectedEpisodeId || localEpisodeId || episodes[0]?.id;
   const scenes = scenesForEpisode(hydrated, episodeId);
 
@@ -40,11 +45,45 @@ export default function ShowMovieBoard({
     onSelectEpisode?.(id);
   }
 
+  function attachUniverseAssetsToScene(sceneId: string, assets: UniverseAssetPick[]) {
+    if (!assets.length) return;
+    const summary = assets
+      .map((a) => `[${a.kind === 'location' ? 'Env' : a.kind === 'prop' ? 'Prop' : 'Cast'}: ${a.name}]`)
+      .join(' ');
+
+    const existingCharNames = new Set((hydrated.characters || []).map((c) => c.name.trim().toLowerCase()));
+    const newCharacters = assets
+      .filter((a) => a.kind === 'character' && !existingCharNames.has(a.name.trim().toLowerCase()))
+      .map((a) => ({
+        id: `char-${a.id}`,
+        name: a.name,
+        role: 'Universe Cast',
+        description: a.description || `Pulled from Universe: ${a.name}`,
+        imageUrl: a.imageUrl,
+      }));
+
+    commit({
+      ...hydrated,
+      characters: [...(hydrated.characters || []), ...newCharacters],
+      scenes: (hydrated.scenes || []).map((row) =>
+        row.id === sceneId
+          ? {
+              ...row,
+              logline: [row.logline?.trim(), summary].filter(Boolean).join(' · '),
+            }
+          : row
+      ),
+    });
+  }
+
   return (
     <div className="mb-8 rounded-3xl border border-white/10 bg-[#0e0c12] p-5">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <div className="marquee-kicker mb-1">{format === 'show' ? 'Series board' : 'Feature board'}</div>
+          <div className="marquee-kicker mb-1">
+            {format === 'show' ? 'Series board' : 'Feature board'}
+            <TermHelp term="beat-spine" />
+          </div>
           <h3 className="font-display text-2xl">{format === 'show' ? 'Episodes → scenes → shots' : 'Scenes → shots'}</h3>
         </div>
         <div className="flex gap-2">
@@ -94,6 +133,7 @@ export default function ShowMovieBoard({
               />
               <div className="mt-2 text-xs text-white/40">
                 Episode {ep.number} · {scenesForEpisode(hydrated, ep.id).length} scenes
+                {ep.runtimeMinutes ? ` · ${ep.runtimeMinutes}m target` : ''}
               </div>
             </button>
           ))}
@@ -101,52 +141,95 @@ export default function ShowMovieBoard({
       )}
 
       <div className="mt-4 grid gap-3">
-        {scenes.map((scene) => {
+        {scenes.map((scene, idx) => {
           const shots = shotsForScene(hydrated, scene.id);
           const lockedStill = shots.find((shot) => shot.imageUrl);
+          const nextScene = scenes[idx + 1];
           return (
-            <div key={scene.id} className="rounded-2xl border border-white/10 p-4">
-              <input
-                value={scene.title}
-                onChange={(e) =>
-                  commit({
-                    ...hydrated,
-                    scenes: (hydrated.scenes || []).map((row) =>
-                      row.id === scene.id ? { ...row, title: e.target.value } : row
-                    ),
-                  })
-                }
-                className="director-input w-full rounded-xl px-3 py-2"
-              />
-              <div className="mt-2 text-xs text-white/40">
-                Scene {scene.number} · {shots.length} shots
-              </div>
-              <div className="mt-3 space-y-2">
-                {shots.map((shot) => (
-                  <div key={shot.id} className="rounded-xl border border-white/10 px-3 py-2 text-sm text-white/75">
-                    Shot {shot.number}: {shot.description}
-                  </div>
-                ))}
-              </div>
-              <div className="mt-3 flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="btn-outline rounded-full px-3 py-1 text-xs"
-                  onClick={() => commit(addShotToScene(hydrated, scene.id))}
-                >
-                  Add shot to this scene
-                </button>
-                {lockedStill && (
+            <React.Fragment key={scene.id}>
+              <div className="rounded-2xl border border-white/10 p-4">
+                <input
+                  value={scene.title}
+                  onChange={(e) =>
+                    commit({
+                      ...hydrated,
+                      scenes: (hydrated.scenes || []).map((row) =>
+                        row.id === scene.id ? { ...row, title: e.target.value } : row
+                      ),
+                    })
+                  }
+                  className="director-input w-full rounded-xl px-3 py-2"
+                />
+                <div className="mt-2 text-xs text-white/40">
+                  Scene {scene.number} · {shots.length} shots
+                </div>
+                {scene.logline && <div className="mt-1.5 text-xs text-white/60">{scene.logline}</div>}
+                <div className="mt-3 space-y-2">
+                  {shots.map((shot) => (
+                    <div key={shot.id} className="rounded-xl border border-white/10 px-3 py-2 text-sm text-white/75">
+                      Shot {shot.number}: {shot.description}
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    className="btn-gold rounded-full px-3 py-1 text-xs text-black"
-                    onClick={() => commit(expandFourShotCoverage(hydrated, lockedStill.id))}
+                    className="btn-outline rounded-full px-3 py-1 text-xs"
+                    onClick={() => commit(addShotToScene(hydrated, scene.id))}
                   >
-                    4-shot coverage
+                    Add shot to this scene
                   </button>
+                  <button
+                    type="button"
+                    className="btn-outline rounded-full px-3 py-1 text-xs"
+                    onClick={() => setUniverseSceneId((cur) => (cur === scene.id ? null : scene.id))}
+                  >
+                    Pull from Universe
+                    <TermHelp term="universe-canon" />
+                  </button>
+                  {lockedStill && (
+                    <button
+                      type="button"
+                      className="btn-gold rounded-full px-3 py-1 text-xs text-black"
+                      onClick={() => commit(expandFourShotCoverage(hydrated, lockedStill.id))}
+                    >
+                      4-shot coverage
+                      <TermHelp term="four-shot-coverage" />
+                    </button>
+                  )}
+                </div>
+
+                {universeSceneId === scene.id && (
+                  <UniverseScenePicker
+                    onSelectAssets={(assets) => attachUniverseAssetsToScene(scene.id, assets)}
+                    onClose={() => setUniverseSceneId(null)}
+                  />
                 )}
               </div>
-            </div>
+
+              {nextScene && (
+                <div className="flex flex-wrap items-center justify-center gap-2 py-1">
+                  <span className="text-[11px] uppercase tracking-wider text-white/35">
+                    Between Scene {scene.number} &amp; {nextScene.number}:
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => commit(insertBridgeSceneBetween(hydrated, scene.id, nextScene.id))}
+                    className="btn-outline rounded-full px-3 py-1 text-xs"
+                  >
+                    Add Bridge
+                    <TermHelp term="bridge" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => commit(insertSceneAfter(hydrated, scene.id))}
+                    className="btn-outline rounded-full px-3 py-1 text-xs"
+                  >
+                    + New Scene here
+                  </button>
+                </div>
+              )}
+            </React.Fragment>
           );
         })}
         {scenes.length === 0 && <p className="text-sm text-white/45">Add a scene to start boarding this episode.</p>}

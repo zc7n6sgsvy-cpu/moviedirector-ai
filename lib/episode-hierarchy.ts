@@ -202,3 +202,64 @@ export function seedHierarchyFromShots(project: Project): Project {
   }));
   return ensureProjectHierarchy({ ...next, shots });
 }
+
+/**
+ * Insert a new scene directly after `afterSceneId` inside the same episode,
+ * renumbering scenes cleanly so creators can build the next scene directly without a bridge.
+ */
+export function insertSceneAfter(project: Project, afterSceneId: string, title?: string): Project {
+  const next = ensureProjectHierarchy(project);
+  const existing = [...(next.scenes || [])];
+  const idx = existing.findIndex((row) => row.id === afterSceneId);
+  const anchor = idx >= 0 ? existing[idx] : null;
+  const episodeId = anchor?.episodeId || defaultEpisode(next)?.id;
+  const newScene: SceneBeat = {
+    id: uid("sc"),
+    number: idx >= 0 ? idx + 2 : existing.length + 1,
+    title: title || `Scene ${idx >= 0 ? idx + 2 : existing.length + 1}`,
+    shotIds: [],
+    episodeId,
+  };
+  if (idx >= 0) existing.splice(idx + 1, 0, newScene);
+  else existing.push(newScene);
+  const scenes = existing.map((row, i) => ({ ...row, number: i + 1 }));
+  const episodes = (next.episodes || []).map((ep) => {
+    if (ep.id !== episodeId) return ep;
+    const ids = [...(ep.sceneIds || [])];
+    const epIdx = ids.indexOf(afterSceneId);
+    if (epIdx >= 0) ids.splice(epIdx + 1, 0, newScene.id);
+    else ids.push(newScene.id);
+    return { ...ep, sceneIds: ids };
+  });
+  return { ...next, scenes, episodes };
+}
+
+/**
+ * Insert a dedicated bridge scene + transition shot between two adjacent scenes.
+ */
+export function insertBridgeSceneBetween(project: Project, fromSceneId: string, toSceneId: string): Project {
+  const next = ensureProjectHierarchy(project);
+  const from = (next.scenes || []).find((s) => s.id === fromSceneId);
+  const to = (next.scenes || []).find((s) => s.id === toSceneId);
+  const title = from && to ? `Bridge: ${from.title} → ${to.title}` : "Bridge Transition";
+  const withScene = insertSceneAfter(next, fromSceneId, title);
+  const inserted = (withScene.scenes || []).find((s) => s.title === title && (s.shotIds || []).length === 0);
+  if (!inserted) return withScene;
+  const bridgeShot = {
+    id: uid("shot"),
+    number: (withScene.shots || []).length + 1,
+    description: `Smooth visual bridge connecting ${from?.title || "previous scene"} into ${to?.title || "next scene"}.`,
+    camera: "Smooth push-in / match cut",
+    duration: 4,
+    shotKind: "transition" as const,
+    sceneId: inserted.id,
+    episodeId: inserted.episodeId,
+  };
+  return {
+    ...withScene,
+    shots: [...(withScene.shots || []), bridgeShot],
+    scenes: (withScene.scenes || []).map((s) =>
+      s.id === inserted.id ? { ...s, shotIds: [...(s.shotIds || []), bridgeShot.id] } : s
+    ),
+  };
+}
