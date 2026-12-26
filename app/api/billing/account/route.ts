@@ -33,6 +33,10 @@ export async function GET(req: NextRequest) {
         credits: p.credits,
         priceUsd: p.priceUsd,
         bestValue: !!p.bestValue,
+      tier: p.tier || 'standard',
+      prerequisite: p.prerequisite,
+      includes: p.includes,
+      disclaimer: p.disclaimer,
       })),
       costs: {
         imageCredits: CREDIT_COSTS.image,

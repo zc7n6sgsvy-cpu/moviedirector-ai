@@ -22,7 +22,14 @@ import {
 
 export type PlanId = 'free' | 'creator' | 'pro' | 'studio';
 
-export type CreditPackId = 'pack_200' | 'pack_1000' | 'pack_5000';
+export type CreditPackId =
+  | 'pack_200'
+  | 'pack_1000'
+  | 'pack_5000'
+  | 'pack_showrunner_1k'
+  | 'pack_studio_2k'
+  | 'pack_network_5k'
+  | 'pack_executive_10k';
 
 export interface PlanDefinition {
   id: PlanId;
@@ -49,6 +56,10 @@ export interface CreditPackDefinition {
   priceUsd: number;
   stripePriceEnv: string;
   bestValue?: boolean;
+  tier?: 'standard' | 'high_ticket';
+  prerequisite?: string;
+  includes?: string[];
+  disclaimer?: string;
 }
 
 /**
@@ -193,6 +204,67 @@ export const CREDIT_PACKS: CreditPackDefinition[] = [
     credits: 12000,
     priceUsd: 299,
     stripePriceEnv: 'STRIPE_PRICE_PACK_5000',
+  },
+  {
+    id: 'pack_showrunner_1k',
+    name: 'Showrunner Pack',
+    credits: 40000,
+    priceUsd: 1000,
+    stripePriceEnv: 'STRIPE_PRICE_PACK_SHOWRUNNER_1K',
+    tier: 'high_ticket',
+    prerequisite: '3-min Show Bible check (1 lead character + 1 set + premise) + 15-min Fluency Gate',
+    includes: [
+      '40,000 studio credits',
+      'All 3 Spend Modes (Reserve / Unhinged / Full Throttle)',
+      'Guided First-Scene Fluency walkthrough ($0 dry-run + test scene)',
+    ],
+    disclaimer: 'Credits meter generation usage and do not guarantee a specific number of finished episodes.',
+  },
+  {
+    id: 'pack_studio_2k',
+    name: 'Production Studio Pack',
+    credits: 85000,
+    priceUsd: 2000,
+    stripePriceEnv: 'STRIPE_PRICE_PACK_STUDIO_2K',
+    tier: 'high_ticket',
+    prerequisite: 'Approved Show Bible + uploaded reference pack + 15-min Fluency Gate',
+    includes: [
+      '85,000 studio credits',
+      'White-glove Universe pre-seeding (cast, towns/sets, props, Style DNA)',
+      'Multi-seat Universe sharing for your team',
+    ],
+    disclaimer: 'Credits meter generation usage and do not guarantee a specific number of finished episodes.',
+  },
+  {
+    id: 'pack_network_5k',
+    name: 'Network Season Pack',
+    credits: 225000,
+    priceUsd: 5000,
+    stripePriceEnv: 'STRIPE_PRICE_PACK_NETWORK_5K',
+    bestValue: true,
+    tier: 'high_ticket',
+    prerequisite: 'Season Bible + reference pack + 15-min Fluency Gate + kickoff call',
+    includes: [
+      '225,000 studio credits',
+      'Full multi-episode Season Universe build-out (cast, locations, props, Style DNA)',
+      'Brand Watermark & commercial-break setup + priority pilot onboarding',
+    ],
+    disclaimer: 'Credits meter generation usage and do not guarantee a specific number of finished episodes.',
+  },
+  {
+    id: 'pack_executive_10k',
+    name: 'Executive Slate',
+    credits: 480000,
+    priceUsd: 10000,
+    stripePriceEnv: 'STRIPE_PRICE_PACK_EXECUTIVE_10K',
+    tier: 'high_ticket',
+    prerequisite: 'Kickoff brief + multi-show slate goals + 15-min Fluency Gate',
+    includes: [
+      '480,000 studio credits',
+      'Dedicated white-glove multi-show Universe & Bible onboarding',
+      'Custom Brand Watermark / commercial breaks + hands-on support through first episode export',
+    ],
+    disclaimer: 'Credits meter generation usage and do not guarantee a specific number of finished episodes.',
   },
 ];
 

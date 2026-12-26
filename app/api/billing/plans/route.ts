@@ -22,6 +22,10 @@ export async function GET() {
       credits: p.credits,
       priceUsd: p.priceUsd,
       bestValue: !!p.bestValue,
+      tier: p.tier || 'standard',
+      prerequisite: p.prerequisite,
+      includes: p.includes,
+      disclaimer: p.disclaimer,
       perCreditUsd: Math.round((p.priceUsd / p.credits) * 1000) / 1000,
     })),
     costs: {

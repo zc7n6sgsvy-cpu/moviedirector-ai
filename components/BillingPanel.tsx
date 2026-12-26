@@ -22,6 +22,10 @@ type PackCard = {
   credits: number;
   priceUsd: number;
   bestValue?: boolean;
+  tier?: 'standard' | 'high_ticket';
+  prerequisite?: string;
+  includes?: string[];
+  disclaimer?: string;
 };
 
 type BillingAccount = {
@@ -275,8 +279,8 @@ export default function BillingPanel({
           <div className="font-display text-3xl">Credit packs — pay per use</div>
           <p className="text-sm text-white/50 mt-1">Stack on any plan. Sign in to buy a pack.</p>
         </div>
-        <div className="grid sm:grid-cols-3 gap-4 mb-12">
-          {publicCatalog.creditPacks.map((pack) => (
+        <div className="grid sm:grid-cols-3 gap-4 mb-10">
+          {publicCatalog.creditPacks.filter((p) => p.tier !== 'high_ticket').map((pack) => (
             <div
               key={pack.id}
               className={`rounded-3xl p-5 border ${
@@ -288,13 +292,57 @@ export default function BillingPanel({
               )}
               <div className="font-display text-2xl">{pack.name}</div>
               <div className="font-mono text-3xl mt-2">{pack.credits.toLocaleString()} cr</div>
-              <div className="text-white/50 text-sm mb-4">${pack.priceUsd} one-time</div>
+              <div className="text-white/50 text-sm mb-4">${pack.priceUsd.toLocaleString()} one-time</div>
               <button
                 type="button"
                 onClick={() => onAuthRequired?.()}
                 className="btn-outline w-full py-2.5 rounded-2xl text-sm"
               >
                 Buy credits
+              </button>
+            </div>
+          ))}
+        </div>
+
+        <div className="mb-4">
+          <div className="text-[11px] uppercase tracking-[2.5px] text-[var(--gold)] mb-1">HIGH-TICKET STUDIO PACKAGES</div>
+          <div className="font-display text-3xl">Showrunner & Network Packages ($1k – $10k)</div>
+          <p className="text-sm text-white/60 mt-1">
+            Built so you hit fluent production on Day 1: every package starts with a 15-minute Fluency Gate (lock 1 character, 1 location, $0 dry-run, 1 guided test scene) before bulk spending unlocks. Credits meter generation usage and do not guarantee a specific number of finished episodes.
+          </p>
+        </div>
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-12">
+          {publicCatalog.creditPacks.filter((p) => p.tier === 'high_ticket').map((pack) => (
+            <div
+              key={pack.id}
+              className={`rounded-3xl p-5 border flex flex-col ${
+                pack.bestValue ? 'border-[var(--gold)]/60 bg-[var(--gold)]/5' : 'border-white/15 bg-[#0d0d0d]'
+              }`}
+            >
+              {pack.bestValue && (
+                <div className="text-[10px] tracking-widest text-[var(--gold)] mb-2">MOST POPULAR SLATE</div>
+              )}
+              <div className="font-display text-2xl">{pack.name}</div>
+              <div className="font-mono text-3xl mt-2">${pack.priceUsd.toLocaleString()}</div>
+              <div className="text-sm text-[var(--gold)] mt-1">{pack.credits.toLocaleString()} credits · one-time</div>
+              {pack.prerequisite && (
+                <div className="text-[11px] text-white/70 mt-3 rounded-xl bg-white/5 px-3 py-2 border border-white/10">
+                  <span className="text-[var(--gold)] font-medium">Prerequisite:</span> {pack.prerequisite}
+                </div>
+              )}
+              {pack.includes && (
+                <ul className="text-xs text-white/65 space-y-1.5 mt-3 mb-5 flex-1">
+                  {pack.includes.map((item) => (
+                    <li key={item}>· {item}</li>
+                  ))}
+                </ul>
+              )}
+              <button
+                type="button"
+                onClick={() => onAuthRequired?.()}
+                className={`w-full py-2.5 rounded-2xl text-sm ${pack.bestValue ? 'btn-gold text-black' : 'btn-outline'}`}
+              >
+                Sign in to purchase
               </button>
             </div>
           ))}
@@ -539,7 +587,7 @@ export default function BillingPanel({
         </p>
       </div>
       <div className="grid sm:grid-cols-3 gap-4 mb-12">
-        {account.catalog.creditPacks.map((pack) => (
+        {account.catalog.creditPacks.filter((p) => p.tier !== 'high_ticket').map((pack) => (
           <div
             key={pack.id}
             className={`rounded-3xl p-5 border ${
@@ -551,7 +599,7 @@ export default function BillingPanel({
             )}
             <div className="font-display text-2xl">{pack.name}</div>
             <div className="font-mono text-3xl mt-2">{pack.credits.toLocaleString()} cr</div>
-            <div className="text-white/50 text-sm mb-4">${pack.priceUsd} one-time</div>
+            <div className="text-white/50 text-sm mb-4">${pack.priceUsd.toLocaleString()} one-time</div>
             <button
               disabled={!!busy}
               onClick={() => checkout({ mode: 'payment', packId: pack.id })}
@@ -563,7 +611,52 @@ export default function BillingPanel({
         ))}
       </div>
 
-      {/* Usage log */}
+      {/* High-ticket studio packages */}
+      <div className="mb-4">
+        <div className="text-[11px] uppercase tracking-[2.5px] text-[var(--gold)] mb-1">HIGH-TICKET STUDIO PACKAGES</div>
+        <div className="font-display text-3xl">Showrunner & Network Packages ($1k – $10k)</div>
+        <p className="text-sm text-white/60 mt-1">
+          Every package starts with a 15-minute Fluency Gate (lock 1 character, 1 location, $0 dry-run, 1 guided test scene) so you hit fluent production immediately. Credits meter generation usage and do not guarantee a specific number of finished episodes.
+        </p>
+      </div>
+      <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-12">
+        {account.catalog.creditPacks.filter((p) => p.tier === 'high_ticket').map((pack) => (
+          <div
+            key={pack.id}
+            className={`rounded-3xl p-5 border flex flex-col ${
+              pack.bestValue ? 'border-[var(--gold)]/60 bg-[var(--gold)]/5' : 'border-white/15 bg-[#0d0d0d]'
+            }`}
+          >
+            {pack.bestValue && (
+              <div className="text-[10px] tracking-widest text-[var(--gold)] mb-2">MOST POPULAR SLATE</div>
+            )}
+            <div className="font-display text-2xl">{pack.name}</div>
+            <div className="font-mono text-3xl mt-2">${pack.priceUsd.toLocaleString()}</div>
+            <div className="text-sm text-[var(--gold)] mt-1">{pack.credits.toLocaleString()} credits · one-time</div>
+            {pack.prerequisite && (
+              <div className="text-[11px] text-white/70 mt-3 rounded-xl bg-white/5 px-3 py-2 border border-white/10">
+                <span className="text-[var(--gold)] font-medium">Prerequisite:</span> {pack.prerequisite}
+              </div>
+            )}
+            {pack.includes && (
+              <ul className="text-xs text-white/65 space-y-1.5 mt-3 mb-5 flex-1">
+                {pack.includes.map((item) => (
+                  <li key={item}>· {item}</li>
+                ))}
+              </ul>
+            )}
+            <button
+              disabled={!!busy}
+              onClick={() => checkout({ mode: 'payment', packId: pack.id })}
+              className={`w-full py-2.5 rounded-2xl text-sm disabled:opacity-40 ${pack.bestValue ? 'btn-gold text-black' : 'btn-outline'}`}
+            >
+              {busy?.includes(pack.id) ? 'Redirecting…' : `Purchase ${pack.priceUsd.toLocaleString() === '10,000' ? '$10k' : `$${pack.priceUsd / 1000}k`}`}
+            </button>
+          </div>
+        ))}
+      </div>
+
+            {/* Usage log */}
       <div className="director-card rounded-3xl p-6">
         <div className="font-display text-2xl mb-4">Recent usage</div>
         {account.recentUsage.length === 0 ? (
