@@ -9,6 +9,20 @@
 import React, { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import type { Project, Shot } from '@/lib/types';
+
+function lockedCastForTitleSequence(project: Project) {
+  const characters = project.characters || [];
+  const locked = characters.filter((character) => character.consistencyLock?.locked);
+  const pool = locked.length
+    ? locked
+    : characters.filter((character) => Boolean(character.referenceImageUrl || character.consistencyLock?.referenceUrls?.length));
+  return pool.slice(0, 4).map((character) => ({
+    id: character.id,
+    name: character.name,
+    role: character.role,
+    locked: Boolean(character.consistencyLock?.locked),
+  }));
+}
 import {
   MUSIC_INSTRUMENTS,
   MUSIC_KEYS,
@@ -151,6 +165,15 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
     () => (project.shots || []).slice().sort((a: Shot, b: Shot) => (a.number || 0) - (b.number || 0)),
     [project.shots]
   );
+  const lockedCast = useMemo(() => lockedCastForTitleSequence(project), [project]);
+  const shotPictures = useMemo(
+    () => shots.filter((shot) => shot.videoUrl || shot.imageUrl).map((shot) => ({
+      id: shot.id,
+      label: `Shot ${shot.number}: ${shot.description}`.slice(0, 80),
+      url: shot.videoUrl || shot.imageUrl || '',
+    })),
+    [shots]
+  );
 
   const setSlot = (slot: 'opening' | 'closing' | 'trailer' | 'ending', patch: Partial<SoundtrackCue> | null) => {
     setPlan((prev) => {
@@ -288,6 +311,29 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
         Describe the music for this show, generate a local instrumental, and place it on the matching part of the episode.
         Built-in styles still work as a starting point. Generated themes are instrumental; sung vocals are not produced.
       </p>
+      <div className="p-3 rounded-xl border border-white/10 mb-3" aria-label="Title sequence">
+        <div className="text-sm text-white/80">Title sequence with locked cast</div>
+        <p className="text-[11px] text-white/45 mt-1">
+          Master episode export starts with the show title, then these locked cast cards, scored by the opening theme.
+          Closing theme is optional and plays after the episode when it is turned on.
+        </p>
+        {lockedCast.length === 0 ? (
+          <p className="text-xs text-white/40 mt-2">Lock cast plates in Cast, Sets & Props so the title sequence can show the locked faces.</p>
+        ) : (
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {lockedCast.map((member) => (
+              <li key={member.id} className="rounded-full border border-white/10 px-3 py-1 text-xs text-white/70">
+                {member.name}{member.role ? ` · ${member.role}` : ''}{member.locked ? ' · locked' : ''}
+              </li>
+            ))}
+          </ul>
+        )}
+        {project.masterRenders?.[0]?.url && (
+          <a className="mt-2 inline-block text-xs text-[var(--gold)] underline" href={project.masterRenders[0].url} download>
+            Download latest episode package
+          </a>
+        )}
+      </div>
 
       {(['opening', 'closing', 'trailer', 'ending'] as const).map((slot) => {
         const cue = slotCue(slot);
@@ -329,6 +375,17 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
               )}
               {cue?.source === 'custom' && <span className="text-[10px] text-white/40">Custom instrumental · no sung vocal</span>}
             </div>
+            {cue && (slot === 'opening' || slot === 'closing') && (
+              <label className="text-xs text-white/60 flex flex-col gap-1 mt-2">
+                Sponsor line inside this theme
+                <input
+                  className={selectCls}
+                  value={cue.sponsorMention || ''}
+                  placeholder="Presented by Harbor Tea"
+                  onChange={(e) => setSlot(slot, { sponsorMention: e.target.value })}
+                />
+              </label>
+            )}
           </div>
         );
       })}
@@ -394,8 +451,33 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
         <div className="text-sm text-white/80 mb-2">Music video</div>
         <BriefEditor brief={briefs['music-video']} onChange={(next) => setBriefs((prev) => ({ ...prev, 'music-video': next }))} />
         <label className="text-xs text-white/60 flex flex-col gap-1 mt-2">
+          Picture from this show
+          <select
+            className={selectCls}
+            value={shotPictures.some((row) => row.url === musicVideoUrl) ? musicVideoUrl : ''}
+            onChange={(e) => setMusicVideoUrl(e.target.value)}
+          >
+            <option value="">Choose a shot clip or paste a URL below</option>
+            {shotPictures.map((row) => (
+              <option key={row.id} value={row.url}>{row.label}</option>
+            ))}
+          </select>
+        </label>
+        <label className="text-xs text-white/60 flex flex-col gap-1 mt-2">
           Picture URL (https)
           <input className={selectCls} value={musicVideoUrl} onChange={(e) => setMusicVideoUrl(e.target.value)} placeholder="https://..." />
+        </label>
+        <label className="text-xs text-white/60 flex flex-col gap-1 mt-2">
+          Sponsor line inside the music video
+          <input
+            className={selectCls}
+            value={plan.musicVideo?.sponsorMention || sponsorMention}
+            onChange={(e) => {
+              setSponsorMention(e.target.value);
+              setPlan((prev) => ({ ...prev, musicVideo: { ...(prev.musicVideo || {}), sponsorMention: e.target.value } }));
+            }}
+            placeholder="Presented by Harbor Tea"
+          />
         </label>
         <div className="mt-3 flex flex-wrap gap-2">
           <button className="btn-outline px-3 py-1 text-xs rounded-xl" disabled={generating === 'music-video'} onClick={() => generate('music-video')}>
@@ -406,7 +488,14 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
           </button>
         </div>
         {plan.musicVideo?.audioUrl && <audio controls src={plan.musicVideo.audioUrl} className="h-8 max-w-full mt-2" />}
-        {plan.musicVideo?.exportUrl && <video controls src={plan.musicVideo.exportUrl} className="w-full mt-2 rounded-xl" />}
+        {plan.musicVideo?.exportUrl && (
+          <>
+            <video controls src={plan.musicVideo.exportUrl} className="w-full mt-2 rounded-xl" />
+            <a className="mt-2 inline-block text-xs text-[var(--gold)] underline" href={plan.musicVideo.exportUrl} download>
+              Download music video
+            </a>
+          </>
+        )}
       </div>
 
       <div className="p-3 rounded-xl border border-white/10 mb-3">
@@ -433,7 +522,14 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
           </button>
         </div>
         {plan.commercialMusic?.audioUrl && <audio controls src={plan.commercialMusic.audioUrl} className="h-8 max-w-full mt-2" />}
-        {plan.commercialMusic?.exportUrl && <video controls src={plan.commercialMusic.exportUrl} className="w-full mt-2 rounded-xl" />}
+        {plan.commercialMusic?.exportUrl && (
+          <>
+            <video controls src={plan.commercialMusic.exportUrl} className="w-full mt-2 rounded-xl" />
+            <a className="mt-2 inline-block text-xs text-[var(--gold)] underline" href={plan.commercialMusic.exportUrl} download>
+              Download ad export
+            </a>
+          </>
+        )}
         <p className="text-[11px] text-white/35 mt-2">Sponsor spots stay on the Commercials page. Ad music does not change billing.</p>
       </div>
 

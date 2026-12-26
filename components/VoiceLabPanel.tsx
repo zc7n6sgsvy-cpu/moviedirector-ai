@@ -62,6 +62,9 @@ export default function VoiceLabPanel({
   const [previewMeta, setPreviewMeta] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [assignTo, setAssignTo] = useState<string>('');
+  const [transcript, setTranscript] = useState('');
+  const [sttBusy, setSttBusy] = useState(false);
+  const [sttUrl, setSttUrl] = useState('');
 
   const cloudReady = !!token;
 
@@ -179,6 +182,60 @@ export default function VoiceLabPanel({
       toast.error(err instanceof Error ? err.message : 'Could not save voice');
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function transcribeFile(file: File) {
+    if (!token) {
+      toast.error('Sign in to transcribe speech.');
+      return;
+    }
+    setSttBusy(true);
+    try {
+      const form = new FormData();
+      form.append('file', file);
+      const res = await fetch('/api/stt', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+        body: form,
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Transcription failed');
+      setTranscript(data.text || '');
+      if (data.text) setSampleText(data.text);
+      toast.success('Speech transcribed with the existing xAI key');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Transcription failed');
+    } finally {
+      setSttBusy(false);
+    }
+  }
+
+  async function transcribeUrl() {
+    if (!token) {
+      toast.error('Sign in to transcribe speech.');
+      return;
+    }
+    if (!sttUrl.trim()) {
+      toast.error('Paste a public https audio URL first.');
+      return;
+    }
+    setSttBusy(true);
+    try {
+      const res = await fetch('/api/stt', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ audioUrl: sttUrl.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Transcription failed');
+      setTranscript(data.text || '');
+      if (data.text) setSampleText(data.text);
+      toast.success('Speech transcribed with the existing xAI key');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Transcription failed');
+    } finally {
+      setSttBusy(false);
     }
   }
 
@@ -396,6 +453,38 @@ export default function VoiceLabPanel({
             ))}
           </div>
         )}
+      </div>
+
+      <div className="mt-5 rounded-2xl border border-white/10 p-4" aria-label="Speech to text">
+        <div className="text-[10px] uppercase tracking-wider text-white/40 mb-2">Speech to text</div>
+        <p className="text-xs text-white/50 mb-3">
+          Transcribe a spoken line with the existing xAI key. This does not clone a voice and does not change credits.
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <label className="btn-outline cursor-pointer rounded-full px-4 py-2 text-xs">
+            {sttBusy ? 'Transcribing…' : 'Upload speech audio'}
+            <input
+              type="file"
+              accept="audio/*,video/mp4,video/webm"
+              className="hidden"
+              disabled={sttBusy}
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void transcribeFile(file);
+              }}
+            />
+          </label>
+          <input
+            className="director-input flex-1 min-w-[180px] p-2 text-sm rounded-xl"
+            placeholder="Or paste a public https audio URL"
+            value={sttUrl}
+            onChange={(e) => setSttUrl(e.target.value)}
+          />
+          <button type="button" className="btn-outline rounded-full px-4 py-2 text-xs" disabled={sttBusy} onClick={() => void transcribeUrl()}>
+            Transcribe URL
+          </button>
+        </div>
+        {transcript && <p className="mt-3 text-sm text-white/80">{transcript}</p>}
       </div>
 
       {cast.length > 0 && (

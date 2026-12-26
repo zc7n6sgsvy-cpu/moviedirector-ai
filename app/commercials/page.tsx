@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { toast } from 'sonner';
 import { readSession } from '@/lib/session';
 import SponsorsPreviewBand from '@/components/SponsorsPreviewBand';
+import CommercialMusicDesk from '@/components/CommercialMusicDesk';
 
 type Spot = {
   id: string;
@@ -161,6 +162,8 @@ export default function CommercialsPage() {
           ))}
         </div>
       </div>
+
+      {token && <CommercialMusicDesk token={token} spots={spots} />}
     </div>
   );
 }
