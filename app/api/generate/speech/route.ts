@@ -20,6 +20,13 @@ import {
   type VoiceLockCharacter,
 } from '@/lib/voice-lock';
 import type { Shot } from '@/lib/types';
+import {
+  consumePaidTrialUnits,
+  getPaidTrialRemaining,
+  paidTrialCapMessage,
+  refundPaidTrialUnits,
+  userOnActivePaidTrial,
+} from '@/lib/paid-trial';
 
 export const maxDuration = 60;
 
@@ -105,10 +112,44 @@ export async function POST(req: NextRequest) {
   const finalVoice = effectiveVoice || 'ara';
 
   const credits = speechCredits();
+  // Same text the TTS call sends (trimmed, max 4,000 chars).
+  const ttsText = text.trim().slice(0, 4000);
+  const ttsChars = ttsText.length;
   let chargedAmount = 0;
+  let chargedPaidTrialChars = 0;
+  const onPaidTrial = await userOnActivePaidTrial(auth.userId);
 
   try {
-    await chargeCredits(auth.userId, credits, 'image_charge', {
+    if (onPaidTrial) {
+      const consumed = await consumePaidTrialUnits(auth.userId, 'tts', ttsChars, {
+        projectId,
+        shotId,
+        description: 'Paid mini-trial voice line (' + ttsChars + ' chars)',
+      });
+      if (consumed) chargedPaidTrialChars = ttsChars;
+    }
+    if (chargedPaidTrialChars > 0) {
+      // paid from the mini-trial voice-character cap
+    } else if (onPaidTrial) {
+      const remaining = await getPaidTrialRemaining(auth.userId, 'tts');
+      const wallet = await User.findById(auth.userId).select('creditBalance');
+      if ((wallet?.creditBalance ?? 0) < credits) {
+        return NextResponse.json(
+          {
+            error: paidTrialCapMessage('tts', remaining),
+            code: 'PAID_TRIAL_CAP',
+            kind: 'tts',
+            remaining,
+            required: ttsChars,
+            nextStep: 'buy_credits',
+          },
+          { status: 402 }
+        );
+      }
+    }
+    if (chargedPaidTrialChars > 0) {
+      // no wallet charge
+    } else await chargeCredits(auth.userId, credits, 'image_charge', {
       projectId,
       shotId,
       description: `TTS voice line (${credits} credits)`,
@@ -117,7 +158,7 @@ export async function POST(req: NextRequest) {
     chargedAmount = credits;
 
     const { buffer, contentType } = await generateSpeech({
-      text: text.trim().slice(0, 4000),
+      text: ttsText,
       voice: finalVoice,
       styleHint: effectiveStyleHint,
     });
@@ -146,11 +187,16 @@ export async function POST(req: NextRequest) {
       audioUrl,
       persisted,
       creditsCharged: chargedAmount,
+      paidTrial: chargedPaidTrialChars > 0,
+      paidTrialCharsCharged: chargedPaidTrialChars,
       creditBalance: refreshed?.creditBalance ?? null,
       voice: finalVoice,
       characterId: character?.id,
     });
   } catch (err) {
+    if (chargedPaidTrialChars > 0) {
+      await refundPaidTrialUnits(auth.userId, 'tts', chargedPaidTrialChars).catch(() => {});
+    }
     if (chargedAmount > 0) {
       await refundCredits(auth.userId, chargedAmount, {
         description: 'Refund: speech generation failed',

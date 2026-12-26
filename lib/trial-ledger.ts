@@ -11,6 +11,11 @@ import {
   utcDayKey,
 } from '@/lib/trial-tokens';
 import { RETURN_AFTER } from '@/lib/mongo-options';
+import {
+  VENDOR_FUNDED_TRIAL_STILLS_GRANT,
+  VENDOR_FUNDED_TRIAL_TOKEN_GRANT,
+  isLiveFreeSampleEnabled,
+} from '@/lib/vendor-credit-gate';
 
 export class TrialCapError extends Error {
   code = 'TRIAL_CAP' as const;
@@ -37,9 +42,20 @@ export class TrialBudgetError extends Error {
   }
 }
 
+/**
+ * Signup trial grants are live free samples. They stay 0 unless vendor/partner
+ * credits remain in the gate. When funded, an explicit TRIAL_TOKEN_GRANT /
+ * TRIAL_STILLS_GRANT env wins; otherwise the sponsored defaults apply.
+ */
+export async function vendorFundedTrialGrants(): Promise<{ tokens: number; stills: number }> {
+  if (!(await isLiveFreeSampleEnabled())) return { tokens: 0, stills: 0 };
+  const tokens = process.env.TRIAL_TOKEN_GRANT ? trialTokenGrant() : VENDOR_FUNDED_TRIAL_TOKEN_GRANT;
+  const stills = process.env.TRIAL_STILLS_GRANT ? trialStillsGrant() : VENDOR_FUNDED_TRIAL_STILLS_GRANT;
+  return { tokens, stills };
+}
+
 export async function grantSignupTrialTokens(userId: string): Promise<number> {
-  const grant = trialTokenGrant();
-  const stills = trialStillsGrant();
+  const { tokens: grant, stills } = await vendorFundedTrialGrants();
   if (grant <= 0 && stills <= 0) return 0;
   const user = await User.findByIdAndUpdate(
     userId,
@@ -68,7 +84,7 @@ export async function grantSignupTrialTokens(userId: string): Promise<number> {
 }
 
 export async function ensureTrialStillsGrant(userId: string): Promise<number> {
-  const grant = trialStillsGrant();
+  const { stills: grant } = await vendorFundedTrialGrants();
   if (grant <= 0) return 0;
   const user = await User.findOneAndUpdate(
     { _id: userId, $or: [{ trialStillsGranted: { $exists: false } }, { trialStillsGranted: 0 }] },

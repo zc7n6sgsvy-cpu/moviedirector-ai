@@ -5,6 +5,7 @@ import UsageEvent, { type UsageEventType } from '@/models/UsageEvent';
 import { getPlan, type PlanId as CatalogPlanId } from '@/lib/plans';
 import {
   FIRST_CUT_FREE_IMAGES,
+  FIRST_CUT_VIDEO_SECONDS,
   FIRST_CUT_FREE_VIDEOS,
   TRIAL_DAYS,
   TRIAL_PLAN,
@@ -17,6 +18,12 @@ import {
   type GenQuality,
 } from '@/lib/gen-economy';
 import { RETURN_AFTER } from '@/lib/mongo-options';
+import {
+  VENDOR_FREE_SAMPLE_UNIT_USD,
+  isLiveFreeSampleEnabled,
+  refundVendorFreeSampleUsd,
+  reserveVendorFreeSampleUsd,
+} from '@/lib/vendor-credit-gate';
 
 export type { GenQuality };
 
@@ -57,8 +64,8 @@ export class FreeSampleExhaustedError extends Error {
   constructor(kind: 'image' | 'video') {
     super(
       kind === 'image'
-        ? 'Your free First Cut frames are used up. Start a 7-day free trial to keep generating.'
-        : 'Your free First Cut video clips are used up. Start a 7-day free trial to keep generating.'
+        ? 'Live free First Cut frames are not available. Preview the $0 pre-rendered sample, or start the $9 / 10-day mini-trial to generate.'
+        : 'Live free First Cut video clips are not available. Preview the $0 pre-rendered sample, or start the $9 / 10-day mini-trial to generate.'
     );
   }
 }
@@ -354,12 +361,26 @@ export async function chargeGeneration(
       kind === 'image' ? 'firstCutFreeImagesRemaining' : 'firstCutFreeVideosRemaining';
     const remaining = (user as unknown as Record<string, number>)[field] ?? 0;
 
-    if (remaining > 0) {
+    // Live free samples are unbacked by default: only spend them while vendor /
+    // partner credits remain. When the pool is exhausted they shut off and the
+    // user falls through to the wallet or the $9 paid mini-trial.
+    const vendorUsd =
+      kind === 'image'
+        ? VENDOR_FREE_SAMPLE_UNIT_USD.image
+        : VENDOR_FREE_SAMPLE_UNIT_USD.videoPerSecond * FIRST_CUT_VIDEO_SECONDS;
+    let vendorReserved = false;
+    if (remaining > 0 && (await isLiveFreeSampleEnabled())) {
+      vendorReserved = await reserveVendorFreeSampleUsd(vendorUsd);
+    }
+    if (remaining > 0 && vendorReserved) {
       const updated = await User.findOneAndUpdate(
         { _id: userId, [field]: { $gt: 0 } },
         { $inc: { [field]: -1 } },
         RETURN_AFTER
       );
+      if (!updated) {
+        await refundVendorFreeSampleUsd(vendorUsd).catch(() => {});
+      }
       if (updated) {
         await UsageEvent.create({
           userId: updated._id,
@@ -369,7 +390,7 @@ export async function chargeGeneration(
           description: `First Cut free ${kind} (sample allowance)`,
           projectId: new mongoose.Types.ObjectId(meta.projectId),
           shotId: meta.shotId,
-          metadata: { freeSample: true, kind, ...meta.metadata },
+          metadata: { freeSample: true, vendorSponsored: true, vendorUsd, kind, ...meta.metadata },
         });
         return { user: updated, free: true, creditsCharged: 0 };
       }
@@ -407,9 +428,9 @@ export async function chargeGeneration(
         err.balance,
         next,
         next === 'first_cut'
-          ? 'Start your free First Cut walkthrough to generate a sample — no card needed.'
+          ? 'Plan your First Cut and preview the $0 pre-rendered sample, or start the $9 / 10-day mini-trial to generate.'
           : next === 'start_trial'
-            ? 'Out of credits. Start your 7-day free Creator trial to keep generating.'
+            ? 'Out of credits. Start the $9 / 10-day mini-trial (up to 90s video, 15 stills, 3K voice chars) to keep generating.'
             : err.message
       );
     }
@@ -417,52 +438,22 @@ export async function chargeGeneration(
   }
 }
 
-/** Start platform 7-day Creator trial (used when Stripe trial checkout is not chosen / unavailable). */
-export async function startPlatformTrial(userId: string): Promise<IUser> {
-  await expireTrialIfNeeded(userId);
-  const user = await User.findById(userId);
-  if (!user) throw new Error('User not found');
-
-  if (user.planStatus === 'trialing' && user.trialEndsAt && user.trialEndsAt > new Date()) {
-    return user; // already on trial
+export class PlatformTrialDisabledError extends Error {
+  code = 'PLATFORM_TRIAL_DISABLED' as const;
+  constructor() {
+    super(
+      'The no-card trial is no longer available. Start the $9 / 10-day mini-trial with checkout.'
+    );
   }
-  if (user.plan !== 'free' && user.planStatus === 'active' && user.plan !== 'creator') {
-    // already on paid higher plan
-    return user;
-  }
+}
 
-  const ends = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
-  const claimed = await User.findOneAndUpdate(
-    {
-      _id: userId,
-      hasUsedTrial: { $ne: true },
-      planStatus: { $ne: 'trialing' },
-    },
-    {
-      $set: {
-        plan: TRIAL_PLAN,
-        planStatus: 'trialing',
-        trialEndsAt: ends,
-        hasUsedTrial: true,
-      },
-    },
-    RETURN_AFTER
-  );
-
-  if (!claimed) {
-    const current = await User.findById(userId);
-    if (current?.planStatus === 'trialing' && current.trialEndsAt && current.trialEndsAt > new Date()) {
-      return current;
-    }
-    throw new Error('Free trial already used. Choose a paid plan or buy credits.');
-  }
-
-  await grantCredits(userId, TRIAL_CREDITS, 'plan_grant', {
-    description: `${TRIAL_DAYS}-day Creator free trial — ${TRIAL_CREDITS} credits`,
-    metadata: { trial: true, days: TRIAL_DAYS },
-  });
-
-  return (await User.findById(userId))!;
+/**
+ * Legacy no-card platform trial. Disabled: it granted 1,000 Creator credits with
+ * no payment behind them. Always throws; use the $9 paid mini-trial Checkout.
+ */
+export async function startPlatformTrial(userId?: string): Promise<IUser> {
+  void userId;
+  throw new PlatformTrialDisabledError();
 }
 
 export async function getBillingSnapshot(userId: string) {

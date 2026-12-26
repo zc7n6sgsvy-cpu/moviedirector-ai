@@ -4,7 +4,44 @@ import dbConnect from '@/lib/mongodb';
 import User from '@/models/User';
 import { getStripe, isStripeConfigured } from '@/lib/stripe';
 import { grantCredits, setUserPlan } from '@/lib/billing';
-import { CREDIT_PACKS, PLANS, type PlanId, type CreditPackId } from '@/lib/plans';
+import { CREDIT_PACKS, PLANS, isPaidPlanId, type PlanId, type CreditPackId } from '@/lib/plans';
+import { PAID_TRIAL_CHECKOUT_KIND } from '@/lib/stripe';
+import { closePaidTrial, grantPaidTrial } from '@/lib/paid-trial';
+
+function isPaidTrialSession(session: Stripe.Checkout.Session): boolean {
+  return (
+    session.metadata?.paidTrial === 'true' || session.metadata?.kind === PAID_TRIAL_CHECKOUT_KIND
+  );
+}
+
+/**
+ * $9 paid mini-trial: grant only when Checkout is actually paid, keyed on the
+ * session id so retries / duplicate events never grant twice.
+ */
+async function handlePaidTrialCheckout(session: Stripe.Checkout.Session): Promise<void> {
+  const userId = session.metadata?.userId || session.client_reference_id;
+  if (!userId) return;
+  if (session.payment_status !== 'paid') {
+    console.warn('Paid mini-trial checkout not paid; no allowance granted', {
+      sessionId: session.id,
+      paymentStatus: session.payment_status,
+    });
+    return;
+  }
+  const planMeta = session.metadata?.plan || session.metadata?.planId;
+  const plan = isPaidPlanId(planMeta) ? planMeta : 'creator';
+  const subId =
+    typeof session.subscription === 'string' ? session.subscription : session.subscription?.id;
+  const customerId =
+    typeof session.customer === 'string' ? session.customer : session.customer?.id;
+  await grantPaidTrial({
+    userId,
+    plan,
+    checkoutSessionId: session.id,
+    subscriptionId: subId || null,
+    customerId: customerId || null,
+  });
+}
 
 export const runtime = 'nodejs';
 
@@ -51,8 +88,16 @@ export async function POST(req: NextRequest) {
 
   try {
     switch (event.type) {
-      case 'checkout.session.completed': {
+      case 'checkout.session.completed':
+      case 'checkout.session.async_payment_succeeded': {
         const session = event.data.object as Stripe.Checkout.Session;
+
+        if (session.mode === 'subscription' && isPaidTrialSession(session)) {
+          await handlePaidTrialCheckout(session);
+          break;
+        }
+        if (event.type === 'checkout.session.async_payment_succeeded') break;
+
         const userId = session.metadata?.userId || session.client_reference_id;
         if (!userId) break;
 
@@ -131,6 +176,8 @@ export async function POST(req: NextRequest) {
             grantMonthlyCredits: true,
             stripeEventId: `${event.id}:renewal`,
           });
+          // Day 10: the selected plan started, so close the paid mini-trial caps.
+          await closePaidTrial({ _id: user._id }, 'converted');
         }
         break;
       }
@@ -179,6 +226,7 @@ export async function POST(req: NextRequest) {
           currentPeriodEnd: null,
           grantMonthlyCredits: false,
         });
+        await closePaidTrial({ _id: user._id }, 'canceled');
         break;
       }
 

@@ -14,7 +14,9 @@ describe('trial tokens', () => {
     assert.equal(trialTokenGrant() >= 0, true);
     assert.equal(dailyTrialBudgetUsd() >= 0, true);
     assert.equal(estimateTrialLiteUsd(5) > 0, true);
-    assert.equal(trialStillsGrant(), 6);
+    // Unbacked free grants default to 0 (live free samples need vendor credits).
+    assert.equal(trialStillsGrant(), 0);
+    assert.equal(trialTokenGrant(), 0);
   });
 
   it('treats wallet credits or paid plans as pro generation access', () => {
