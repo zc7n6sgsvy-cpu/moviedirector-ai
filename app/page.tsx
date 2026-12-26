@@ -2251,7 +2251,7 @@ export default function MovieDirector() {
    * Extract a dedicated solo plate from this character's source still
    * so reinsert always uses THEIR identity — not another face from a group frame.
    */
-  async function captureSoloPlate(charId: string) {
+  async function captureSoloPlate(charId: string, mode: 'solo' | 'turnaround_sheet' = 'solo') {
     const project = selectedProject;
     if (!project || !token) {
       toast.error('Sign in to capture a solo character plate');
@@ -2276,7 +2276,8 @@ export default function MovieDirector() {
       return;
     }
 
-    toast.loading(`Capturing solo plate: ${char.name}…`, { id: `solo-${charId}` });
+    const label = mode === 'turnaround_sheet' ? '6-panel turnaround sheet' : 'solo plate';
+    toast.loading(`Generating ${label}: ${char.name}…`, { id: `solo-${charId}` });
     try {
       const res = await fetch('/api/generate/character-plate', {
         method: 'POST',
@@ -2292,6 +2293,11 @@ export default function MovieDirector() {
           subjectHint: char.subjectHint,
           description: char.description,
           visibility: char.visibility,
+          mode,
+          medium: char.medium,
+          palette: char.palette,
+          signatureProp: char.signatureProp,
+          doNotChange: char.consistencyLock?.doNotChange,
         }),
       });
       const data = await res.json();
@@ -2306,7 +2312,7 @@ export default function MovieDirector() {
       const plateUrl = data.imageUrl as string;
       updateCharacter(charId, {
         referenceImageUrl: plateUrl,
-        tags: [...new Set([...(char.tags || []).filter((t) => t !== 'needs-solo-plate'), 'solo-plate', 'captured'])],
+        tags: [...new Set([...(char.tags || []).filter((t) => t !== 'needs-solo-plate'), mode === 'turnaround_sheet' ? 'turnaround-sheet' : 'solo-plate', 'captured'])],
         memoryNotes: [char.memoryNotes, 'SOLO PLATE captured — primary reference for reinserts.']
           .filter(Boolean)
           .join(' '),
@@ -2327,7 +2333,7 @@ export default function MovieDirector() {
         },
       });
       if (typeof data.creditBalance === 'number') setCreditBalance(data.creditBalance);
-      toast.success(`Solo plate ready: ${char.name}`, {
+      toast.success(`${mode === 'turnaround_sheet' ? '6-panel turnaround sheet' : 'Solo plate'} ready: ${char.name}`, {
         id: `solo-${charId}`,
         description: 'Tag them on shots — continuity uses this plate, not the group still.',
       });
@@ -5406,7 +5412,8 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                 token={token}
                 onUpdate={updateProject}
                 onGenerateRef={generateCharacterRef}
-                onCaptureSoloPlate={captureSoloPlate}
+                onCaptureSoloPlate={(id) => captureSoloPlate(id, 'solo')}
+                onGenerateTurnaroundSheet={(id) => captureSoloPlate(id, 'turnaround_sheet')}
                 onGoStoryboard={() => setActiveTab('storyboard')}
               />
               </>

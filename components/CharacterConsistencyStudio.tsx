@@ -30,6 +30,7 @@ type Props = {
   onUpdate: (updater: (p: Project) => Project) => void;
   onGenerateRef?: (charId: string) => void;
   onCaptureSoloPlate?: (charId: string) => void;
+  onGenerateTurnaroundSheet?: (charId: string) => void;
   onGoStoryboard?: () => void;
   onCreditBalance?: (n: number) => void;
 };
@@ -52,6 +53,7 @@ export default function CharacterConsistencyStudio({
   onUpdate,
   onGenerateRef,
   onCaptureSoloPlate,
+  onGenerateTurnaroundSheet,
   onGoStoryboard,
 }: Props) {
   const [panel, setPanel] = useState<Panel>('cast');
@@ -311,6 +313,16 @@ export default function CharacterConsistencyStudio({
                       className="btn-outline text-xs px-4 py-2 rounded-xl border-amber-400/40 text-amber-100"
                     >
                       Capture solo plate
+                    </button>
+                  )}
+                  {(needsSolo || c.referenceImageUrl) && onGenerateTurnaroundSheet && (
+                    <button
+                      type="button"
+                      onClick={() => onGenerateTurnaroundSheet(c.id)}
+                      className="btn-outline text-xs px-4 py-2 rounded-xl border-cyan-400/40 text-cyan-100"
+                      title="Generate a 6-panel numbered turnaround sheet (front, side, back, face close-up, outfit, hero prop) with locked ALWAYS/NEVER rules"
+                    >
+                      6-Panel Turnaround
                     </button>
                   )}
                   <button type="button" onClick={() => onGenerateRef?.(c.id)} className="btn-outline text-xs px-4 py-2 rounded-xl">
