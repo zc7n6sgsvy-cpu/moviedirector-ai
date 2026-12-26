@@ -43,6 +43,9 @@ describe('music and audio UI surfaces', () => {
     assert.match(desk, /Generate ad music/);
     assert.match(desk, /Export commercial ad/);
     assert.match(desk, /Sponsor line inside the ad/);
+    assert.match(desk, /spots\[0\]\?\.videoUrl/);
+    assert.match(desk, /selectedVideoUrl/);
+    assert.match(read('components/SoundtrackPanel.tsx'), /videoUrl: musicVideoUrl/);
   });
 });
 

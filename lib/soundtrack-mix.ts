@@ -261,6 +261,13 @@ async function loadCueAudio(
   slot: PlacedCue['slot']
 ): Promise<void> {
   if (cue.audioUrl) {
+    if (cue.audioUrl.startsWith('soundtrack-asset:')) {
+      const { readSoundtrackAsset } = await import('@/lib/soundtrack-assets');
+      const asset = await readSoundtrackAsset(cue.audioUrl);
+      if (!asset) throw new Error('Soundtrack asset is missing');
+      await writeFile(dest, asset.buffer);
+      return;
+    }
     if (cue.audioUrl.startsWith('data:audio/')) {
       const comma = cue.audioUrl.indexOf(',');
       if (comma < 0) throw new Error('Invalid inline soundtrack audio');

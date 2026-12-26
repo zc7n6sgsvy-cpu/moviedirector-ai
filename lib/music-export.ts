@@ -29,6 +29,13 @@ function runFfmpeg(args: string[]): Promise<void> {
 }
 
 async function loadAsset(url: string, dest: string, fetchMedia?: MusicExportLoader) {
+  if (url.startsWith('soundtrack-asset:')) {
+    const { readSoundtrackAsset } = await import('@/lib/soundtrack-assets');
+    const asset = await readSoundtrackAsset(url);
+    if (!asset) throw new Error('Soundtrack asset is missing');
+    await writeFile(dest, asset.buffer);
+    return;
+  }
   if (url.startsWith('data:audio/') || url.startsWith('data:video/')) {
     const comma = url.indexOf(',');
     if (comma < 0) throw new Error('Invalid inline media');

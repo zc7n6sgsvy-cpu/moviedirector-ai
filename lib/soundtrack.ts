@@ -253,7 +253,9 @@ function cleanUrl(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;
   const url = value.trim();
   if (!url) return undefined;
-  if (/^https:\/\//i.test(url) || /^data:audio\//i.test(url)) return url.slice(0, 4_000_000);
+  if (/^https:\/\//i.test(url) || /^data:audio\//i.test(url) || /^soundtrack-asset:[a-f0-9]{24}$/i.test(url)) {
+    return url.slice(0, 4_000_000);
+  }
   return undefined;
 }
 
@@ -361,7 +363,7 @@ export function normalizeSoundtrackPlan(raw: unknown): SoundtrackPlan {
     plan.musicVideo = {
       videoUrl: typeof mv.videoUrl === 'string' ? mv.videoUrl.slice(0, 4000) : undefined,
       audioUrl: typeof mv.audioUrl === 'string' ? mv.audioUrl.slice(0, 4_000_000) : undefined,
-      exportUrl: typeof mv.exportUrl === 'string' ? mv.exportUrl.slice(0, 4000) : undefined,
+      exportUrl: typeof mv.exportUrl === 'string' ? mv.exportUrl.slice(0, 4_000_000) : undefined,
       description: typeof mv.description === 'string' ? mv.description.slice(0, 600) : undefined,
       durationSec: typeof mv.durationSec === 'number' ? mv.durationSec : undefined,
       sponsorMention: typeof mv.sponsorMention === 'string' ? mv.sponsorMention.slice(0, 160) : undefined,
@@ -374,7 +376,7 @@ export function normalizeSoundtrackPlan(raw: unknown): SoundtrackPlan {
     plan.commercialMusic = {
       audioUrl: typeof ad.audioUrl === 'string' ? ad.audioUrl.slice(0, 4_000_000) : undefined,
       videoUrl: typeof ad.videoUrl === 'string' ? ad.videoUrl.slice(0, 4000) : undefined,
-      exportUrl: typeof ad.exportUrl === 'string' ? ad.exportUrl.slice(0, 4000) : undefined,
+      exportUrl: typeof ad.exportUrl === 'string' ? ad.exportUrl.slice(0, 4_000_000) : undefined,
       tone,
       description: typeof ad.description === 'string' ? ad.description.slice(0, 600) : undefined,
       sponsorName: typeof ad.sponsorName === 'string' ? ad.sponsorName.slice(0, 80) : undefined,

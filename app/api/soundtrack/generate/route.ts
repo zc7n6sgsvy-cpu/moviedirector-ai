@@ -3,7 +3,6 @@ import dbConnect from '@/lib/mongodb';
 import { requireAuth } from '@/lib/auth';
 import { verifyProjectAccess } from '@/lib/project-auth';
 import { rateLimit, clientIp } from '@/lib/rate-limit';
-import { persistBufferAsset } from '@/lib/storage';
 import {
   briefFromUnknown,
   isMusicRole,
@@ -17,24 +16,32 @@ import {
   type SoundtrackCue,
   type SoundtrackPlan,
 } from '@/lib/soundtrack';
+import { hydrateSoundtrackPlan, storeSoundtrackBuffer } from '@/lib/soundtrack-assets';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
-async function storeInstrumental(projectId: string, role: MusicRole, wav: Buffer): Promise<string> {
-  try {
-    const stored = await persistBufferAsset(wav, `soundtracks/${projectId}/${role}-${Date.now()}.wav`, 'audio/wav');
-    return stored.url;
-  } catch {
-    return `data:audio/wav;base64,${wav.toString('base64')}`;
-  }
+function keepCueSettings(existing: SoundtrackCue | undefined, cue: SoundtrackCue): SoundtrackCue {
+  if (!existing) return cue;
+  return {
+    ...cue,
+    id: existing.id || cue.id,
+    enabled: existing.enabled,
+    intensity: existing.intensity,
+    duckUnderDialogue: existing.duckUnderDialogue,
+    presetId: existing.presetId || cue.presetId,
+    sponsorMention: existing.sponsorMention || cue.sponsorMention,
+    volume: existing.volume,
+    fadeInSec: existing.fadeInSec,
+    fadeOutSec: existing.fadeOutSec,
+  };
 }
 
 function applyGeneratedCue(plan: SoundtrackPlan, role: MusicRole, cue: SoundtrackCue, shotId?: string): SoundtrackPlan {
-  if (role === 'opening') return { ...plan, opening: cue };
-  if (role === 'closing') return { ...plan, closing: { ...cue, slot: 'closing' } };
-  if (role === 'trailer') return { ...plan, trailer: cue };
-  if (role === 'ending') return { ...plan, ending: cue };
+  if (role === 'opening') return { ...plan, opening: keepCueSettings(plan.opening, cue) };
+  if (role === 'closing') return { ...plan, closing: keepCueSettings(plan.closing, { ...cue, slot: 'closing' }) };
+  if (role === 'trailer') return { ...plan, trailer: keepCueSettings(plan.trailer, cue) };
+  if (role === 'ending') return { ...plan, ending: keepCueSettings(plan.ending, cue) };
   if (role === 'music-video') {
     return {
       ...plan,
@@ -62,7 +69,7 @@ function applyGeneratedCue(plan: SoundtrackPlan, role: MusicRole, cue: Soundtrac
   const mid = [...(plan.mid || [])];
   if (shotId) {
     const index = mid.findIndex((row) => row.shotId === shotId);
-    if (index >= 0) mid[index] = { ...mid[index], ...cue, id: mid[index].id, shotId, slot: 'mid' };
+    if (index >= 0) mid[index] = { ...keepCueSettings(mid[index], cue), id: mid[index].id, shotId, slot: 'mid' };
     else mid.push({ ...cue, shotId, slot: 'mid' });
     return { ...plan, mid };
   }
@@ -124,7 +131,14 @@ export async function POST(req: NextRequest) {
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
 
   const wav = composeInstrumental(brief);
-  const audioUrl = await storeInstrumental(projectId, role, wav);
+  const audioUrl = await storeSoundtrackBuffer({
+    userId: auth.userId,
+    projectId,
+    kind: 'audio',
+    buffer: wav,
+    filename: `soundtracks/${projectId}/${role}-${Date.now()}.wav`,
+    contentType: 'audio/wav',
+  });
   const plan = normalizeSoundtrackPlan(access.project.get('soundtrack'));
   const slotRole = role === 'music-video' || role === 'commercial' ? 'opening' : role;
   const base =
@@ -156,13 +170,26 @@ export async function POST(req: NextRequest) {
   access.project.set('soundtrack', next);
   access.project.markModified('soundtrack');
   await access.project.save();
+  const hydrated = await hydrateSoundtrackPlan(next);
 
   return NextResponse.json({
     ok: true,
     role,
-    cue,
-    soundtrack: next,
-    audioUrl,
+    cue: { ...cue, audioUrl: hydrated.opening?.audioUrl && role === 'opening' ? hydrated.opening.audioUrl : cue.audioUrl },
+    soundtrack: hydrated,
+    audioUrl: role === 'opening'
+      ? hydrated.opening?.audioUrl
+      : role === 'closing'
+        ? hydrated.closing?.audioUrl
+        : role === 'trailer'
+          ? hydrated.trailer?.audioUrl
+          : role === 'ending'
+            ? hydrated.ending?.audioUrl
+            : role === 'music-video'
+              ? hydrated.musicVideo?.audioUrl
+              : role === 'commercial'
+                ? hydrated.commercialMusic?.audioUrl
+                : hydrated.mid.find((row) => row.audioUrl)?.audioUrl || cue.audioUrl,
     vocals: false,
     instrumental: true,
     message: 'Custom instrumental generated locally. This theme has no sung vocal.',

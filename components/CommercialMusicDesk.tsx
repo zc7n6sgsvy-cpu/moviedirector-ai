@@ -13,7 +13,8 @@ export default function CommercialMusicDesk({ token, spots }: { token: string; s
   const [projectId, setProjectId] = useState('');
   const [tone, setTone] = useState<'upbeat' | 'emotional' | 'premium'>('upbeat');
   const [brief, setBrief] = useState<CustomMusicBrief>(() => defaultBriefForRole('commercial', 'upbeat commercial music'));
-  const [videoUrl, setVideoUrl] = useState(spots[0]?.videoUrl || '');
+  const [videoUrl, setVideoUrl] = useState('');
+  const selectedVideoUrl = videoUrl || spots[0]?.videoUrl || '';
   const [sponsorLine, setSponsorLine] = useState('');
   const [busy, setBusy] = useState<'generate' | 'export' | null>(null);
   const [plan, setPlan] = useState<SoundtrackPlan>({ mid: [] });
@@ -73,7 +74,7 @@ export default function CommercialMusicDesk({ token, spots }: { token: string; s
       const res = await fetch('/api/soundtrack/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ projectId, kind: 'commercial', videoUrl, sponsorMention: sponsorLine || undefined }),
+        body: JSON.stringify({ projectId, kind: 'commercial', videoUrl: selectedVideoUrl, sponsorMention: sponsorLine || undefined }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Could not export ad');
@@ -130,7 +131,7 @@ export default function CommercialMusicDesk({ token, spots }: { token: string; s
         </label>
         <label className="text-xs text-white/60 flex flex-col gap-1">
           Spot picture
-          <select className="director-input rounded-xl px-3 py-2" value={videoUrl} onChange={(e) => setVideoUrl(e.target.value)}>
+          <select className="director-input rounded-xl px-3 py-2" value={selectedVideoUrl} onChange={(e) => setVideoUrl(e.target.value)}>
             <option value="">Choose a saved spot</option>
             {spots.map((spot) => (
               <option key={spot.id} value={spot.videoUrl}>{spot.sponsorName} · {spot.title}</option>

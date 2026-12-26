@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import dbConnect from '@/lib/mongodb';
 import { requireAuth } from '@/lib/auth';
 import { verifyProjectAccess } from '@/lib/project-auth';
-import { persistBufferAsset } from '@/lib/storage';
-import { isHttpsUrl } from '@/lib/safe-url';
+import { isPublicHttpsUrl } from '@/lib/safe-url';
+import { hydrateSoundtrackPlan, readSoundtrackAsset, storeSoundtrackBuffer } from '@/lib/soundtrack-assets';
 import { writeFile } from 'fs/promises';
 import { normalizeSoundtrackPlan } from '@/lib/soundtrack';
 import { commercialToneDescription, exportMusicVideoFile } from '@/lib/music-export';
@@ -22,19 +22,26 @@ async function downloadHttps(url: string, dest: string) {
     await writeFile(dest, meta.includes(';base64') ? Buffer.from(data, 'base64') : Buffer.from(decodeURIComponent(data)));
     return;
   }
-  if (!isHttpsUrl(url)) throw new Error('Export refused a non-https media URL');
+  const asset = await readSoundtrackAsset(url);
+  if (asset) {
+    await writeFile(dest, asset.buffer);
+    return;
+  }
+  if (!isPublicHttpsUrl(url)) throw new Error('Export refused a non-public https media URL');
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Download failed ${res.status}`);
   await writeFile(dest, Buffer.from(await res.arrayBuffer()));
 }
 
-async function storeMp4(projectId: string, kind: string, buffer: Buffer): Promise<string> {
-  try {
-    const stored = await persistBufferAsset(buffer, `exports/${projectId}/${kind}-${Date.now()}.mp4`, 'video/mp4');
-    return stored.url;
-  } catch {
-    return `data:video/mp4;base64,${buffer.toString('base64')}`;
-  }
+async function storeMp4(userId: string, projectId: string, kind: string, buffer: Buffer): Promise<string> {
+  return storeSoundtrackBuffer({
+    userId,
+    projectId,
+    kind: 'video',
+    buffer,
+    filename: `exports/${projectId}/${kind}-${Date.now()}.mp4`,
+    contentType: 'video/mp4',
+  });
 }
 
 /**
@@ -84,29 +91,34 @@ export async function POST(req: NextRequest) {
     audioUrl = `data:audio/wav;base64,${wav.toString('base64')}`;
   }
 
-  const buffer = await exportMusicVideoFile({
-    videoUrl,
-    audioUrl,
-    sponsorMention,
-    fetchMedia: downloadHttps,
-  });
-  const exportUrl = await storeMp4(projectId, kind, buffer);
-  const next = normalizeSoundtrackPlan({
-    ...plan,
-    ...(kind === 'music-video'
-      ? { musicVideo: { ...(plan.musicVideo || {}), videoUrl, audioUrl, exportUrl, sponsorMention } }
-      : { commercialMusic: { ...(plan.commercialMusic || {}), videoUrl, audioUrl, exportUrl, sponsorMention } }),
-  });
-  access.project.set('soundtrack', next);
-  access.project.markModified('soundtrack');
-  await access.project.save();
+  try {
+    const buffer = await exportMusicVideoFile({
+      videoUrl,
+      audioUrl,
+      sponsorMention,
+      fetchMedia: downloadHttps,
+    });
+    const exportUrl = await storeMp4(auth.userId, projectId, kind, buffer);
+    const next = normalizeSoundtrackPlan({
+      ...plan,
+      ...(kind === 'music-video'
+        ? { musicVideo: { ...(plan.musicVideo || {}), videoUrl, audioUrl, exportUrl, sponsorMention } }
+        : { commercialMusic: { ...(plan.commercialMusic || {}), videoUrl, audioUrl, exportUrl, sponsorMention } }),
+    });
+    access.project.set('soundtrack', next);
+    access.project.markModified('soundtrack');
+    await access.project.save();
 
-  return NextResponse.json({
-    ok: true,
-    kind,
-    exportUrl,
-    vocals: false,
-    soundtrack: next,
-    message: 'Exported picture with a local instrumental. Sung vocals are not produced.',
-  });
+    const hydrated = await hydrateSoundtrackPlan(next);
+    return NextResponse.json({
+      ok: true,
+      kind,
+      exportUrl: kind === 'music-video' ? hydrated.musicVideo?.exportUrl : hydrated.commercialMusic?.exportUrl,
+      vocals: false,
+      soundtrack: hydrated,
+      message: 'Exported picture with a local instrumental. Sung vocals are not produced.',
+    });
+  } catch (err) {
+    return NextResponse.json({ error: err instanceof Error ? err.message : 'Export failed' }, { status: 400 });
+  }
 }

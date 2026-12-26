@@ -10,6 +10,7 @@ import {
   type SoundtrackSlot,
 } from '@/lib/soundtrack';
 import type { Shot } from '@/lib/types';
+import { compactSoundtrackPlan, hydrateSoundtrackPlan } from '@/lib/soundtrack-assets';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,7 +64,7 @@ export async function GET(req: NextRequest) {
   }));
   return NextResponse.json({
     ...base,
-    soundtrack: normalizeSoundtrackPlan(project.get('soundtrack')),
+    soundtrack: await hydrateSoundtrackPlan(normalizeSoundtrackPlan(project.get('soundtrack'))),
     suggestions,
   });
 }
@@ -94,8 +95,9 @@ export async function POST(req: NextRequest) {
   const access = await verifyProjectAccess(auth.userId, projectId);
   if (!access.ok) return NextResponse.json({ error: access.error }, { status: access.status });
   const plan = raw === null ? { mid: [] } : normalizeSoundtrackPlan(raw);
-  access.project.set('soundtrack', plan);
+  const stored = await compactSoundtrackPlan(plan, { userId: auth.userId, projectId });
+  access.project.set('soundtrack', stored);
   access.project.markModified('soundtrack');
   await access.project.save();
-  return NextResponse.json({ ok: true, soundtrack: plan });
+  return NextResponse.json({ ok: true, soundtrack: await hydrateSoundtrackPlan(stored) });
 }

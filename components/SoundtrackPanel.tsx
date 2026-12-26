@@ -201,7 +201,17 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
   };
 
   const persistPlan = async (next: SoundtrackPlan) => {
-    onUpdate((p) => ({ ...p, soundtrack: next }));
+    const withPictures: SoundtrackPlan = {
+      ...next,
+      musicVideo: { ...(next.musicVideo || {}), videoUrl: musicVideoUrl || next.musicVideo?.videoUrl },
+      commercialMusic: {
+        ...(next.commercialMusic || {}),
+        videoUrl: commercialVideoUrl || next.commercialMusic?.videoUrl,
+        tone: commercialTone,
+      },
+    };
+    onUpdate((p) => ({ ...p, soundtrack: withPictures }));
+    next = withPictures;
     if (!token || !project.id || project.id.startsWith('demo-')) {
       toast.success('Soundtrack saved to this project');
       return;
@@ -250,7 +260,27 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || 'Generate failed');
       if (data.soundtrack) {
-        const next = normalizeSoundtrackPlan(data.soundtrack);
+        const generated = normalizeSoundtrackPlan(data.soundtrack);
+        const next: SoundtrackPlan = {
+          ...generated,
+          opening: generated.opening
+            ? { ...generated.opening, sponsorMention: plan.opening?.sponsorMention || generated.opening.sponsorMention }
+            : generated.opening,
+          closing: generated.closing
+            ? { ...generated.closing, sponsorMention: plan.closing?.sponsorMention || generated.closing.sponsorMention }
+            : generated.closing,
+          musicVideo: {
+            ...(generated.musicVideo || {}),
+            videoUrl: musicVideoUrl || generated.musicVideo?.videoUrl,
+            sponsorMention: plan.musicVideo?.sponsorMention || generated.musicVideo?.sponsorMention,
+          },
+          commercialMusic: {
+            ...(generated.commercialMusic || {}),
+            videoUrl: commercialVideoUrl || generated.commercialMusic?.videoUrl,
+            tone: commercialTone,
+            sponsorMention: plan.commercialMusic?.sponsorMention || generated.commercialMusic?.sponsorMention,
+          },
+        };
         setPlan(next);
         onUpdate((p) => ({ ...p, soundtrack: next }));
       }
