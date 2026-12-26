@@ -67,10 +67,18 @@ describe('kling 4.5 main engine catalog', () => {
         assert.ok(resolved.used.startsWith('grok-imagine-video'), resolved.used);
         assert.equal(resolved.fallback?.reason, 'not_configured');
       }
-      const plan = planKlingDispatch({ prompt: 'A quiet kitchen at dawn', duration: 30 });
+      const plan = planKlingDispatch({
+        prompt: 'A quiet kitchen at dawn',
+        duration: 60,
+        resolution: '480p',
+        referenceImageUrls: Array.from({ length: 12 }, (_, i) => `https://cdn.example/ref-${i}.png`),
+      });
       assert.equal(plan.dispatched, false);
       assert.equal(plan.dryRun, true);
-      assert.equal(plan.durationSec, 15);
+      assert.equal(plan.durationSec, 45);
+      assert.equal((plan.payload.reference_images as string[]).length, 9);
+      assert.equal(plan.payload.intro_optimization, true);
+      assert.equal(plan.payload.draft_mode, true);
       assert.equal(plan.status, key ? 'dry_run_only' : 'coming_soon');
       assert.equal(JSON.stringify(plan).includes('test-kling-secret-value'), false);
       assert.equal(JSON.stringify(listVideoEngines()).includes('test-kling-secret-value'), false);

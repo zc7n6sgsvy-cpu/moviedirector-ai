@@ -301,7 +301,7 @@ export const ENGINE_SPECS: EngineSpec[] = [
     vendorModel: 'kling-4.5',
     label: 'Kling 4.5',
     tier: 'pro',
-    maxDurationSec: 15,
+    maxDurationSec: 45,
     caps: {
       firstFrame: true,
       lastFrame: true,
@@ -313,7 +313,7 @@ export const ENGINE_SPECS: EngineSpec[] = [
       pinsWithRefs: false,
     },
     requiredEnv: ['KLING_API_KEY'],
-    bestFor: 'Longer multi-reference coverage with first/last frame control. Live Kling dispatch is not enabled yet, so requests fall back to Grok Imagine.',
+    bestFor: 'Up to 45s multi-shot chapters, 9 refer_image refs, native audio, 480p draft mode, and Video Intro Optimization (auto-trims turnaround grids). Live Kling dispatch is not enabled yet, so requests fall back to Grok Imagine.',
   },
 ];
 

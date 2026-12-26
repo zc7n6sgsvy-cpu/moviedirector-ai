@@ -2,6 +2,8 @@ import { clampEngineDuration, engineConfigured, engineSpec } from '@/lib/video/e
 import { ProviderError, type VideoGenerateResult, type VideoProvider } from '@/lib/video/types';
 
 export const KLING_ENGINE_ID = 'kling-4.5';
+/** Dec 25, 2026 Kling 4.5 API changelog: refer_image supports up to 9 reference images. */
+export const KLING_MAX_REFERENCE_IMAGES = 9;
 
 /**
  * Live Kling dispatch is intentionally not wired yet. Even when KLING_API_KEY is
@@ -40,6 +42,8 @@ export function planKlingDispatch(input: {
   imageUrl?: string;
   lastFrameUrl?: string;
   referenceImageUrls?: string[];
+  introOptimization?: boolean;
+  draftMode?: boolean;
 }): KlingDispatchPlan {
   const spec = engineSpec(KLING_ENGINE_ID);
   const configured = klingConfigured();
@@ -54,7 +58,12 @@ export function planKlingDispatch(input: {
   };
   if (input.imageUrl) payload.image = input.imageUrl;
   if (input.lastFrameUrl) payload.image_tail = input.lastFrameUrl;
-  if (input.referenceImageUrls?.length) payload.reference_images = input.referenceImageUrls.slice(0, 10);
+  if (input.referenceImageUrls?.length) {
+    payload.reference_images = input.referenceImageUrls.slice(0, KLING_MAX_REFERENCE_IMAGES);
+    payload.refer_image_cap = KLING_MAX_REFERENCE_IMAGES;
+  }
+  payload.intro_optimization = input.introOptimization ?? Boolean(input.referenceImageUrls?.length);
+  payload.draft_mode = input.draftMode ?? (payload.resolution === '480p');
   return {
     engine: KLING_ENGINE_ID,
     provider: 'kling',
