@@ -21,6 +21,7 @@ export type ReferencePlan = {
 };
 
 const ROLE_PRIORITY: Record<string, number> = {
+  character_turnaround_sheet: 5,
   character_front_neutral: 10,
   character_wardrobe: 20,
   character_three_quarter: 30,

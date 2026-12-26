@@ -20,6 +20,7 @@ import {
 } from '@/lib/spend-modes';
 import { runScriptIntake, type ProducePackageResult } from '@/lib/script-intake';
 import { critiqueScriptEmotion } from '@/lib/voice-critique';
+import { scheduleAnchorFirstShots } from '@/lib/turnaround-consistency';
 import {
   createUniverseFromInput,
   resolveUniverseReferences,
@@ -173,6 +174,18 @@ export function planAutopilotPipeline(input: {
     lockWarnings.push('No locked locations yet — lock recurring sets/towns so backgrounds stay consistent across scenes.');
   }
 
+  const verifiedNames = (refs?.lockedCharacters || []).map((c) => c.name);
+  const anchorFirstSchedule = scheduleAnchorFirstShots(
+    shots.map((sh) => ({
+      id: `shot-${sh.shotIndex}`,
+      storyIndex: sh.shotIndex,
+      prompt: sh.prompt,
+      shotType: sh.isHeroShot ? 'close-up' : 'medium',
+      characterNames: pkg?.cast?.map((c) => c.name).slice(0, 3) || [],
+    })),
+    verifiedNames
+  );
+
   const planHash = createHash('sha256')
     .update(JSON.stringify({ spendMode, maxCredits, shotCount: shots.length, cumulativeCredits, title: input.title || '' }))
     .digest('hex')
@@ -204,6 +217,7 @@ export function planAutopilotPipeline(input: {
     voiceAlertsCount: voiceAlerts.length,
     voiceAlerts: voiceAlerts.slice(0, 8),
     sceneCount: scenes.length,
+    anchorFirstSchedule,
     shots: shots.slice(0, 120),
     dispatched: false as const,
     dryRun: true as const,

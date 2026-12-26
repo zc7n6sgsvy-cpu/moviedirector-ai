@@ -16,6 +16,7 @@ import {
 } from '@/lib/billing';
 import { getPlan } from '@/lib/plans';
 import { buildSoloPlateExtractPrompt } from '@/lib/character-capture';
+import { buildSealedInvarianceBlock, buildTurnaroundSheetPrompt, TURNAROUND_PANELS } from '@/lib/turnaround-consistency';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
 import { readJsonObject } from '@/lib/request-json';
 import { isValidObjectId } from '@/lib/ids';
@@ -46,6 +47,11 @@ export async function POST(req: NextRequest) {
   const description = str(parsed.data.description);
   const visibility = str(parsed.data.visibility);
   const aspectRatio = str(parsed.data.aspectRatio);
+  const mode = str(parsed.data.mode) === 'turnaround_sheet' ? 'turnaround_sheet' : 'solo';
+  const medium = str(parsed.data.medium);
+  const palette = str(parsed.data.palette);
+  const signatureProp = str(parsed.data.signatureProp);
+  const doNotChange = str(parsed.data.doNotChange);
 
   if (!projectId || !sourceImageUrl || !name) {
     return NextResponse.json(
@@ -86,33 +92,58 @@ export async function POST(req: NextRequest) {
   const credits = estimateImageCharge(quality, false);
   let chargedAmount = 0;
 
-  const prompt = buildSoloPlateExtractPrompt({
+  const sealedInvarianceBlock = buildSealedInvarianceBlock({
     name,
     role,
+    medium,
+    description,
     faceNotes,
     wardrobe,
-    subjectHint,
-    description,
-    visibility,
+    palette,
+    signatureProp,
+    doNotChange,
   });
+
+  const prompt =
+    mode === 'turnaround_sheet'
+      ? buildTurnaroundSheetPrompt({
+          name,
+          role,
+          medium,
+          description,
+          faceNotes,
+          wardrobe,
+          palette,
+          signatureProp,
+          doNotChange,
+        })
+      : buildSoloPlateExtractPrompt({
+          name,
+          role,
+          faceNotes,
+          wardrobe,
+          subjectHint,
+          description,
+          visibility,
+        });
 
   try {
     const charge = await chargeGeneration(auth.userId, 'image', credits, {
       projectId,
       shotId: characterId ? `char-plate-${characterId}` : `char-plate-${Date.now()}`,
-      metadata: { kind: 'character-plate', name, quality },
+      metadata: { kind: mode === 'turnaround_sheet' ? 'character-turnaround-sheet' : 'character-plate', name, quality },
       description: `Solo character plate: ${name} (${credits} cr)`,
     });
     chargedAmount = charge.creditsCharged;
 
     const edited = await editImage(prompt, [safeSource], {
-      aspectRatio: aspectRatio || '3:4',
+      aspectRatio: aspectRatio || (mode === 'turnaround_sheet' ? '16:9' : '3:4'),
       strategy: 'continuity',
     });
 
     const stored = await persistRemoteAsset(
       edited.url,
-      `characters/${projectId}/${(name || 'char').replace(/\s+/g, '-').toLowerCase()}-${Date.now()}.jpg`
+      `characters/${projectId}/${(name || 'char').replace(/\s+/g, '-').toLowerCase()}${mode === 'turnaround_sheet' ? '-turnaround' : ''}-${Date.now()}.jpg`
     );
 
     const refreshed = await User.findById(auth.userId).select('creditBalance');
@@ -125,6 +156,9 @@ export async function POST(req: NextRequest) {
       creditBalance: refreshed?.creditBalance ?? null,
       characterId: characterId || null,
       name,
+      mode,
+      panels: mode === 'turnaround_sheet' ? TURNAROUND_PANELS : undefined,
+      sealedInvarianceBlock,
       promptUsed: prompt,
     });
   } catch (err) {
