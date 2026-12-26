@@ -357,3 +357,60 @@ export function quoteIsMonotonic(projectType = 'sitcom'): boolean {
   }
   return true;
 }
+
+export type EpisodeRuntimeSuggestion = {
+  minutes: RuntimeMinutes;
+  label: string;
+  hint: string;
+};
+
+/**
+ * Three suggested time frames for each episode based on format/project type.
+ */
+export function suggestedEpisodeRuntimes(
+  projectType?: string | null,
+  productionFormat?: ProductionFormat | string | null
+): [EpisodeRuntimeSuggestion, EpisodeRuntimeSuggestion, EpisodeRuntimeSuggestion] {
+  const type = String(projectType || "").toLowerCase();
+  if (type === "commercial" || type === "brand-fusion") {
+    return [
+      { minutes: 5, label: "Tight", hint: "5m · fast punchy cut" },
+      { minutes: 7, label: "Standard", hint: "7m · balanced showcase" },
+      { minutes: 12, label: "Extended", hint: "12m · full story arc" },
+    ];
+  }
+  if (type === "anime") {
+    return [
+      { minutes: 5, label: "Short", hint: "5m · quick cold-open drop" },
+      { minutes: 7, label: "Standard", hint: "7m · snappy web episode" },
+      { minutes: 12, label: "Extended", hint: "12m · half-block arc" },
+    ];
+  }
+  if (type === "film" && String(productionFormat || "").toLowerCase() !== "show") {
+    return [
+      { minutes: 7, label: "Short", hint: "7m · festival short" },
+      { minutes: 12, label: "Standard", hint: "12m · tight three-act" },
+      { minutes: 22, label: "Featurette", hint: "22m · full dramatic arc" },
+    ];
+  }
+  return [
+    { minutes: 5, label: "Short", hint: "5m · quick drop" },
+    { minutes: 12, label: "Standard", hint: "12m · half-block episode" },
+    { minutes: 22, label: "Full", hint: "22m · classic half-hour" },
+  ];
+}
+
+export function resolveEpisodeRuntimeMinutes(
+  episode: { runtimeMinutes?: unknown } | null | undefined,
+  project: {
+    type?: string | null;
+    format?: ProductionFormat | string | null;
+    generationSettings?: { runtimeMinutes?: unknown } | null;
+  }
+): RuntimeMinutes {
+  const fallback = normalizeRuntimeMinutes(
+    project.generationSettings?.runtimeMinutes,
+    defaultRuntimeMinutes(project.type, project.format)
+  );
+  return normalizeRuntimeMinutes(episode?.runtimeMinutes, fallback);
+}

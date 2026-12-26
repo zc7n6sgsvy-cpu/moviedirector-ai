@@ -13,6 +13,8 @@ import {
   normalizeRuntimeMinutes,
   quoteIsMonotonic,
   resolveRuntimeFormat,
+  suggestedEpisodeRuntimes,
+  resolveEpisodeRuntimeMinutes,
 } from '../lib/runtime-formats';
 import { validateDraftInput } from '../lib/script-draft';
 
@@ -152,4 +154,29 @@ describe('runtime formats, adaptive structure, and live range quotes', () => {
     assert.match(firstAdRoute, /runtimeMinutes/);
     assert.match(narrativeRoute, /runtimeMinutes|buildRuntimePromptBlock/);
   });
+});
+
+it('suggestedEpisodeRuntimes returns 3 distinct valid time frames per format', () => {
+  for (const [type, format] of [
+    ['sitcom', 'show'],
+    ['anime', 'show'],
+    ['commercial', 'movie'],
+    ['film', 'movie'],
+  ] as const) {
+    const opts = suggestedEpisodeRuntimes(type, format);
+    assert.equal(opts.length, 3);
+    const mins = new Set(opts.map((o) => o.minutes));
+    assert.equal(mins.size, 3);
+    for (const o of opts) {
+      assert.ok(RUNTIME_MINUTES.includes(o.minutes));
+      assert.ok(o.label.length > 0);
+    }
+  }
+});
+
+it('resolveEpisodeRuntimeMinutes uses episode override then project default', () => {
+  const project = { type: 'sitcom', format: 'show' as const, generationSettings: { runtimeMinutes: 12 } };
+  assert.equal(resolveEpisodeRuntimeMinutes({ runtimeMinutes: 22 }, project), 22);
+  assert.equal(resolveEpisodeRuntimeMinutes({ runtimeMinutes: 5 }, project), 5);
+  assert.equal(resolveEpisodeRuntimeMinutes({}, project), 12);
 });

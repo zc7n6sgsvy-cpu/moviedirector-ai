@@ -4492,6 +4492,25 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                       };
                     })
                   }
+                  onChangeEpisodeRuntime={(episodeId, minutes) =>
+                    updateProject((p) => {
+                      const episodes = (p.episodes || []).map((ep) =>
+                        ep.id === episodeId ? { ...ep, runtimeMinutes: minutes } : ep
+                      );
+                      const isOnlyEpisode = episodes.length <= 1;
+                      const spec = resolveRuntimeFormat(minutes, p.type, p.format);
+                      return {
+                        ...p,
+                        episodes,
+                        ...(isOnlyEpisode
+                          ? {
+                              synopsis: applyRuntimeToSynopsis(p.synopsis || p.logline, spec),
+                              generationSettings: { ...p.generationSettings, runtimeMinutes: minutes },
+                            }
+                          : {}),
+                      };
+                    })
+                  }
                   onSendBrief={() => void sendBriefToFirstAd()}
                   onLockBeats={() => {
                     updateProject((p) => ({

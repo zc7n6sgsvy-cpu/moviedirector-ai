@@ -9,7 +9,9 @@ import {
   defaultRuntimeMinutes,
   estimateProductionQuote,
   projectTypeDescription,
+  resolveEpisodeRuntimeMinutes,
   resolveRuntimeFormat,
+  suggestedEpisodeRuntimes,
   type RuntimeMinutes,
 } from '@/lib/runtime-formats';
 
@@ -32,6 +34,7 @@ type Props = {
   onChangeType: (type: ProjectType) => void;
   onChangeFormat: (format: ProductionFormat) => void;
   onChangeRuntime: (minutes: RuntimeMinutes) => void;
+  onChangeEpisodeRuntime?: (episodeId: string, minutes: RuntimeMinutes) => void;
   onSendBrief: () => void;
   onLockBeats: () => void;
   onRenderEpisode: () => void;
@@ -48,6 +51,7 @@ export default function ProductionControlDeck({
   onChangeType,
   onChangeFormat,
   onChangeRuntime,
+  onChangeEpisodeRuntime,
   onSendBrief,
   onLockBeats,
   onRenderEpisode,
@@ -71,6 +75,12 @@ export default function ProductionControlDeck({
       }),
     [runtimeMinutes, project.type, project.format, videoEngine, genQuality, project.generationSettings?.videoResolution]
   );
+
+  const episodeSuggestions = useMemo(
+    () => suggestedEpisodeRuntimes(project.type, project.format),
+    [project.type, project.format]
+  );
+  const episodes = project.episodes || [];
 
   const lockedBoxes = beatLockStatus?.boxesLocked ?? 0;
   const lockedBeats = beatLockStatus?.beatsLocked ?? 0;
@@ -142,6 +152,50 @@ export default function ProductionControlDeck({
               ))}
             </div>
           </div>
+
+          {onChangeEpisodeRuntime && episodes.length > 0 && (
+            <div className="rounded-2xl border border-white/10 bg-black/30 p-4">
+              <div className="mb-2 flex items-center justify-between gap-2">
+                <div className="text-[11px] uppercase tracking-widest text-white/45">
+                  Per-episode runtime · 3 suggested time frames
+                </div>
+                <div className="text-[11px] text-white/40">{episodes.length} {episodes.length === 1 ? "episode" : "episodes"}</div>
+              </div>
+              <div className="space-y-2.5">
+                {episodes.map((ep) => {
+                  const epRuntime = resolveEpisodeRuntimeMinutes(ep, project);
+                  return (
+                    <div
+                      key={ep.id}
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/40 px-3 py-2.5"
+                    >
+                      <div className="min-w-0">
+                        <div className="truncate text-xs font-medium text-white/90">
+                          Ep {ep.number}: {ep.title || `Episode ${ep.number}`}
+                        </div>
+                        <div className="text-[11px] text-white/45">Target: {epRuntime}m</div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {episodeSuggestions.map((opt) => (
+                          <button
+                            key={opt.minutes}
+                            type="button"
+                            title={opt.hint}
+                            onClick={() => onChangeEpisodeRuntime(ep.id, opt.minutes)}
+                            className={`rounded-full px-3 py-1 text-xs ${
+                              epRuntime === opt.minutes ? 'bg-[var(--gold)] text-black font-medium' : 'btn-outline'
+                            }`}
+                          >
+                            {opt.minutes}m · {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="rounded-2xl border border-white/10 bg-black/40 p-4">
             <div className="text-[10px] uppercase tracking-widest text-[var(--gold)]">Adapted format structure</div>

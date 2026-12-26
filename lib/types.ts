@@ -52,6 +52,8 @@ export interface EpisodeBeat {
   sceneIds?: string[];
   /** Optional, additive: season this episode belongs to. */
   seasonId?: string;
+  /** Optional per-episode runtime length in minutes. */
+  runtimeMinutes?: number;
 }
 
 export interface CommercialBreakConfig {
