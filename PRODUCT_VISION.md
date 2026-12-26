@@ -78,7 +78,9 @@ Differentiation:
 
 6. **Assemble & Export**
    - Play full sequence.
-   - One-click **Render Master Episode** bakes ordered shots, transitions, sponsor breaks, optional opener/credits, and loudness-normalized audio into a Blob MP4.
+   - One-click **Render Master Episode** bakes an opening sequence (title treatment, locked cast, composed theme), ordered shots, transitions, sponsor breaks, optional credits, and loudness-normalized audio into a Blob MP4.
+   - Directors can describe custom music for the opening theme, closing theme, trailer score, episode underscore, ending theme, music video, and commercial ad, generate a local instrumental, and place it on the matching part of the export.
+   - Sponsor mentions can sit inside a theme, music video, or ad as on-screen text. Scheduled sponsor spots remain a separate commercial break.
    - Directors can upload a Brand Watermark on the studio profile and stamp it onto full-episode renders, with a one-click On/Off switch for a clean master.
    - `/watch/[id]` plays the master when it exists, otherwise the clip playlist.
    - Native Editor (`/studio/editor`) opens any clip for shot-level changes, honest execution badges, and split-compare review.

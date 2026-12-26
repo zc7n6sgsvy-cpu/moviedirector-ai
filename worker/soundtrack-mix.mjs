@@ -6,6 +6,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import fs from 'fs/promises';
 import path from 'path';
+import { renderWorkerInstrumental } from './custom-music.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -42,17 +43,9 @@ export async function probeDurationSec(filePath) {
 }
 
 export async function renderProceduralBed(presetId, dest) {
-  const bed = PROCEDURAL_BEDS[presetId] || PROCEDURAL_BEDS['emotional-slice-of-life'];
-  const inputs = [];
-  for (const freq of bed.frequencies) {
-    inputs.push('-f', 'lavfi', '-i', `sine=frequency=${freq}:sample_rate=48000:duration=${bed.loopSec}`);
-  }
-  const n = bed.frequencies.length;
-  const labels = bed.frequencies.map((_, i) => `[${i}:a]`).join('');
-  const filter =
-    `${labels}amix=inputs=${n}:normalize=1,tremolo=f=${bed.pulseHz}:d=0.55,lowpass=f=${bed.lowpassHz},` +
-    `aformat=channel_layouts=stereo,afade=t=in:st=0:d=0.05,volume=1.6`;
-  await execFileAsync('ffmpeg', ['-y', ...inputs, '-filter_complex', filter, '-ar', '48000', '-ac', '2', dest]);
+  const role = presetId === 'quiet-ending' ? 'ending' : presetId === 'high-energy-action' || presetId === 'intense-battle' ? 'trailer' : 'opening';
+  const bpm = presetId === 'high-energy-action' ? 140 : presetId === 'quiet-ending' ? 64 : 76;
+  await renderWorkerInstrumental(dest, { durationSec: 8, bpm, role });
 }
 
 async function loadAudioAsset(url, dest, fetchMedia) {
@@ -153,6 +146,25 @@ export function placeWorkerCues(soundtrack, windows) {
   if (!soundtrack || typeof soundtrack !== 'object' || !windows.length) return [];
   const totalEnd = windows[windows.length - 1].end;
   const placed = [];
+
+  if (soundtrack.trailer && soundtrack.trailer.enabled) {
+    const cue = soundtrack.trailer;
+    const openerWin = windows.find((w) => w.kind === 'opener');
+    const creditsWin = windows.find((w) => w.kind === 'credits');
+    const start = openerWin ? openerWin.end : 0;
+    const end = creditsWin ? creditsWin.start : totalEnd;
+    if (end - start > 0.1) {
+      placed.push({
+        cue,
+        start,
+        end,
+        fadeInSec: Number(cue.fadeInSec ?? 0.25),
+        fadeOutSec: Number(cue.fadeOutSec ?? 1.1),
+        loop: cue.loop !== false,
+        duckWindows: duckWindowsForRange(windows, start, end, cue.duckUnderDialogue !== false),
+      });
+    }
+  }
 
   if (soundtrack.opening && soundtrack.opening.enabled) {
     const cue = soundtrack.opening;

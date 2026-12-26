@@ -5568,7 +5568,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                       onClick={() => openMasterRenderPreview(selectedProject)} 
                       disabled={selectedProject.shots.filter(s => s.videoUrl || s.imageUrl).length < 1}
                       className="btn-gold px-8 py-2 rounded-2xl text-sm text-black flex items-center gap-2 disabled:opacity-40"
-                      title="Bake a master episode MP4 with opener, commercials, and loudness normalize"
+                      title="Bake a master episode MP4 with opening sequence, commercials, and loudness normalize"
                     >
                       Render Master Episode
                     </button>

@@ -447,10 +447,10 @@ describe('full-episode multi-scene FFmpeg stitch', () => {
       ['shot-sh-1', 'shot-sh-2', 'shot-sh-3', 'shot-sh-4', 'shot-sh-5']
     );
     assert.equal(plan.segments[0].kind, 'opener');
-    assert.equal(plan.segments[0].durationSec, 3);
+    assert.equal(plan.segments[0].durationSec, 3.5);
     assert.equal(plan.segments.at(-1)?.kind, 'credits');
     assert.equal(plan.segments.at(-1)?.durationSec, 3);
-    assert.equal(expectedDuration, 16);
+    assert.equal(expectedDuration, 16.5);
     assert.equal(plan.width, 1920);
     assert.equal(plan.height, 1080);
   });

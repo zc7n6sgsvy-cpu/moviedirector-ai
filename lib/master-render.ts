@@ -16,13 +16,20 @@ import {
   type BrandWatermarkSettings,
   type BrandWatermarkSnapshot,
 } from '@/lib/brand-watermark';
-import type { SoundtrackPlan } from '@/lib/soundtrack';
+import { makeSlotCue, normalizeSoundtrackPlan, type SoundtrackPlan } from '@/lib/soundtrack';
 import {
   buildTimeline,
   mixSoundtrackIntoMaster,
   placeSoundtrackCues,
   probeDurationSec,
 } from '@/lib/soundtrack-mix';
+import {
+  lockedCastForOpening,
+  openingSequenceDurationSec,
+  renderOpeningSequence,
+  type OpeningCastMember,
+} from '@/lib/episode-opening';
+import { applySponsorMentionsToFile } from '@/lib/music-export';
 import {
   ffmpegBinary,
   ffmpegSupportsDrawtext,
@@ -31,7 +38,7 @@ import {
 
 export type MasterSegment = {
   id: string;
-  kind: 'opener' | 'program' | 'commercial' | 'credits' | 'still';
+  kind: 'opener' | 'closing' | 'program' | 'commercial' | 'credits' | 'still';
   title: string;
   videoUrl?: string;
   imageUrl?: string;
@@ -43,6 +50,8 @@ export type MasterSegment = {
   shotNumber?: number;
   /** True when the segment carries dialogue / a voice line (music ducks here). */
   hasDialogue?: boolean;
+  /** Locked-cast cards baked into the opening sequence. */
+  cast?: OpeningCastMember[];
 };
 
 export type MasterEpisodePlan = {
@@ -55,6 +64,7 @@ export type MasterEpisodePlan = {
   height: number;
   segments: MasterSegment[];
   loudness: { i: number; tp: number; lra: number };
+  openingCast?: OpeningCastMember[];
 };
 
 export type MasterMediaLoader = (url: string, dest: string) => Promise<void>;
@@ -96,6 +106,7 @@ export function buildMasterEpisodePlan(opts: {
   episodeId?: string | null;
   commercials?: CommercialSpot[];
   includeOpener?: boolean;
+  includeClosing?: boolean;
   includeCredits?: boolean;
   creditsDurationSec?: number;
   crew?: Array<{ name: string; role: string }>;
@@ -123,12 +134,14 @@ export function buildMasterEpisodePlan(opts: {
   });
 
   const segments: MasterSegment[] = [];
+  const openingCast = lockedCastForOpening(opts.project);
   if (opts.includeOpener !== false) {
     segments.push({
       id: 'opener',
       kind: 'opener',
       title: episode?.title || opts.project.title,
-      durationSec: 3,
+      durationSec: openingSequenceDurationSec(openingCast.length),
+      cast: openingCast,
     });
   }
 
@@ -155,6 +168,18 @@ export function buildMasterEpisodePlan(opts: {
     });
   }
 
+  const savedPlan = normalizeSoundtrackPlan(opts.soundtrack ?? opts.project.soundtrack);
+  const wantsClosing = opts.includeClosing === true || Boolean(savedPlan.closing?.enabled);
+  if (wantsClosing) {
+    segments.push({
+      id: 'closing',
+      kind: 'closing',
+      title: episode?.title || opts.project.title,
+      durationSec: openingSequenceDurationSec(openingCast.length),
+      cast: openingCast,
+    });
+  }
+
   if (opts.includeCredits) {
     const crewLine = (opts.crew || [])
       .map((row) => `${row.role}: ${row.name}`)
@@ -176,12 +201,68 @@ export function buildMasterEpisodePlan(opts: {
     height,
     segments: segments.filter((segment) =>
       segment.kind === 'opener' ||
+      segment.kind === 'closing' ||
       segment.kind === 'credits' ||
       Boolean(segment.videoUrl || segment.imageUrl)
     ),
     loudness: { i: -16, tp: -1.5, lra: 11 },
-    soundtrack: opts.soundtrack ?? opts.project.soundtrack,
+    soundtrack: resolveMasterSoundtrack(opts.project, opts.includeOpener !== false, opts.soundtrack),
+    openingCast,
   };
+}
+
+function collectSponsorMentions(plan: MasterEpisodePlan): Array<{ text: string; start: number; end: number }> {
+  const mentions: Array<{ text: string; start: number; end: number }> = [];
+  let t = 0;
+  for (const segment of plan.segments) {
+    const start = t;
+    const end = t + segment.durationSec;
+    if (segment.kind === 'opener' && plan.soundtrack?.opening?.sponsorMention) {
+      mentions.push({ text: plan.soundtrack.opening.sponsorMention, start: start + 0.4, end: Math.min(end, start + 3.2) });
+    }
+    if (segment.kind === 'closing' && plan.soundtrack?.closing?.sponsorMention) {
+      mentions.push({ text: plan.soundtrack.closing.sponsorMention, start: start + 0.4, end: Math.min(end, start + 3.2) });
+    }
+    t = end;
+  }
+  for (const mention of plan.soundtrack?.sponsorMentions || []) {
+    if (mention.target === 'music-video' || mention.target === 'commercial') continue;
+    const window =
+      mention.target === 'opening'
+        ? plan.segments.find((segment) => segment.kind === 'opener')
+        : mention.target === 'closing'
+          ? plan.segments.find((segment) => segment.kind === 'closing')
+          : mention.target === 'ending'
+            ? [...plan.segments].reverse().find((segment) => segment.kind === 'credits')
+            : plan.segments.find((segment) => segment.kind === 'program' || segment.kind === 'still');
+    if (!window) continue;
+    let start = 0;
+    for (const segment of plan.segments) {
+      if (segment === window) break;
+      start += segment.durationSec;
+    }
+    const at = mention.atSec ?? 0.4;
+    mentions.push({ text: mention.text, start: start + at, end: start + at + 2.8 });
+  }
+  return mentions;
+}
+
+function resolveMasterSoundtrack(
+  project: Project,
+  includeOpener: boolean,
+  override?: SoundtrackPlan
+): SoundtrackPlan | undefined {
+  const saved = override ?? project.soundtrack;
+  if (!saved) {
+    if (!includeOpener) return undefined;
+    const opening = makeSlotCue('opening', 'soft-romance');
+    opening.description = [project.worldBible?.tone, project.logline, `Opening theme for ${project.title}`]
+      .filter(Boolean)
+      .join('. ');
+    opening.source = 'custom';
+    return { opening, mid: [] };
+  }
+  return normalizeSoundtrackPlan(saved);
 }
 
 export function planHasProgramMedia(plan: MasterEpisodePlan): boolean {
@@ -299,18 +380,34 @@ async function normalizeClip(
     const hasAudio = await mediaHasAudioStream(src);
     if (hasAudio) {
       const audioFilter = `loudnorm=I=${plan.loudness.i}:TP=${plan.loudness.tp}:LRA=${plan.loudness.lra}`;
-      await runFfmpeg([
-        '-y',
-        '-i',
-        src,
-        '-vf',
-        scale,
-        '-af',
-        audioFilter,
-        ...UNIFORM_VIDEO_ARGS,
-        ...UNIFORM_AUDIO_ARGS,
-        out,
-      ]);
+      try {
+        await runFfmpeg([
+          '-y',
+          '-i',
+          src,
+          '-vf',
+          scale,
+          '-af',
+          audioFilter,
+          ...UNIFORM_VIDEO_ARGS,
+          ...UNIFORM_AUDIO_ARGS,
+          out,
+        ]);
+      } catch {
+        // Near-silent beds can make loudnorm emit NaN; keep a clean 48 kHz stereo track instead.
+        await runFfmpeg([
+          '-y',
+          '-i',
+          src,
+          '-vf',
+          scale,
+          '-af',
+          'aresample=48000,aformat=channel_layouts=stereo',
+          ...UNIFORM_VIDEO_ARGS,
+          ...UNIFORM_AUDIO_ARGS,
+          out,
+        ]);
+      }
     } else {
       await runFfmpeg([
         '-y',
@@ -476,7 +573,42 @@ export async function renderMasterEpisodeFile(
     const parts: string[] = [];
     for (let i = 0; i < plan.segments.length; i++) {
       const segment = plan.segments[i];
-      if (segment.kind === 'opener' || segment.kind === 'credits') {
+      if (segment.kind === 'opener') {
+        const openingCue = plan.soundtrack?.opening;
+        const bakeTheme = !openingCue || openingCue.enabled === false ? !openingCue : false;
+        parts.push(
+          await renderOpeningSequence({
+            workDir,
+            index: i,
+            width: plan.width,
+            height: plan.height,
+            showTitle: plan.title,
+            episodeTitle: segment.title,
+            durationSec: segment.durationSec,
+            cast: segment.cast || plan.openingCast || [],
+            fetchMedia,
+            bakeTheme,
+            themeCue: openingCue,
+          })
+        );
+      } else if (segment.kind === 'closing') {
+        const closingCue = plan.soundtrack?.closing;
+        parts.push(
+          await renderOpeningSequence({
+            workDir,
+            index: i,
+            width: plan.width,
+            height: plan.height,
+            showTitle: plan.title,
+            episodeTitle: `Closing · ${segment.title}`,
+            durationSec: segment.durationSec,
+            cast: segment.cast || plan.openingCast || [],
+            fetchMedia,
+            bakeTheme: Boolean(closingCue?.enabled),
+            themeCue: closingCue,
+          })
+        );
+      } else if (segment.kind === 'credits') {
         parts.push(await renderTitleCard(workDir, i, plan, segment.title, segment.durationSec));
       } else {
         parts.push(await normalizeClip(workDir, i, plan, segment, fetchMedia));
@@ -492,7 +624,14 @@ export async function renderMasterEpisodeFile(
         const durations: number[] = [];
         for (const part of parts) durations.push(await probeDurationSec(part));
         const windows = buildTimeline(plan.segments, durations);
-        const placed = placeSoundtrackCues(plan.soundtrack, windows);
+        const placed = placeSoundtrackCues(plan.soundtrack, windows).filter((cue) => {
+          if (cue.slot === 'opening') {
+            const openingCue = plan.soundtrack?.opening;
+            return Boolean(openingCue && openingCue.enabled);
+          }
+          if (cue.slot === 'closing') return false;
+          return true;
+        });
         scoredPath = await mixSoundtrackIntoMaster({ workDir, masterPath: outputPath, placed, fetchMedia });
       } catch (err) {
         console.warn(
@@ -500,6 +639,18 @@ export async function renderMasterEpisodeFile(
           err instanceof Error ? err.message : err
         );
         scoredPath = outputPath;
+      }
+    }
+    const mentions = collectSponsorMentions(plan);
+    if (mentions.length) {
+      try {
+        const mentioned = path.join(workDir, 'master-mentions.mp4');
+        scoredPath = await applySponsorMentionsToFile({ inputPath: scoredPath, outputPath: mentioned, mentions });
+      } catch (err) {
+        console.warn(
+          'Sponsor mention overlay skipped; finishing the episode without the mention card.',
+          err instanceof Error ? err.message : err
+        );
       }
     }
     const marked = await applyBrandWatermarkToFile({

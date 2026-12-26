@@ -476,7 +476,7 @@ export interface Project {
   defaultEnvironmentId?: string;
   /** Project-tagged props pulled from the account Prop Bank */
   props?: PropAsset[];
-  /** Soundtrack plan: opening theme, mid-episode cues, ending credits music */
+  /** Soundtrack plan: opening theme, trailer score, mid-episode cues, ending credits music */
   soundtrack?: import('@/lib/soundtrack').SoundtrackPlan;
   /** Baked master episode MP4s persisted to Blob */
   masterRenders?: MasterRenderRecord[];
