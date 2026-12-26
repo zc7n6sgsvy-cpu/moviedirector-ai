@@ -1,14 +1,23 @@
 'use client';
 
 /**
- * Soundtrack panel (MovieDirector.ai): opening theme, mid-episode per-scene cues,
- * and ending credits music. Saves to project.soundtrack via /api/soundtrack.
- * Built-in presets render procedurally at export, so no music upload is required.
+ * Soundtrack panel (MovieDirector.ai): custom opening theme, trailer score,
+ * mid-episode music, and ending theme. Directors describe the music, generate a
+ * local instrumental, and place it on the matching part of the episode.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import type { Project, Shot } from '@/lib/types';
+import {
+  MUSIC_INSTRUMENTS,
+  MUSIC_KEYS,
+  defaultBriefForRole,
+  parseMusicDescription,
+  roleLabel,
+  type CustomMusicBrief,
+  type MusicRole,
+} from '@/lib/custom-music';
 import {
   SOUNDTRACK_PRESETS,
   autoSuggestMidCues,
@@ -69,18 +78,81 @@ function CueControls({ cue, onChange }: { cue: SoundtrackCue; onChange: (patch: 
   );
 }
 
+function BriefEditor({
+  brief,
+  onChange,
+}: {
+  brief: CustomMusicBrief;
+  onChange: (next: CustomMusicBrief) => void;
+}) {
+  return (
+    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+      <label className="text-xs text-white/60 flex flex-col gap-1 sm:col-span-2">
+        Describe the music
+        <textarea
+          className={`${selectCls} min-h-[72px]`}
+          value={brief.description}
+          placeholder="Slow romantic piano theme for an Asian soap opera opening, longing strings, no vocal"
+          onChange={(e) => onChange(parseMusicDescription(e.target.value, brief.role, { ...brief, description: e.target.value }))}
+        />
+      </label>
+      <label className="text-xs text-white/60 flex flex-col gap-1">
+        Key
+        <select className={selectCls} value={brief.key} onChange={(e) => onChange({ ...brief, key: e.target.value as CustomMusicBrief['key'] })}>
+          {MUSIC_KEYS.map((key) => (
+            <option key={key} value={key}>{key}</option>
+          ))}
+        </select>
+      </label>
+      <label className="text-xs text-white/60 flex flex-col gap-1">
+        Instrument
+        <select className={selectCls} value={brief.instrument} onChange={(e) => onChange({ ...brief, instrument: e.target.value as CustomMusicBrief['instrument'] })}>
+          {MUSIC_INSTRUMENTS.map((instrument) => (
+            <option key={instrument} value={instrument}>{instrument}</option>
+          ))}
+        </select>
+      </label>
+      <label className="text-xs text-white/60 flex flex-col gap-1">
+        Tempo {brief.bpm} BPM
+        <input type="range" min={48} max={168} value={brief.bpm} onChange={(e) => onChange({ ...brief, bpm: Number(e.target.value) })} />
+      </label>
+      <label className="text-xs text-white/60 flex flex-col gap-1">
+        Length {brief.durationSec}s
+        <input type="range" min={4} max={24} value={brief.durationSec} onChange={(e) => onChange({ ...brief, durationSec: Number(e.target.value) })} />
+      </label>
+    </div>
+  );
+}
+
 export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
   const [plan, setPlan] = useState<SoundtrackPlan>(() => normalizeSoundtrackPlan(project.soundtrack));
-  useEffect(() => {
+  const [seenProject, setSeenProject] = useState({ id: project.id, soundtrack: project.soundtrack });
+  if (seenProject.id !== project.id || seenProject.soundtrack !== project.soundtrack) {
+    setSeenProject({ id: project.id, soundtrack: project.soundtrack });
     setPlan(normalizeSoundtrackPlan(project.soundtrack));
-  }, [project.id, project.soundtrack]);
+  }
+  const [briefs, setBriefs] = useState<Record<MusicRole, CustomMusicBrief>>({
+    opening: defaultBriefForRole('opening', project.worldBible?.tone || project.logline || ''),
+    closing: defaultBriefForRole('closing', project.worldBible?.tone || project.logline || ''),
+    trailer: defaultBriefForRole('trailer', project.logline || ''),
+    mid: defaultBriefForRole('mid', project.worldBible?.tone || ''),
+    ending: defaultBriefForRole('ending', ''),
+    'music-video': defaultBriefForRole('music-video', project.logline || ''),
+    commercial: defaultBriefForRole('commercial', 'upbeat commercial music'),
+  });
   const [saving, setSaving] = useState(false);
+  const [generating, setGenerating] = useState<MusicRole | null>(null);
+  const [exporting, setExporting] = useState<'music-video' | 'commercial' | null>(null);
+  const [sponsorMention, setSponsorMention] = useState(plan.sponsorMentions?.[0]?.text || '');
+  const [musicVideoUrl, setMusicVideoUrl] = useState(plan.musicVideo?.videoUrl || '');
+  const [commercialVideoUrl, setCommercialVideoUrl] = useState(plan.commercialMusic?.videoUrl || '');
+  const [commercialTone, setCommercialTone] = useState<'upbeat' | 'emotional' | 'premium'>(plan.commercialMusic?.tone || 'upbeat');
   const shots = useMemo(
     () => (project.shots || []).slice().sort((a: Shot, b: Shot) => (a.number || 0) - (b.number || 0)),
     [project.shots]
   );
 
-  const setSlot = (slot: 'opening' | 'ending', patch: Partial<SoundtrackCue> | null) => {
+  const setSlot = (slot: 'opening' | 'closing' | 'trailer' | 'ending', patch: Partial<SoundtrackCue> | null) => {
     setPlan((prev) => {
       if (patch === null) {
         const next = { ...prev };
@@ -105,22 +177,26 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
     }));
   };
 
-  const save = async () => {
-    onUpdate((p) => ({ ...p, soundtrack: plan }));
+  const persistPlan = async (next: SoundtrackPlan) => {
+    onUpdate((p) => ({ ...p, soundtrack: next }));
     if (!token || !project.id || project.id.startsWith('demo-')) {
       toast.success('Soundtrack saved to this project');
       return;
     }
+    const res = await fetch('/api/soundtrack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ projectId: project.id, soundtrack: next }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Save failed');
+    const data = await res.json();
+    if (data.soundtrack) setPlan(normalizeSoundtrackPlan(data.soundtrack));
+  };
+
+  const save = async () => {
     setSaving(true);
     try {
-      const res = await fetch('/api/soundtrack', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ projectId: project.id, soundtrack: plan }),
-      });
-      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Save failed');
-      const data = await res.json();
-      if (data.soundtrack) setPlan(normalizeSoundtrackPlan(data.soundtrack));
+      await persistPlan(plan);
       toast.success('Soundtrack saved — it mixes in on the next master export');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not save soundtrack');
@@ -129,55 +205,152 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
     }
   };
 
+  const generate = async (role: MusicRole, shotId?: string) => {
+    if (!token || !project.id || project.id.startsWith('demo-')) {
+      toast.error('Sign in to generate custom music for this show');
+      return;
+    }
+    setGenerating(role);
+    try {
+      const brief = briefs[role];
+      const res = await fetch('/api/soundtrack/generate', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          projectId: project.id,
+          shotId,
+          ...brief,
+          role,
+          tone: role === 'commercial' ? commercialTone : undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Generate failed');
+      if (data.soundtrack) {
+        const next = normalizeSoundtrackPlan(data.soundtrack);
+        setPlan(next);
+        onUpdate((p) => ({ ...p, soundtrack: next }));
+      }
+      toast.success(`${roleLabel(role)} generated as a local instrumental`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not generate music');
+    } finally {
+      setGenerating(null);
+    }
+  };
+
+  const slotCue = (slot: 'opening' | 'closing' | 'trailer' | 'ending') => plan[slot];
+
+  const exportKind = async (kind: 'music-video' | 'commercial') => {
+    if (!token || !project.id || project.id.startsWith('demo-')) {
+      toast.error('Sign in to export this music package');
+      return;
+    }
+    setExporting(kind);
+    try {
+      const res = await fetch('/api/soundtrack/export', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({
+          projectId: project.id,
+          kind,
+          videoUrl: kind === 'music-video' ? musicVideoUrl : commercialVideoUrl,
+          sponsorMention: sponsorMention || undefined,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Export failed');
+      if (data.soundtrack) {
+        const next = normalizeSoundtrackPlan(data.soundtrack);
+        setPlan(next);
+        onUpdate((p) => ({ ...p, soundtrack: next }));
+      }
+      toast.success(kind === 'music-video' ? 'Music video exported' : 'Commercial ad exported');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not export');
+    } finally {
+      setExporting(null);
+    }
+  };
+
   return (
     <section className="mb-6 p-4 sm:p-5 rounded-2xl border border-white/10 bg-black/40" aria-label="Soundtrack">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
         <div>
           <div className="uppercase tracking-[3px] text-[10px] text-[var(--violet)]">SOUNDTRACK</div>
-          <div className="text-xl font-display">Opening · Mid-episode · Ending credits</div>
+          <div className="text-xl font-display">Opening · Closing · Trailer · Episode · Ending</div>
         </div>
         <button onClick={save} disabled={saving} className="btn-gold px-5 py-1.5 text-sm rounded-2xl text-black">
           {saving ? 'Saving…' : 'Save soundtrack'}
         </button>
       </div>
       <p className="text-[11px] text-white/40 mb-4">
-        {SOUNDTRACK_PRESETS.length} built-in drama styles. Music mixes over picture and voice at export; turning a scene off never regenerates video.
+        Describe the music for this show, generate a local instrumental, and place it on the matching part of the episode.
+        Built-in styles still work as a starting point. Generated themes are instrumental; sung vocals are not produced.
       </p>
 
-      {/* Opening */}
-      <div className="p-3 rounded-xl border border-white/10 mb-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-sm text-white/80">Opening theme</div>
-          {plan.opening ? (
-            <div className="flex items-center gap-3 text-xs text-white/60">
-              <label className="flex items-center gap-1">
-                <input type="checkbox" checked={plan.opening.enabled} onChange={(e) => setSlot('opening', { enabled: e.target.checked })} /> On
-              </label>
-              <button className="underline" onClick={() => setSlot('opening', null)}>Remove</button>
+      {(['opening', 'closing', 'trailer', 'ending'] as const).map((slot) => {
+        const cue = slotCue(slot);
+        const role: MusicRole = slot;
+        return (
+          <div key={slot} className="p-3 rounded-xl border border-white/10 mb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="text-sm text-white/80">{roleLabel(role)}</div>
+              {cue ? (
+                <div className="flex items-center gap-3 text-xs text-white/60">
+                  <label className="flex items-center gap-1">
+                    <input type="checkbox" checked={cue.enabled} onChange={(e) => setSlot(slot, { enabled: e.target.checked })} /> On
+                  </label>
+                  <button className="underline" onClick={() => setSlot(slot, null)}>Remove</button>
+                </div>
+              ) : (
+                <button className="btn-outline px-3 py-1 text-xs rounded-xl" onClick={() => setSlot(slot, {})}>+ Add {roleLabel(role).toLowerCase()}</button>
+              )}
             </div>
-          ) : (
-            <button className="btn-outline px-3 py-1 text-xs rounded-xl" onClick={() => setSlot('opening', {})}>+ Add opening</button>
-          )}
-        </div>
-        {plan.opening && (
-          <>
-            <div className="mt-2">
-              <PresetSelect slot="opening" value={plan.opening.presetId} onChange={(presetId) => setSlot('opening', { presetId })} />
+            {cue && (
+              <>
+                <div className="mt-2">
+                  <PresetSelect slot={slot} value={cue.presetId} onChange={(presetId) => setSlot(slot, { presetId })} />
+                </div>
+                <CueControls cue={cue} onChange={(patch) => setSlot(slot, patch)} />
+              </>
+            )}
+            <BriefEditor brief={briefs[role]} onChange={(next) => setBriefs((prev) => ({ ...prev, [role]: next }))} />
+            <div className="mt-3 flex flex-wrap items-center gap-3">
+              <button
+                className="btn-outline px-3 py-1 text-xs rounded-xl"
+                disabled={generating === role}
+                onClick={() => generate(role)}
+              >
+                {generating === role ? 'Generating…' : `Generate ${roleLabel(role).toLowerCase()}`}
+              </button>
+              {cue?.audioUrl && (
+                <audio controls src={cue.audioUrl} className="h-8 max-w-full" aria-label={`${roleLabel(role)} preview`} />
+              )}
+              {cue?.source === 'custom' && <span className="text-[10px] text-white/40">Custom instrumental · no sung vocal</span>}
             </div>
-            <CueControls cue={plan.opening} onChange={(patch) => setSlot('opening', patch)} />
-          </>
-        )}
-      </div>
+          </div>
+        );
+      })}
 
-      {/* Mid */}
       <div className="p-3 rounded-xl border border-white/10 mb-3">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-          <div className="text-sm text-white/80">Mid-episode cues</div>
+          <div className="text-sm text-white/80">Episode / mid-episode music</div>
           <button
             className="btn-outline px-3 py-1 text-xs rounded-xl"
             onClick={() => setPlan((prev) => autoSuggestMidCues(prev, shots.map((s, i) => ({ ...s, number: s.number || i + 1 }))))}
           >
             Auto-suggest scenes
+          </button>
+        </div>
+        <BriefEditor brief={briefs.mid} onChange={(next) => setBriefs((prev) => ({ ...prev, mid: next }))} />
+        <div className="mt-3 mb-3">
+          <button
+            className="btn-outline px-3 py-1 text-xs rounded-xl"
+            disabled={generating === 'mid'}
+            onClick={() => generate('mid')}
+          >
+            {generating === 'mid' ? 'Generating…' : 'Generate episode music'}
           </button>
         </div>
         {shots.length === 0 && <div className="text-xs text-white/40">Add shots to place scene music.</div>}
@@ -201,11 +374,15 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
                   </label>
                   <div className="text-xs text-white/50 truncate flex-1 min-w-0">{shot.description}</div>
                   {!cue && <span className="text-[10px] text-white/30">suggests {suggestion.label}</span>}
+                  <button className="text-[10px] underline text-white/50" onClick={() => generate('mid', shot.id)}>
+                    Generate for shot
+                  </button>
                 </div>
                 {cue && (
                   <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
                     <PresetSelect slot="mid" value={cue.presetId} onChange={(presetId) => updateSceneCue(shot, { presetId })} />
                     <CueControls cue={cue} onChange={(patch) => updateSceneCue(shot, patch)} />
+                    {cue.audioUrl && <audio controls src={cue.audioUrl} className="h-8 max-w-full sm:col-span-2" />}
                   </div>
                 )}
               </div>
@@ -213,35 +390,85 @@ export default function SoundtrackPanel({ project, token, onUpdate }: Props) {
           })}
         </div>
       </div>
-
-      {/* Ending */}
-      <div className="p-3 rounded-xl border border-white/10">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="text-sm text-white/80">Ending credits music</div>
-          {plan.ending ? (
-            <div className="flex items-center gap-3 text-xs text-white/60">
-              <label className="flex items-center gap-1">
-                <input type="checkbox" checked={plan.ending.enabled} onChange={(e) => setSlot('ending', { enabled: e.target.checked })} /> On
-              </label>
-              <button className="underline" onClick={() => setSlot('ending', null)}>Remove</button>
-            </div>
-          ) : (
-            <button className="btn-outline px-3 py-1 text-xs rounded-xl" onClick={() => setSlot('ending', {})}>+ Add ending</button>
-          )}
+      <div className="p-3 rounded-xl border border-white/10 mb-3">
+        <div className="text-sm text-white/80 mb-2">Music video</div>
+        <BriefEditor brief={briefs['music-video']} onChange={(next) => setBriefs((prev) => ({ ...prev, 'music-video': next }))} />
+        <label className="text-xs text-white/60 flex flex-col gap-1 mt-2">
+          Picture URL (https)
+          <input className={selectCls} value={musicVideoUrl} onChange={(e) => setMusicVideoUrl(e.target.value)} placeholder="https://..." />
+        </label>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button className="btn-outline px-3 py-1 text-xs rounded-xl" disabled={generating === 'music-video'} onClick={() => generate('music-video')}>
+            {generating === 'music-video' ? 'Generating…' : 'Generate music video theme'}
+          </button>
+          <button className="btn-outline px-3 py-1 text-xs rounded-xl" disabled={exporting === 'music-video'} onClick={() => exportKind('music-video')}>
+            {exporting === 'music-video' ? 'Exporting…' : 'Export music video'}
+          </button>
         </div>
-        {plan.ending && (
-          <>
-            <div className="mt-2">
-              <PresetSelect slot="ending" value={plan.ending.presetId} onChange={(presetId) => setSlot('ending', { presetId })} />
-            </div>
-            <CueControls cue={plan.ending} onChange={(patch) => setSlot('ending', patch)} />
-            <label className="text-xs text-white/60 flex items-center gap-2 mt-2">
-              <input type="checkbox" checked={plan.ending.loop !== false} onChange={(e) => setSlot('ending', { loop: e.target.checked })} />
-              Loop to fill the credits
-            </label>
-          </>
-        )}
+        {plan.musicVideo?.audioUrl && <audio controls src={plan.musicVideo.audioUrl} className="h-8 max-w-full mt-2" />}
+        {plan.musicVideo?.exportUrl && <video controls src={plan.musicVideo.exportUrl} className="w-full mt-2 rounded-xl" />}
       </div>
+
+      <div className="p-3 rounded-xl border border-white/10 mb-3">
+        <div className="text-sm text-white/80 mb-2">Commercial ad music</div>
+        <label className="text-xs text-white/60 flex flex-col gap-1 mb-2">
+          Tone
+          <select className={selectCls} value={commercialTone} onChange={(e) => setCommercialTone(e.target.value as 'upbeat' | 'emotional' | 'premium')}>
+            <option value="upbeat">Upbeat</option>
+            <option value="emotional">Emotional</option>
+            <option value="premium">Premium</option>
+          </select>
+        </label>
+        <BriefEditor brief={briefs.commercial} onChange={(next) => setBriefs((prev) => ({ ...prev, commercial: next }))} />
+        <label className="text-xs text-white/60 flex flex-col gap-1 mt-2">
+          Ad picture URL (https)
+          <input className={selectCls} value={commercialVideoUrl} onChange={(e) => setCommercialVideoUrl(e.target.value)} placeholder="https://..." />
+        </label>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button className="btn-outline px-3 py-1 text-xs rounded-xl" disabled={generating === 'commercial'} onClick={() => generate('commercial')}>
+            {generating === 'commercial' ? 'Generating…' : 'Generate ad music'}
+          </button>
+          <button className="btn-outline px-3 py-1 text-xs rounded-xl" disabled={exporting === 'commercial'} onClick={() => exportKind('commercial')}>
+            {exporting === 'commercial' ? 'Exporting…' : 'Export commercial ad'}
+          </button>
+        </div>
+        {plan.commercialMusic?.audioUrl && <audio controls src={plan.commercialMusic.audioUrl} className="h-8 max-w-full mt-2" />}
+        {plan.commercialMusic?.exportUrl && <video controls src={plan.commercialMusic.exportUrl} className="w-full mt-2 rounded-xl" />}
+        <p className="text-[11px] text-white/35 mt-2">Sponsor spots stay on the Commercials page. Ad music does not change billing.</p>
+      </div>
+
+      <div className="p-3 rounded-xl border border-white/10 mb-3">
+        <div className="text-sm text-white/80 mb-2">Sponsor mention inside the music package</div>
+        <input
+          className={selectCls}
+          value={sponsorMention}
+          onChange={(e) => setSponsorMention(e.target.value)}
+          placeholder="This episode is presented by Harbor Tea"
+        />
+        <button
+          className="btn-outline px-3 py-1 text-xs rounded-xl mt-2"
+          onClick={() => {
+            const text = sponsorMention.trim();
+            setPlan((prev) => ({
+              ...prev,
+              opening: prev.opening ? { ...prev.opening, sponsorMention: text || undefined } : prev.opening,
+              closing: prev.closing ? { ...prev.closing, sponsorMention: text || undefined } : prev.closing,
+              sponsorMentions: text ? [{ id: 'mention-1', target: 'opening', text }] : [],
+              musicVideo: { ...(prev.musicVideo || {}), sponsorMention: text || undefined },
+              commercialMusic: { ...(prev.commercialMusic || {}), sponsorMention: text || undefined },
+            }));
+          }}
+        >
+          Place mention on opening, closing, music video, and ad
+        </button>
+        <p className="text-[11px] text-white/35 mt-2">
+          This is a text mention inside the theme or music video. It is separate from scheduled sponsor spots, and it is not a sung sponsor line.
+        </p>
+      </div>
+
+      <p className="text-[11px] text-white/35">
+        {SOUNDTRACK_PRESETS.length} built-in drama styles remain available. Master export starts with the opening sequence, then the episode, and can finish with an optional closing theme.
+      </p>
     </section>
   );
 }

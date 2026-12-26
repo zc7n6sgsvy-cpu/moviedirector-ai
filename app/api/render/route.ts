@@ -92,6 +92,7 @@ export async function POST(req: NextRequest) {
         episodeId: episodeId || (project.episodes as Array<{ id?: string }> | undefined)?.[0]?.id,
         commercials,
         includeOpener: includeOpener !== false,
+        includeClosing: Boolean((project.get('soundtrack') as { closing?: { enabled?: boolean } } | undefined)?.closing?.enabled),
         includeCredits: Boolean(includeCredits),
         crew: user?.crew,
       })
@@ -135,34 +136,8 @@ export async function POST(req: NextRequest) {
   });
 
   const workerUrl = process.env.RENDER_WORKER_URL;
-  if (workerUrl) {
-    fetch(`${workerUrl.replace(/\/$/, '')}/render`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${process.env.RENDER_WORKER_SECRET || ''}`,
-      },
-      body: JSON.stringify({
-        jobId: job._id.toString(),
-        clipUrls,
-        projectTitle: project.title,
-        aiAssemble: !!aiAssemble,
-        masterEpisode: wantsMaster,
-        assemblyPlan: plan,
-        brandWatermark: applyWatermark ? brandWatermark : { ...brandWatermark, enabled: false },
-        watermark: watermarkOverride || (applyWatermark ? 'on' : 'off'),
-        shots: shots.map((s) => ({
-          number: s.number,
-          description: s.description,
-          duration: s.duration,
-          videoUrl: s.videoUrl,
-          voiceAudioUrl: s.voiceAudioUrl,
-          voiceoverScript: s.voiceoverScript,
-          isTransition: s.shotKind === 'transition' || s.isTransition,
-        })),
-      }),
-    }).catch(() => {});
-  } else if (wantsMaster && plan && (await ffmpegAvailable())) {
+  const canLocalMaster = Boolean(wantsMaster && plan && (await ffmpegAvailable()));
+  if (canLocalMaster && plan) {
     try {
       job.status = 'processing';
       job.progress = 15;
@@ -211,6 +186,33 @@ export async function POST(req: NextRequest) {
       job.error = err instanceof Error ? err.message : 'Master render failed';
       await job.save();
     }
+  } else if (workerUrl) {
+    fetch(`${workerUrl.replace(/\/$/, '')}/render`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${process.env.RENDER_WORKER_SECRET || ''}`,
+      },
+      body: JSON.stringify({
+        jobId: job._id.toString(),
+        clipUrls,
+        projectTitle: project.title,
+        aiAssemble: !!aiAssemble,
+        masterEpisode: wantsMaster,
+        assemblyPlan: plan,
+        brandWatermark: applyWatermark ? brandWatermark : { ...brandWatermark, enabled: false },
+        watermark: watermarkOverride || (applyWatermark ? 'on' : 'off'),
+        shots: shots.map((s) => ({
+          number: s.number,
+          description: s.description,
+          duration: s.duration,
+          videoUrl: s.videoUrl,
+          voiceAudioUrl: s.voiceAudioUrl,
+          voiceoverScript: s.voiceoverScript,
+          isTransition: s.shotKind === 'transition' || s.isTransition,
+        })),
+      }),
+    }).catch(() => {});
   }
 
   const refreshed = await RenderJob.findById(job._id);

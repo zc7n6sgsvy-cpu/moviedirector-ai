@@ -35,11 +35,14 @@ export async function GET(req: NextRequest) {
   const url = new URL(req.url);
   const projectId = url.searchParams.get('projectId');
   const slotParam = url.searchParams.get('slot');
-  const slot: SoundtrackSlot | null = slotParam === 'opening' || slotParam === 'mid' || slotParam === 'ending' ? slotParam : null;
+  const slot: SoundtrackSlot | null =
+    slotParam === 'opening' || slotParam === 'closing' || slotParam === 'trailer' || slotParam === 'mid' || slotParam === 'ending' ? slotParam : null;
   const base = {
     presets: presetsPayload(),
     bySlot: {
       opening: presetsForSlot('opening').map((p) => p.id),
+      closing: presetsForSlot('closing').map((p) => p.id),
+      trailer: presetsForSlot('trailer').map((p) => p.id),
       mid: presetsForSlot('mid').map((p) => p.id),
       ending: presetsForSlot('ending').map((p) => p.id),
     },

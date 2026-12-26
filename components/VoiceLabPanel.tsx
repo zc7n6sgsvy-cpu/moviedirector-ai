@@ -235,12 +235,13 @@ export default function VoiceLabPanel({
           <h3 className="text-lg font-semibold text-white mt-1">Design a character voice in three steps</h3>
         </div>
         <span className="text-[11px] px-2 py-1 rounded-full border border-emerald-400/30 text-emerald-200">
-          xAI studio voices · zero setup
+          xAI studio voices · locked per character across episodes
         </span>
       </div>
       <p className="text-xs text-white/50 mt-2">
         1. Describe the voice and pick a base. 2. Preview a sample line. 3. Save it to your library and lock it to a
         character — the same voice is then used whenever that character speaks in later shots or episodes.
+        Uploaded sample clips are craft notes only. This studio does not clone a voice from a recording.
       </p>
       {!cloudReady && (
         <p className="text-xs text-amber-200/80 mt-2">Sign in with a cloud project to preview and save voices.</p>

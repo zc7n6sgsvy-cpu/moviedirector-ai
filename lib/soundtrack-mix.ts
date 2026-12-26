@@ -16,9 +16,11 @@ import {
   type SoundtrackCue,
   type SoundtrackPlan,
 } from '@/lib/soundtrack';
+import { briefForCue, renderCustomMusicWav } from '@/lib/custom-music-render';
+import type { MusicRole } from '@/lib/custom-music';
 
 export type SoundtrackTimelineSegment = {
-  kind: 'opener' | 'program' | 'commercial' | 'credits' | 'still';
+  kind: 'opener' | 'closing' | 'program' | 'commercial' | 'credits' | 'still';
   shotId?: string;
   shotNumber?: number;
   hasDialogue?: boolean;
@@ -36,7 +38,7 @@ export type TimelineWindow = {
 };
 
 export type PlacedCue = {
-  slot: 'opening' | 'mid' | 'ending';
+  slot: 'opening' | 'closing' | 'trailer' | 'mid' | 'ending';
   cue: SoundtrackCue;
   start: number;
   end: number;
@@ -110,6 +112,26 @@ export function placeSoundtrackCues(
     }
   }
 
+  if (plan.trailer && plan.trailer.enabled) {
+    const cue = plan.trailer;
+    const opener = windows.find((w) => w.kind === 'opener');
+    const credits = [...windows].reverse().find((w) => w.kind === 'credits');
+    const start = opener ? opener.end : 0;
+    const end = credits ? credits.start : total;
+    if (end - start > 0.05) {
+      placed.push({
+        slot: 'trailer',
+        cue,
+        start,
+        end,
+        loop: cue.loop !== false,
+        fadeInSec: cue.fadeInSec ?? 0.25,
+        fadeOutSec: cue.fadeOutSec ?? 1.1,
+        duckWindows: duckWindowsFor(cue, windows, start, end),
+      });
+    }
+  }
+
   for (const cue of plan.mid) {
     if (!cue.enabled) continue;
     const targets = shots.filter((w) =>
@@ -129,6 +151,23 @@ export function placeSoundtrackCues(
       fadeOutSec: cue.fadeOutSec ?? 0.6,
       duckWindows: duckWindowsFor(cue, windows, start, end),
     });
+  }
+
+  if (plan.closing && plan.closing.enabled) {
+    const cue = plan.closing;
+    const closing = [...windows].reverse().find((w) => w.kind === 'closing');
+    if (closing && closing.end - closing.start > 0.05) {
+      placed.push({
+        slot: 'closing',
+        cue,
+        start: closing.start,
+        end: closing.end,
+        loop: cue.loop !== false,
+        fadeInSec: cue.fadeInSec ?? 0.4,
+        fadeOutSec: cue.fadeOutSec ?? 1.4,
+        duckWindows: duckWindowsFor(cue, windows, closing.start, closing.end),
+      });
+    }
   }
 
   if (plan.ending && plan.ending.enabled) {
@@ -183,8 +222,22 @@ export function probeDurationSec(filePath: string): Promise<number> {
   });
 }
 
-/** Render the built-in procedural bed for a preset to a local WAV (no external API, no credits). */
-export async function renderProceduralBed(presetId: string, dest: string): Promise<void> {
+function roleForSlot(slot: PlacedCue['slot'] | undefined, presetId: string): MusicRole {
+  if (slot === 'trailer' || slot === 'opening' || slot === 'ending' || slot === 'mid' || slot === 'closing') return slot;
+  if (presetId === 'quiet-ending') return 'ending';
+  if (presetId === 'high-energy-action' || presetId === 'intense-battle') return 'trailer';
+  return 'mid';
+}
+
+/** Render a composed instrumental for a preset (melody + harmony, not a three-tone sting). */
+export async function renderProceduralBed(presetId: string, dest: string, slot?: PlacedCue['slot']): Promise<void> {
+  const preset = getSoundtrackPreset(presetId);
+  const role = roleForSlot(slot, preset.id);
+  await renderCustomMusicWav(briefForCue({ id: `${role}-bed`, enabled: true, presetId: preset.id, intensity: preset.defaultIntensity, duckUnderDialogue: preset.defaultDuckUnderDialogue }, role, preset.mood), dest);
+}
+
+/** Kept for tests that still inspect lavfi tone-loop metadata on presets. */
+export async function renderLegacyToneLoop(presetId: string, dest: string): Promise<void> {
   const preset = getSoundtrackPreset(presetId);
   const bed = preset.procedural;
   const inputs: string[] = [];
@@ -201,7 +254,12 @@ export async function renderProceduralBed(presetId: string, dest: string): Promi
 
 export type SoundtrackMediaLoader = (url: string, dest: string) => Promise<void>;
 
-async function loadCueAudio(cue: SoundtrackCue, dest: string, fetchMedia: SoundtrackMediaLoader): Promise<void> {
+async function loadCueAudio(
+  cue: SoundtrackCue,
+  dest: string,
+  fetchMedia: SoundtrackMediaLoader,
+  slot: PlacedCue['slot']
+): Promise<void> {
   if (cue.audioUrl) {
     if (cue.audioUrl.startsWith('data:audio/')) {
       const comma = cue.audioUrl.indexOf(',');
@@ -214,7 +272,7 @@ async function loadCueAudio(cue: SoundtrackCue, dest: string, fetchMedia: Soundt
     await fetchMedia(cue.audioUrl, dest);
     return;
   }
-  await renderProceduralBed(cue.presetId, dest);
+  await renderCustomMusicWav(briefForCue(cue, roleForSlot(slot, cue.presetId)), dest);
 }
 
 const f3 = (n: number) => (Math.round(n * 1000) / 1000).toString();
@@ -268,7 +326,7 @@ export async function mixSoundtrackIntoMaster(opts: {
     const placed = opts.placed[i];
     const dest = path.join(opts.workDir, placed.cue.audioUrl ? `st_${i}.src` : `st_${i}.wav`);
     try {
-      await loadCueAudio(placed.cue, dest, opts.fetchMedia);
+      await loadCueAudio(placed.cue, dest, opts.fetchMedia, placed.slot);
     } catch (err) {
       console.warn('Soundtrack cue skipped; music file could not be loaded.', err instanceof Error ? err.message : err);
       continue;
