@@ -5,6 +5,7 @@
  */
 
 import { spawn } from 'child_process';
+import { ffmpegBinary } from '@/lib/editor/ffmpeg-runtime';
 import { writeFile } from 'fs/promises';
 import path from 'path';
 import {
@@ -195,7 +196,7 @@ export async function renderProceduralBed(presetId: string, dest: string): Promi
   const filter =
     `${labels}amix=inputs=${n}:normalize=1,tremolo=f=${bed.pulseHz}:d=0.55,lowpass=f=${bed.lowpassHz},` +
     `aformat=channel_layouts=stereo,afade=t=in:st=0:d=0.05,volume=1.6`;
-  await run('ffmpeg', ['-y', ...inputs, '-filter_complex', filter, '-ar', '48000', '-ac', '2', dest]);
+  await run(ffmpegBinary(), ['-y', ...inputs, '-filter_complex', filter, '-ar', '48000', '-ac', '2', dest]);
 }
 
 export type SoundtrackMediaLoader = (url: string, dest: string) => Promise<void>;
@@ -285,7 +286,7 @@ export async function mixSoundtrackIntoMaster(opts: {
     chains.join(';') +
     `;[stbase]${labels.join('')}amix=inputs=${labels.length + 1}:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95:level=false[staout]`;
   const out = path.join(opts.workDir, 'master-soundtrack.mp4');
-  await run('ffmpeg', [
+  await run(ffmpegBinary(), [
     '-y',
     ...inputs,
     '-filter_complex',

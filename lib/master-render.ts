@@ -23,6 +23,11 @@ import {
   placeSoundtrackCues,
   probeDurationSec,
 } from '@/lib/soundtrack-mix';
+import {
+  ffmpegBinary,
+  ffmpegSupportsDrawtext,
+  mediaHasAudioStream as probeMediaHasAudioStream,
+} from '@/lib/editor/ffmpeg-runtime';
 
 export type MasterSegment = {
   id: string;
@@ -185,7 +190,7 @@ export function planHasProgramMedia(plan: MasterEpisodePlan): boolean {
 
 function runFfmpeg(args: string[]): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn('ffmpeg', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    const child = spawn(/*turbopackIgnore: true*/ ffmpegBinary(), args, { stdio: ['ignore', 'ignore', 'pipe'] });
     let err = '';
     child.stderr.on('data', (chunk) => {
       err += String(chunk);
@@ -198,42 +203,8 @@ function runFfmpeg(args: string[]): Promise<void> {
   });
 }
 
-function runFfprobe(args: string[]): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn('ffprobe', args, { stdio: ['ignore', 'pipe', 'pipe'] });
-    let out = '';
-    let err = '';
-    child.stdout.on('data', (chunk) => {
-      out += String(chunk);
-    });
-    child.stderr.on('data', (chunk) => {
-      err += String(chunk);
-    });
-    child.on('error', reject);
-    child.on('close', (code) => {
-      if (code === 0) resolve(out);
-      else reject(new Error(err.slice(-400) || `ffprobe exited ${code}`));
-    });
-  });
-}
-
 export async function mediaHasAudioStream(filePath: string): Promise<boolean> {
-  try {
-    const out = await runFfprobe([
-      '-v',
-      'error',
-      '-select_streams',
-      'a:0',
-      '-show_entries',
-      'stream=codec_type',
-      '-of',
-      'csv=p=0',
-      filePath,
-    ]);
-    return out.trim().length > 0;
-  } catch {
-    return false;
-  }
+  return probeMediaHasAudioStream(filePath);
 }
 
 async function downloadHttps(url: string, dest: string) {
@@ -263,6 +234,14 @@ async function renderTitleCard(
   durationSec: number
 ): Promise<string> {
   const out = path.join(workDir, `card_${index}.mp4`);
+  const useDrawtext = await ffmpegSupportsDrawtext();
+  let vf = `drawtext=text='${escapeDrawtext(title).slice(0, 80)}':fontcolor=white:fontsize=42:x=(w-text_w)/2:y=(h-text_h)/2,fps=24,format=yuv420p`;
+  if (!useDrawtext) {
+    const assFile = path.join(workDir, `card_${index}.ass`);
+    await writeTitleAss(assFile, title, plan.width, plan.height);
+    const assPath = assFile.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'");
+    vf = `ass=filename='${assPath}',fps=24,format=yuv420p`;
+  }
   await runFfmpeg([
     '-y',
     '-f',
@@ -274,13 +253,35 @@ async function renderTitleCard(
     '-i',
     `anullsrc=r=48000:cl=stereo:d=${durationSec}`,
     '-vf',
-    `drawtext=text='${escapeDrawtext(title).slice(0, 80)}':fontcolor=white:fontsize=42:x=(w-text_w)/2:y=(h-text_h)/2,fps=24,format=yuv420p`,
+    vf,
     ...UNIFORM_VIDEO_ARGS,
     ...UNIFORM_AUDIO_ARGS,
     '-shortest',
     out,
   ]);
   return out;
+}
+
+async function writeTitleAss(file: string, text: string, width: number, height: number): Promise<void> {
+  const safe = text.replace(/\\/g, '').replace(/[{}]/g, '').replace(/\r?\n/g, ' ').slice(0, 80);
+  const content = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    'WrapStyle: 0',
+    'ScaledBorderAndShadow: yes',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    'Style: Title,DejaVu Sans,42,&H00FFFFFF&,&H000000FF&,&H00000000&,&H00000000&,0,0,0,0,100,100,0,0,1,0,0,5,20,20,20,1',
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+    `Dialogue: 0,0:00:00.00,9:59:59.00,Title,,0,0,0,,${safe}`,
+    '',
+  ].join('\n');
+  await writeFile(file, content, 'utf8');
 }
 
 async function normalizeClip(
@@ -517,7 +518,7 @@ export async function renderMasterEpisodeFile(
 
 export function ffmpegAvailable(): Promise<boolean> {
   return new Promise((resolve) => {
-    const child = spawn('ffmpeg', ['-version'], { stdio: 'ignore' });
+    const child = spawn(/*turbopackIgnore: true*/ ffmpegBinary(), ['-version'], { stdio: 'ignore' });
     child.on('error', () => resolve(false));
     child.on('close', (code) => resolve(code === 0));
   });

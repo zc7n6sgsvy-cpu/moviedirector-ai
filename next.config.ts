@@ -24,6 +24,8 @@ const nextConfig: NextConfig = {
   serverExternalPackages: ["ffmpeg-static"],
   outputFileTracingIncludes: {
     "/api/editor/**": ["./node_modules/ffmpeg-static/**"],
+    "/api/render": ["./node_modules/ffmpeg-static/**"],
+    "/api/render/**": ["./node_modules/ffmpeg-static/**"],
   },
   async redirects() {
     return [
