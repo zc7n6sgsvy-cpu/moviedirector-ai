@@ -483,7 +483,7 @@ describe('$9 / 10-day paid mini-trial', () => {
   });
 
   it('contains no banned wording in changed files', () => {
-    const diff = execFileSync('git', ['diff', 'origin/main', '--', '.'], { cwd: process.cwd(), encoding: 'utf8' });
+    const diff = execFileSync('git', ['diff', 'origin/main', '--', '.'], { cwd: process.cwd(), encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
     const untracked = execFileSync('git', ['ls-files', '--others', '--exclude-standard'], {
       cwd: process.cwd(),
       encoding: 'utf8',
