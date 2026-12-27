@@ -36,6 +36,7 @@ import {
   logTrainingEvent,
 } from '@/lib/training-data';
 import { buildRuntimeApiPayload } from '@/lib/runtime-formats';
+import { microDramaPromptBlock } from '@/lib/micro-drama';
 
 export const maxDuration = 120;
 
@@ -140,12 +141,13 @@ async function loadProjectContext(userId: string, projectId: string) {
     type: (doc as { type?: string }).type,
     castNames: characters.map((c) => c.name || '').filter(Boolean),
   });
-  const generationSettings = (doc as { generationSettings?: { runtimeMinutes?: unknown } }).generationSettings;
+  const generationSettings = (doc as { generationSettings?: { runtimeMinutes?: unknown; episodeFormat?: unknown } }).generationSettings;
   return {
     ok: true as const,
     type: String((doc as { type?: string }).type || ''),
     format: String((doc as { format?: string }).format || ''),
     runtimeMinutes: generationSettings?.runtimeMinutes,
+    episodeFormat: typeof generationSettings?.episodeFormat === 'string' ? generationSettings.episodeFormat : undefined,
     context,
   };
 }
@@ -184,6 +186,7 @@ export async function POST(req: NextRequest) {
   let projectContext = '';
   let projectRuntime: unknown;
   let projectFormat: string | undefined;
+  let projectEpisodeFormat: string | undefined;
 
   if (input.projectId) {
     try {
@@ -195,6 +198,7 @@ export async function POST(req: NextRequest) {
       projectContext = loaded.context;
       projectRuntime = loaded.runtimeMinutes;
       projectFormat = loaded.format;
+      projectEpisodeFormat = loaded.episodeFormat;
     } catch {
       return NextResponse.json({ error: 'Could not load project' }, { status: 500 });
     }
@@ -202,9 +206,11 @@ export async function POST(req: NextRequest) {
 
   const presetAuto = input.presetId === 'auto';
   const presetMatched: ScriptPresetId =
-    input.presetId === 'auto'
-      ? matchPreset(input.sentence, input.scope, projectType)
-      : input.presetId;
+    projectEpisodeFormat === 'micro-drama'
+      ? 'micro-drama-cliffhanger'
+      : input.presetId === 'auto'
+        ? matchPreset(input.sentence, input.scope, projectType)
+        : input.presetId;
   const preset = getScriptPreset(presetMatched);
   const ctx = {
     sentence: input.sentence,
@@ -217,8 +223,13 @@ export async function POST(req: NextRequest) {
     runtimeMinutes: input.runtimeMinutes ?? projectRuntime,
     projectType,
     productionFormat: projectFormat,
+    episodeFormat: projectEpisodeFormat,
   });
-  const system = hardenSystemPrompt(`${buildSystemPrompt(presetMatched, input.scope)}\n\n${runtimePayload.promptBlock}`);
+  const microDramaBlock =
+    projectEpisodeFormat === 'micro-drama' || presetMatched === 'micro-drama-cliffhanger'
+      ? `\n\n${microDramaPromptBlock(runtimePayload.runtimeMinutes)}`
+      : '';
+  const system = hardenSystemPrompt(`${buildSystemPrompt(presetMatched, input.scope)}\n\n${runtimePayload.promptBlock}${microDramaBlock}`);
   let userMsg = '';
 
   if (input.action === 'generate') {

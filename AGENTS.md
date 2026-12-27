@@ -17,6 +17,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Directing-agent interactions (First AD, Script Presets, Pro Beats, Narrative Engine) log sanitized training events that directors can opt out of, with admin JSONL unload for a later in-house agent.
 - New studios on `/studio` get a guided 1-click starter show instead of a blank slate.
 - `/studio` and the workspace follow one linear rail: 1. Concept & Script → 2. Cast, Sets & Props → 3. Episode Shots → 4. Sponsor Breaks → 5. Render & Publish.
+- Micro drama is a selectable episode format on that same rail: vertical 9:16, 1 to 2 minute runtime, a hook in the first seconds, and a cliffhanger that carries the locked cast and voice into the next episode.
 - Workspace header keeps a sticky Scenes | Full Episode / Full Movie switcher, scene-jump pills, and Watch Videos (N) so every clip is one click away.
 - Native Editor at `/studio/editor` lets a director mark a shot or region, confirm an agent plan, and compare original vs edited before export.
 - Master episode export starts with an opening sequence: title treatment, locked cast, and a composed instrumental theme.

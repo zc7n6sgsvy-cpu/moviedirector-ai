@@ -30,6 +30,7 @@ import {
   logTrainingEvent,
 } from '@/lib/training-data';
 import { buildRuntimeApiPayload } from '@/lib/runtime-formats';
+import { isMicroDramaProject, microDramaPromptBlock } from '@/lib/micro-drama';
 
 export const maxDuration = 120;
 
@@ -125,6 +126,7 @@ export async function POST(req: NextRequest) {
     runtimeMinutes: runtimeMinutes ?? project.generationSettings?.runtimeMinutes,
     projectType: project.type,
     productionFormat: project.format,
+    episodeFormat: project.generationSettings?.episodeFormat,
   });
   const userMsg = buildNarrativeUserPrompt({
     project,
@@ -133,7 +135,9 @@ export async function POST(req: NextRequest) {
     targets: targetsResolved,
     selectedShotNumbers,
     scriptExcerpt,
-    runtimePrompt: runtimePayload.promptBlock,
+    runtimePrompt: isMicroDramaProject(project)
+      ? `${runtimePayload.promptBlock}\n${microDramaPromptBlock(runtimePayload.runtimeMinutes)}`
+      : runtimePayload.promptBlock,
   });
 
   let charged = 0;

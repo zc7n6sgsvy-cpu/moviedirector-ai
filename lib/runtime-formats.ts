@@ -3,10 +3,14 @@
  * Pure estimator only — reads no billing ledgers and never charges credits.
  */
 
-import type { ProductionFormat, ProjectType } from '@/lib/types';
+import type { ProductionFormat } from '@/lib/types';
 
 export const RUNTIME_MINUTES = [5, 7, 12, 18, 22] as const;
-export type RuntimeMinutes = (typeof RUNTIME_MINUTES)[number];
+export const MICRO_DRAMA_RUNTIME_MINUTES = [1, 2] as const;
+export const ALL_RUNTIME_MINUTES = [...MICRO_DRAMA_RUNTIME_MINUTES, ...RUNTIME_MINUTES] as const;
+export type StandardRuntimeMinutes = (typeof RUNTIME_MINUTES)[number];
+export type MicroDramaRuntimeMinutes = (typeof MICRO_DRAMA_RUNTIME_MINUTES)[number];
+export type RuntimeMinutes = (typeof ALL_RUNTIME_MINUTES)[number];
 
 export type RuntimeAct = {
   id: string;
@@ -33,6 +37,7 @@ export type ProductionQuoteInput = {
   runtimeMinutes?: unknown;
   projectType?: string | null;
   productionFormat?: ProductionFormat | string | null;
+  episodeFormat?: string | null;
   engineId?: string | null;
   quality?: 'draft' | 'final' | string | null;
   resolution?: string | null;
@@ -71,7 +76,44 @@ export const QUOTE_LLM_USD_PER_1K_TOKENS = 0.002;
 const DRAFT_RETRY = 1.25;
 const HERO_RETRY = 1.45;
 
-const SITCOM_SPECS: Record<RuntimeMinutes, Omit<RuntimeFormatSpec, 'family'>> = {
+const MICRO_DRAMA_SPECS: Record<MicroDramaRuntimeMinutes, Omit<RuntimeFormatSpec, 'family'>> = {
+  1: {
+    minutes: 1,
+    formatId: 'micro-drama-episode',
+    formatName: 'Micro Drama',
+    structureLine: '0–5s Hook + Escalation + ~60% Turn + Fallout + Cliffhanger',
+    beatCount: 6,
+    targetShotCount: 8,
+    avgShotSeconds: 6,
+    acts: [
+      { id: 'hook-0-5s', label: '0–5s Hook', purpose: 'Sound-off conflict first image. No establishing walk.' },
+      { id: 'escalation', label: 'Escalation', purpose: 'Raise the cost of staying still.' },
+      { id: 'turn-60', label: '~60% Turn', purpose: 'Character choice that recasts the open.' },
+      { id: 'fallout', label: 'Fallout', purpose: 'Show the immediate cost of that choice.' },
+      { id: 'cliffhanger', label: 'Cliffhanger', purpose: 'World-action cliff. Cut before the reaction and carry locked cast and voice forward.' },
+    ],
+    pacingNote: 'Vertical 9:16 micro drama. Open on conflict in the first seconds and cut on a cliffhanger that carries locked cast and voice into the next episode.',
+  },
+  2: {
+    minutes: 2,
+    formatId: 'micro-drama-episode',
+    formatName: 'Micro Drama',
+    structureLine: '0–5s Hook + Escalation + ~60% Turn + Fallout + Cliffhanger',
+    beatCount: 6,
+    targetShotCount: 12,
+    avgShotSeconds: 8,
+    acts: [
+      { id: 'hook-0-5s', label: '0–5s Hook', purpose: 'Sound-off conflict first image. No establishing walk.' },
+      { id: 'escalation', label: 'Escalation', purpose: 'Raise the cost of staying still.' },
+      { id: 'turn-60', label: '~60% Turn', purpose: 'Character choice that recasts the open.' },
+      { id: 'fallout', label: 'Fallout', purpose: 'Show the immediate cost of that choice.' },
+      { id: 'cliffhanger', label: 'Cliffhanger', purpose: 'World-action cliff. Cut before the reaction and carry locked cast and voice forward.' },
+    ],
+    pacingNote: 'Vertical 9:16 micro drama, 1 to 2 minutes. Open on conflict in the first seconds and cut on a cliffhanger that carries locked cast and voice into the next episode.',
+  },
+};
+
+const SITCOM_SPECS: Record<StandardRuntimeMinutes, Omit<RuntimeFormatSpec, 'family'>> = {
   5: {
     minutes: 5,
     formatId: 'mini-episode-short',
@@ -195,8 +237,20 @@ function formatNameForFamily(spec: Omit<RuntimeFormatSpec, 'family'>, family: Ru
   return 'Full Dramatic Half-Hour';
 }
 
+export function isMicroDramaRuntimeMinutes(value: unknown): value is MicroDramaRuntimeMinutes {
+  return MICRO_DRAMA_RUNTIME_MINUTES.includes(Number(value) as MicroDramaRuntimeMinutes);
+}
+
+export function isStandardRuntimeMinutes(value: unknown): value is StandardRuntimeMinutes {
+  return RUNTIME_MINUTES.includes(Number(value) as StandardRuntimeMinutes);
+}
+
 export function isRuntimeMinutes(value: unknown): value is RuntimeMinutes {
-  return RUNTIME_MINUTES.includes(Number(value) as RuntimeMinutes);
+  return ALL_RUNTIME_MINUTES.includes(Number(value) as RuntimeMinutes);
+}
+
+export function isMicroDramaEpisodeFormat(value: unknown): boolean {
+  return String(value || '').toLowerCase() === 'micro-drama';
 }
 
 export function normalizeRuntimeMinutes(value: unknown, fallback: RuntimeMinutes = 12): RuntimeMinutes {
@@ -204,10 +258,16 @@ export function normalizeRuntimeMinutes(value: unknown, fallback: RuntimeMinutes
   return isRuntimeMinutes(n) ? n : fallback;
 }
 
+export function runtimeChoicesFor(episodeFormat?: string | null): readonly RuntimeMinutes[] {
+  return isMicroDramaEpisodeFormat(episodeFormat) ? MICRO_DRAMA_RUNTIME_MINUTES : RUNTIME_MINUTES;
+}
+
 export function defaultRuntimeMinutes(
   projectType?: string | null,
-  productionFormat?: ProductionFormat | string | null
+  productionFormat?: ProductionFormat | string | null,
+  episodeFormat?: string | null
 ): RuntimeMinutes {
+  if (isMicroDramaEpisodeFormat(episodeFormat)) return 2;
   const type = String(projectType || '').toLowerCase();
   const format = String(productionFormat || '').toLowerCase();
   if (type === 'commercial' || type === 'brand-fusion') return 5;
@@ -220,12 +280,23 @@ export function defaultRuntimeMinutes(
 export function resolveRuntimeFormat(
   runtimeMinutes: unknown,
   projectType?: string | null,
-  productionFormat?: ProductionFormat | string | null
+  productionFormat?: ProductionFormat | string | null,
+  episodeFormat?: string | null
 ): RuntimeFormatSpec {
-  const fallback = defaultRuntimeMinutes(projectType, productionFormat);
+  const micro = isMicroDramaEpisodeFormat(episodeFormat) || isMicroDramaRuntimeMinutes(runtimeMinutes);
+  if (micro) {
+    const minutes: MicroDramaRuntimeMinutes = isMicroDramaRuntimeMinutes(runtimeMinutes) ? runtimeMinutes : 2;
+    const base = MICRO_DRAMA_SPECS[minutes];
+    return {
+      ...base,
+      family: 'dramatic',
+    };
+  }
+  const fallback = defaultRuntimeMinutes(projectType, productionFormat, episodeFormat);
   const minutes = normalizeRuntimeMinutes(runtimeMinutes, fallback);
+  const standardMinutes: StandardRuntimeMinutes = isStandardRuntimeMinutes(minutes) ? minutes : 12;
   const family = familyForType(projectType);
-  const base = SITCOM_SPECS[minutes];
+  const base = SITCOM_SPECS[standardMinutes];
   return {
     ...base,
     family,
@@ -261,8 +332,14 @@ export function buildRuntimeApiPayload(input: {
   runtimeMinutes?: unknown;
   projectType?: string | null;
   productionFormat?: ProductionFormat | string | null;
+  episodeFormat?: string | null;
 }): RuntimeApiPayload {
-  const spec = resolveRuntimeFormat(input.runtimeMinutes, input.projectType, input.productionFormat);
+  const spec = resolveRuntimeFormat(
+    input.runtimeMinutes,
+    input.projectType,
+    input.productionFormat,
+    input.episodeFormat
+  );
   return {
     runtimeMinutes: spec.minutes,
     structure: spec,
@@ -281,8 +358,15 @@ export function applyRuntimeToSynopsis(synopsis: string, spec: RuntimeFormatSpec
   return `${stripped.trim()}\n\n${runtimeSentence}`.trim();
 }
 
-export function projectTypeDescription(projectType: string, runtimeMinutes?: unknown): string {
-  const spec = resolveRuntimeFormat(runtimeMinutes, projectType);
+export function projectTypeDescription(
+  projectType: string,
+  runtimeMinutes?: unknown,
+  episodeFormat?: string | null
+): string {
+  const spec = resolveRuntimeFormat(runtimeMinutes, projectType, undefined, episodeFormat);
+  if (isMicroDramaEpisodeFormat(episodeFormat) || spec.formatId === 'micro-drama-episode') {
+    return `${spec.minutes}-min Micro Drama. Vertical 9:16. Hook first, cliffhanger last.`;
+  }
   if (projectType === 'sitcom') {
     return `${spec.minutes}-min ${spec.formatName}. Characters. Punchlines. Heart.`;
   }
@@ -307,7 +391,12 @@ function engineTierFromInput(input: ProductionQuoteInput): QuoteEngineTier {
 }
 
 export function estimateProductionQuote(input: ProductionQuoteInput = {}): ProductionQuote {
-  const spec = resolveRuntimeFormat(input.runtimeMinutes, input.projectType, input.productionFormat);
+  const spec = resolveRuntimeFormat(
+    input.runtimeMinutes,
+    input.projectType,
+    input.productionFormat,
+    input.episodeFormat
+  );
   const assembledSeconds = spec.minutes * 60;
   const generatedVideoSeconds = spec.targetShotCount * spec.avgShotSeconds;
   const firstAdTokenMin = 700 + spec.beatCount * 80;
@@ -369,8 +458,15 @@ export type EpisodeRuntimeSuggestion = {
  */
 export function suggestedEpisodeRuntimes(
   projectType?: string | null,
-  productionFormat?: ProductionFormat | string | null
-): [EpisodeRuntimeSuggestion, EpisodeRuntimeSuggestion, EpisodeRuntimeSuggestion] {
+  productionFormat?: ProductionFormat | string | null,
+  episodeFormat?: string | null
+): EpisodeRuntimeSuggestion[] {
+  if (isMicroDramaEpisodeFormat(episodeFormat)) {
+    return [
+      { minutes: 1, label: 'Tight', hint: '1m · hook in the first seconds' },
+      { minutes: 2, label: 'Standard', hint: '2m · hook, turn, cliffhanger' },
+    ];
+  }
   const type = String(projectType || "").toLowerCase();
   if (type === "commercial" || type === "brand-fusion") {
     return [
@@ -405,12 +501,20 @@ export function resolveEpisodeRuntimeMinutes(
   project: {
     type?: string | null;
     format?: ProductionFormat | string | null;
-    generationSettings?: { runtimeMinutes?: unknown } | null;
+    generationSettings?: { runtimeMinutes?: unknown; episodeFormat?: unknown } | null;
   }
 ): RuntimeMinutes {
+  const episodeFormat =
+    typeof project.generationSettings?.episodeFormat === 'string'
+      ? project.generationSettings.episodeFormat
+      : undefined;
   const fallback = normalizeRuntimeMinutes(
     project.generationSettings?.runtimeMinutes,
-    defaultRuntimeMinutes(project.type, project.format)
+    defaultRuntimeMinutes(project.type, project.format, episodeFormat)
   );
-  return normalizeRuntimeMinutes(episode?.runtimeMinutes, fallback);
+  const resolved = normalizeRuntimeMinutes(episode?.runtimeMinutes, fallback);
+  if (isMicroDramaEpisodeFormat(episodeFormat) && !isMicroDramaRuntimeMinutes(resolved)) {
+    return 2;
+  }
+  return resolved;
 }

@@ -50,6 +50,7 @@ Differentiation:
 
 4. **Create Project (Pre-Production)**
    - Choose type (Sitcom / Film / Commercial / Anime / Brand-Fusion) — each has smart default treatment + shot templates.
+   - Choose **Micro drama** as an episode format on the existing studio flow: vertical 9:16, 1–2 minute runtime, hook in the first seconds, cliffhanger that carries locked cast and voice into the next episode.
    - Title + logline (mandatory).
    - Optional rich concept + style hint.
    - Berserker toggle for unrestrained mode.

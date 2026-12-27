@@ -34,6 +34,7 @@ export async function POST(req: NextRequest) {
     runtimeMinutes: body.runtimeMinutes ?? context.runtimeMinutes,
     projectType: typeof context.projectType === 'string' ? context.projectType : undefined,
     productionFormat: typeof context.format === 'string' ? context.format : undefined,
+    episodeFormat: typeof context.episodeFormat === 'string' ? context.episodeFormat : undefined,
   });
   const output = {
     action,

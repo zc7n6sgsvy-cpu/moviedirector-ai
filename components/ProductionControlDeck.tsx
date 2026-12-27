@@ -7,15 +7,20 @@ import TermHelp from '@/components/TermHelp';
 import { SPEND_MODES, normalizeSpendMode, type SpendMode } from '@/lib/spend-modes';
 import { PROJECT_TYPES } from '@/lib/types';
 import {
-  RUNTIME_MINUTES,
   defaultRuntimeMinutes,
   estimateProductionQuote,
   projectTypeDescription,
   resolveEpisodeRuntimeMinutes,
   resolveRuntimeFormat,
+  runtimeChoicesFor,
   suggestedEpisodeRuntimes,
   type RuntimeMinutes,
 } from '@/lib/runtime-formats';
+import {
+  MICRO_DRAMA_LABEL,
+  isMicroDramaProject,
+  type EpisodeFormat,
+} from '@/lib/micro-drama';
 
 type BeatLockStatus = {
   boxesLocked: number;
@@ -35,6 +40,7 @@ type Props = {
   sendingBrief?: boolean;
   onChangeType: (type: ProjectType) => void;
   onChangeFormat: (format: ProductionFormat) => void;
+  onChangeEpisodeFormat?: (format: EpisodeFormat) => void;
   onChangeRuntime: (minutes: RuntimeMinutes) => void;
   onChangeEpisodeRuntime?: (episodeId: string, minutes: RuntimeMinutes) => void;
   onChangeSpendMode?: (mode: SpendMode) => void;
@@ -53,6 +59,7 @@ export default function ProductionControlDeck({
   sendingBrief,
   onChangeType,
   onChangeFormat,
+  onChangeEpisodeFormat,
   onChangeRuntime,
   onChangeEpisodeRuntime,
   onChangeSpendMode,
@@ -60,12 +67,15 @@ export default function ProductionControlDeck({
   onLockBeats,
   onRenderEpisode,
 }: Props) {
+  const episodeFormat = project.generationSettings?.episodeFormat;
+  const microDrama = isMicroDramaProject(project);
+  const runtimeChoices = runtimeChoicesFor(episodeFormat);
   const runtimeMinutes =
     (project.generationSettings?.runtimeMinutes as RuntimeMinutes | undefined) ||
-    defaultRuntimeMinutes(project.type, project.format);
+    defaultRuntimeMinutes(project.type, project.format, episodeFormat);
   const spec = useMemo(
-    () => resolveRuntimeFormat(runtimeMinutes, project.type, project.format),
-    [runtimeMinutes, project.type, project.format]
+    () => resolveRuntimeFormat(runtimeMinutes, project.type, project.format, episodeFormat),
+    [runtimeMinutes, project.type, project.format, episodeFormat]
   );
   const quote = useMemo(
     () =>
@@ -73,16 +83,17 @@ export default function ProductionControlDeck({
         runtimeMinutes,
         projectType: project.type,
         productionFormat: project.format,
+        episodeFormat,
         engineId: videoEngine,
         quality: genQuality,
         resolution: project.generationSettings?.videoResolution,
       }),
-    [runtimeMinutes, project.type, project.format, videoEngine, genQuality, project.generationSettings?.videoResolution]
+    [runtimeMinutes, project.type, project.format, episodeFormat, videoEngine, genQuality, project.generationSettings?.videoResolution]
   );
 
   const episodeSuggestions = useMemo(
-    () => suggestedEpisodeRuntimes(project.type, project.format),
-    [project.type, project.format]
+    () => suggestedEpisodeRuntimes(project.type, project.format, episodeFormat),
+    [project.type, project.format, episodeFormat]
   );
   const episodes = project.episodes || [];
   const spendMode = normalizeSpendMode(project.generationSettings?.spendMode);
@@ -102,7 +113,7 @@ export default function ProductionControlDeck({
           </p>
         </div>
         <div className="text-right text-xs text-white/45">
-          {project.format === 'show' ? 'Series' : 'Movie'} · {projectTypeDescription(project.type, runtimeMinutes)}
+          {microDrama ? MICRO_DRAMA_LABEL : project.format === 'show' ? 'Series' : 'Movie'} · {projectTypeDescription(project.type, runtimeMinutes, episodeFormat)}
         </div>
       </div>
 
@@ -117,13 +128,29 @@ export default function ProductionControlDeck({
                   type="button"
                   onClick={() => onChangeFormat(format)}
                   className={`rounded-full px-4 py-1.5 text-xs uppercase tracking-widest ${
-                    (project.format || 'movie') === format ? 'bg-[var(--gold)] text-black' : 'btn-outline'
+                    !microDrama && (project.format || 'movie') === format ? 'bg-[var(--gold)] text-black' : 'btn-outline'
                   }`}
                 >
                   {format === 'show' ? 'Series' : 'Movie'}
                 </button>
               ))}
+              {onChangeEpisodeFormat && (
+                <button
+                  type="button"
+                  onClick={() => onChangeEpisodeFormat('micro-drama')}
+                  className={`rounded-full px-4 py-1.5 text-xs uppercase tracking-widest ${
+                    microDrama ? 'bg-[var(--gold)] text-black' : 'btn-outline'
+                  }`}
+                >
+                  {MICRO_DRAMA_LABEL}
+                </button>
+              )}
             </div>
+            {microDrama && (
+              <p className="mb-3 text-xs text-white/50">
+                Vertical 9:16 · 1–2 minute episodes · hook in the first seconds · cliffhanger carries locked cast and voice into the next episode.
+              </p>
+            )}
             <div className="flex flex-wrap gap-2">
               {PROJECT_TYPES.map((item) => (
                 <button
@@ -143,7 +170,7 @@ export default function ProductionControlDeck({
           <div>
             <div className="mb-2 text-[11px] uppercase tracking-widest text-white/45">Runtime length</div>
             <div className="flex flex-wrap gap-2">
-              {RUNTIME_MINUTES.map((minutes) => (
+              {runtimeChoices.map((minutes) => (
                 <button
                   key={minutes}
                   type="button"
@@ -291,7 +318,7 @@ export default function ProductionControlDeck({
           </p>
           <ul className="mt-2 space-y-1 text-xs text-white/45">
             <li>Premise: {project.logline || 'Add a logline'}</li>
-            <li>Format: {project.type} · {project.format || 'movie'}</li>
+            <li>Format: {microDrama ? `${MICRO_DRAMA_LABEL} · ${project.type}` : `${project.type} · ${project.format || 'movie'}`}</li>
             <li>Runtime: {spec.minutes}m · {spec.formatName}</li>
             <li>Tone: {project.worldBible?.tone || project.generationSettings?.directorNotes || 'Director notes optional'}</li>
           </ul>

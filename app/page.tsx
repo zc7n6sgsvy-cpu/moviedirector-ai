@@ -95,8 +95,21 @@ import {
   buildRuntimeApiPayload,
   defaultRuntimeMinutes,
   resolveRuntimeFormat,
+  runtimeChoicesFor,
   type RuntimeMinutes,
 } from '@/lib/runtime-formats';
+import {
+  MICRO_DRAMA_ASPECT_RATIO,
+  MICRO_DRAMA_DEFAULT_RUNTIME,
+  MICRO_DRAMA_LABEL,
+  MICRO_DRAMA_PRESET_ID,
+  applyMicroDramaBuild,
+  applyMicroDramaSettings,
+  clearMicroDramaSettings,
+  isMicroDramaProject,
+  microDramaPromptBlock,
+  planMicroDramaShots,
+} from '@/lib/micro-drama';
 import {
   clipCount,
   firstPlayableIndex,
@@ -352,6 +365,7 @@ export default function MovieDirector() {
     berserker: false,
     aspectRatio: '16:9' as AspectRatio,
     runtimeMinutes: 12 as RuntimeMinutes,
+    episodeFormat: 'standard' as 'standard' | 'micro-drama',
   });
 
   // Workspace state
@@ -1172,10 +1186,13 @@ export default function MovieDirector() {
       return;
     }
 
+    const microDrama = newProject.episodeFormat === 'micro-drama';
+    const productionFormat = microDrama ? 'show' : newProject.format;
     const runtimeSpec = resolveRuntimeFormat(
       newProject.runtimeMinutes,
       newProject.type,
-      newProject.format
+      productionFormat,
+      newProject.episodeFormat
     );
     const treatment = DEFAULT_TREATMENTS[newProject.type](
       newProject.title.trim(),
@@ -1183,13 +1200,22 @@ export default function MovieDirector() {
       newProject.berserker
     );
     treatment.synopsis = applyRuntimeToSynopsis(treatment.synopsis, runtimeSpec);
+    if (microDrama) {
+      treatment.synopsis = `${treatment.synopsis}\n\n${microDramaPromptBlock(runtimeSpec.minutes)}`.trim();
+    }
 
     const episodeId = generateId();
     const sceneId = generateId();
-    const treatmentShots = createShotsFromTreatment(treatment.shots).map((shot) => ({
+    const plannedShots = microDrama
+      ? planMicroDramaShots({
+          premise: newProject.logline.trim(),
+          runtimeMinutes: runtimeSpec.minutes,
+        })
+      : treatment.shots;
+    const treatmentShots = createShotsFromTreatment(plannedShots).map((shot) => ({
       ...shot,
       sceneId,
-      episodeId: newProject.format === 'show' ? episodeId : undefined,
+      episodeId: productionFormat === 'show' ? episodeId : undefined,
     }));
 
     const projectData: any = {
@@ -1203,15 +1229,27 @@ export default function MovieDirector() {
       shots: treatmentShots,
       characters: [],
       // New projects start in Auto (minimal). Switch to Lab in the LAB tab for full control.
-      generationSettings: {
-        workflowMode: 'auto' as const,
-        defaultQuality: 'draft' as const,
-        aspectRatio: newProject.aspectRatio || '16:9',
-        runtimeMinutes: runtimeSpec.minutes,
-      },
-      format: newProject.format,
-      episodes: newProject.format === 'show' ? [{ id: episodeId, number: 1, title: 'Pilot', sceneIds: [sceneId] }] : [],
-      scenes: [{ id: sceneId, number: 1, title: 'Scene 1', shotIds: treatmentShots.map((shot) => shot.id), episodeId: newProject.format === 'show' ? episodeId : undefined }],
+      generationSettings: microDrama
+        ? {
+            ...applyMicroDramaSettings(
+              {
+                workflowMode: 'auto' as const,
+                defaultQuality: 'draft' as const,
+                spendMode: 'reserve' as const,
+              },
+              runtimeSpec.minutes
+            ),
+          }
+        : {
+            workflowMode: 'auto' as const,
+            defaultQuality: 'draft' as const,
+            aspectRatio: newProject.aspectRatio || '16:9',
+            runtimeMinutes: runtimeSpec.minutes,
+            spendMode: 'reserve' as const,
+          },
+      format: productionFormat,
+      episodes: productionFormat === 'show' ? [{ id: episodeId, number: 1, title: 'Pilot', sceneIds: [sceneId] }] : [],
+      scenes: [{ id: sceneId, number: 1, title: 'Scene 1', shotIds: treatmentShots.map((shot) => shot.id), episodeId: productionFormat === 'show' ? episodeId : undefined }],
       assetRig: { enabled: true, plates: [] },
       commercialBreaks: [],
     };
@@ -1241,7 +1279,7 @@ export default function MovieDirector() {
       setCurrentView('workspace');
       setActiveTab('treatment'); // LAB — Auto mode by default
       setShowNewModal(false);
-      setNewProject({ title: '', type: 'film', format: 'movie', concept: '', logline: '', styleHint: '', berserker: false, aspectRatio: '16:9', runtimeMinutes: 12 });
+      setNewProject({ title: '', type: 'film', format: 'movie', concept: '', logline: '', styleHint: '', berserker: false, aspectRatio: '16:9', runtimeMinutes: 12, episodeFormat: 'standard' });
 
       toast.success(`${project.title} is in pre-production.`, {
         id: 'create-project',
@@ -1370,14 +1408,22 @@ export default function MovieDirector() {
     const runtimeSpec = resolveRuntimeFormat(
       selectedProject.generationSettings?.runtimeMinutes,
       selectedProject.type,
-      selectedProject.format
+      selectedProject.format,
+      selectedProject.generationSettings?.episodeFormat
     );
     const treatment = DEFAULT_TREATMENTS[selectedProject.type](
       selectedProject.title,
       selectedProject.logline,
       selectedProject.berserker
     );
-    const fresh = createShotsFromTreatment(treatment.shots);
+    const plannedShots = isMicroDramaProject(selectedProject)
+      ? planMicroDramaShots({
+          premise: selectedProject.logline || selectedProject.title,
+          runtimeMinutes: runtimeSpec.minutes,
+          characterIds: (selectedProject.characters || []).map((character) => character.id),
+        })
+      : treatment.shots;
+    const fresh = createShotsFromTreatment(plannedShots);
     const shots = preserveMediaOntoNewShots(selectedProject.shots, fresh);
     updateProject((p) => ({
       ...p,
@@ -1443,21 +1489,28 @@ export default function MovieDirector() {
     const runtimeSpec = resolveRuntimeFormat(
       selectedProject.generationSettings?.runtimeMinutes,
       selectedProject.type,
-      selectedProject.format
+      selectedProject.format,
+      selectedProject.generationSettings?.episodeFormat
     );
     const numShots = runtimeSpec.targetShotCount;
 
-    const baseShots = Array.from({ length: numShots }, (_, i) => {
-      const num = i + 1;
-      return {
-        description: `Shot ${num}: Key moment drawn from concept — ${concept.slice(0, 80)}${concept.length > 80 ? '…' : ''}`,
-        camera: i % 3 === 0 ? 'Wide establishing' : i % 2 === 0 ? 'Medium tracking' : 'Intimate close-up',
-        duration: 4 + (i % 4),
-        emotion: 'Stoic intensity building to emotional release',
-        actingCues: 'Subtle micro-expressions, controlled breathing',
-        cameraDetailed: 'Slow push or measured pan with purpose',
-      };
-    });
+    const baseShots = isMicroDramaProject(selectedProject)
+      ? planMicroDramaShots({
+          premise: concept,
+          runtimeMinutes: runtimeSpec.minutes,
+          characterIds: (selectedProject.characters || []).map((character) => character.id),
+        })
+      : Array.from({ length: numShots }, (_, i) => {
+          const num = i + 1;
+          return {
+            description: `Shot ${num}: Key moment drawn from concept — ${concept.slice(0, 80)}${concept.length > 80 ? '…' : ''}`,
+            camera: i % 3 === 0 ? 'Wide establishing' : i % 2 === 0 ? 'Medium tracking' : 'Intimate close-up',
+            duration: 4 + (i % 4),
+            emotion: 'Stoic intensity building to emotional release',
+            actingCues: 'Subtle micro-expressions, controlled breathing',
+            cameraDetailed: 'Slow push or measured pan with purpose',
+          };
+        });
 
     const newShots: Shot[] = baseShots.map((s, idx) => ({
       id: generateId(),
@@ -1468,6 +1521,7 @@ export default function MovieDirector() {
       emotion: s.emotion,
       actingCues: s.actingCues,
       cameraDetailed: s.cameraDetailed,
+      characterIds: 'characterIds' in s ? s.characterIds : undefined,
     }));
 
     const shots = preserveMediaOntoNewShots(selectedProject.shots, newShots);
@@ -1508,7 +1562,8 @@ export default function MovieDirector() {
     const runtimeSpec = resolveRuntimeFormat(
       selectedProject.generationSettings?.runtimeMinutes,
       selectedProject.type,
-      selectedProject.format
+      selectedProject.format,
+      selectedProject.generationSettings?.episodeFormat
     );
     const treatment = DEFAULT_TREATMENTS[selectedProject.type](
       selectedProject.title,
@@ -1516,7 +1571,17 @@ export default function MovieDirector() {
       selectedProject.berserker
     );
     treatment.synopsis = applyRuntimeToSynopsis(treatment.synopsis, runtimeSpec);
-    const fresh = createShotsFromTreatment(treatment.shots);
+    if (isMicroDramaProject(selectedProject)) {
+      treatment.synopsis = `${treatment.synopsis}\n\n${microDramaPromptBlock(runtimeSpec.minutes)}`.trim();
+    }
+    const plannedShots = isMicroDramaProject(selectedProject)
+      ? planMicroDramaShots({
+          premise: logline,
+          runtimeMinutes: runtimeSpec.minutes,
+          characterIds: (selectedProject.characters || []).map((character) => character.id),
+        })
+      : treatment.shots;
+    const fresh = createShotsFromTreatment(plannedShots);
     const shots = preserveMediaOntoNewShots(selectedProject.shots, fresh);
     updateProject((p) => ({
       ...p,
@@ -3283,6 +3348,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
       runtimeMinutes: selectedProject.generationSettings?.runtimeMinutes,
       projectType: selectedProject.type,
       productionFormat: selectedProject.format,
+      episodeFormat: selectedProject.generationSettings?.episodeFormat,
     });
     setSendingBrief(true);
     setLabStationRequest('script');
@@ -3295,6 +3361,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
         projectTitle: selectedProject.title,
         projectType: selectedProject.type,
         format: selectedProject.format,
+        episodeFormat: selectedProject.generationSettings?.episodeFormat,
         runtimeMinutes: payload.runtimeMinutes,
         structure: payload.structure,
         premise,
@@ -3310,10 +3377,12 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
             action: 'generate',
             sentence: premise.slice(0, 400),
             scope: selectedProject.format === 'show' ? 'episode' : 'episode',
-            presetId: 'auto',
+            presetId: isMicroDramaProject(selectedProject) ? MICRO_DRAMA_PRESET_ID : 'auto',
             projectId: selectedProject.id,
             runtimeMinutes: payload.runtimeMinutes,
-            customNote: `${payload.structure.formatName}. ${payload.structure.structureLine}`.slice(0, 400),
+            customNote: `${payload.structure.formatName}. ${payload.structure.structureLine}${
+              isMicroDramaProject(selectedProject) ? ` ${microDramaPromptBlock(payload.runtimeMinutes)}` : ''
+            }`.slice(0, 400),
           }),
         });
         const data = await res.json().catch(() => ({}));
@@ -3330,16 +3399,23 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
         }
       }
       const numShots = payload.structure.targetShotCount;
-      const baseShots = Array.from({ length: numShots }, (_, i) => {
-        const act = payload.structure.acts[Math.min(payload.structure.acts.length - 1, Math.floor((i / numShots) * payload.structure.acts.length))];
-        return {
-          id: generateId(),
-          number: i + 1,
-          description: `Shot ${i + 1} · ${act.label}: ${premise.slice(0, 90)}`,
-          camera: i % 3 === 0 ? 'Wide establishing' : i % 2 === 0 ? 'Medium tracking' : 'Intimate close-up',
-          duration: payload.structure.avgShotSeconds,
-        };
-      });
+      const planned = isMicroDramaProject(selectedProject)
+        ? planMicroDramaShots({
+            premise,
+            runtimeMinutes: payload.runtimeMinutes,
+            characterIds: (selectedProject.characters || []).map((character) => character.id),
+          }).map((shot) => ({ ...shot, id: generateId() }))
+        : Array.from({ length: numShots }, (_, i) => {
+            const act = payload.structure.acts[Math.min(payload.structure.acts.length - 1, Math.floor((i / numShots) * payload.structure.acts.length))];
+            return {
+              id: generateId(),
+              number: i + 1,
+              description: `Shot ${i + 1} · ${act.label}: ${premise.slice(0, 90)}`,
+              camera: i % 3 === 0 ? 'Wide establishing' : i % 2 === 0 ? 'Medium tracking' : 'Intimate close-up',
+              duration: payload.structure.avgShotSeconds,
+            };
+          });
+      const baseShots = planned;
       updateProject((p) => ({
         ...p,
         shots: preserveMediaOntoNewShots(p.shots, baseShots),
@@ -3729,6 +3805,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                         berserker: false,
                         aspectRatio: '16:9',
                         runtimeMinutes: defaultRuntimeMinutes(blueprint.type, blueprint.format),
+                        episodeFormat: 'standard',
                       });
                       setShowNewModal(true);
                     }}
@@ -4467,7 +4544,7 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                       type,
                       generationSettings: {
                         ...p.generationSettings,
-                        runtimeMinutes: defaultRuntimeMinutes(type, p.format),
+                        runtimeMinutes: defaultRuntimeMinutes(type, p.format, p.generationSettings?.episodeFormat),
                       },
                     }))
                   }
@@ -4476,15 +4553,52 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                       ...p,
                       format,
                       type: format === 'show' ? 'sitcom' : p.type,
-                      generationSettings: {
-                        ...p.generationSettings,
-                        runtimeMinutes: defaultRuntimeMinutes(format === 'show' ? 'sitcom' : p.type, format),
-                      },
+                      generationSettings: clearMicroDramaSettings(
+                        {
+                          ...p.generationSettings,
+                          runtimeMinutes: defaultRuntimeMinutes(format === 'show' ? 'sitcom' : p.type, format),
+                        },
+                        format === 'show' ? 'sitcom' : p.type,
+                        format
+                      ),
                     }))
+                  }
+                  onChangeEpisodeFormat={(episodeFormat) =>
+                    updateProject((p) => {
+                      if (episodeFormat !== 'micro-drama') {
+                        return {
+                          ...p,
+                          generationSettings: clearMicroDramaSettings(p.generationSettings, p.type, p.format),
+                        };
+                      }
+                      const next = applyMicroDramaBuild(p, MICRO_DRAMA_DEFAULT_RUNTIME);
+                      const spec = resolveRuntimeFormat(
+                        next.generationSettings?.runtimeMinutes,
+                        next.type,
+                        next.format,
+                        next.generationSettings?.episodeFormat
+                      );
+                      const premise = next.logline || next.concept || next.title;
+                      const planned = planMicroDramaShots({
+                        premise,
+                        runtimeMinutes: spec.minutes,
+                        characterIds: (next.characters || []).map((character) => character.id),
+                      });
+                      return {
+                        ...next,
+                        synopsis: applyRuntimeToSynopsis(next.synopsis || premise, spec),
+                        shots: preserveMediaOntoNewShots(next.shots, createShotsFromTreatment(planned)),
+                      };
+                    })
                   }
                   onChangeRuntime={(minutes) =>
                     updateProject((p) => {
-                      const spec = resolveRuntimeFormat(minutes, p.type, p.format);
+                      const spec = resolveRuntimeFormat(
+                        minutes,
+                        p.type,
+                        p.format,
+                        p.generationSettings?.episodeFormat
+                      );
                       return {
                         ...p,
                         synopsis: applyRuntimeToSynopsis(p.synopsis || p.logline, spec),
@@ -4498,7 +4612,12 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                         ep.id === episodeId ? { ...ep, runtimeMinutes: minutes } : ep
                       );
                       const isOnlyEpisode = episodes.length <= 1;
-                      const spec = resolveRuntimeFormat(minutes, p.type, p.format);
+                      const spec = resolveRuntimeFormat(
+                        minutes,
+                        p.type,
+                        p.format,
+                        p.generationSettings?.episodeFormat
+                      );
                       return {
                         ...p,
                         episodes,
@@ -4541,7 +4660,10 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     onChange={(aspectRatio) =>
                       updateProject((p) => ({
                         ...p,
-                        generationSettings: { ...p.generationSettings, aspectRatio },
+                        generationSettings: {
+                          ...p.generationSettings,
+                          aspectRatio: isMicroDramaProject(p) ? MICRO_DRAMA_ASPECT_RATIO : aspectRatio,
+                        },
                       }))
                     }
                   />
@@ -5949,31 +6071,49 @@ curl -X POST /api/generate/batch \\
 
                     <div>
                       <div className="mb-3 text-xs tracking-widest text-white/50">PRODUCTION</div>
-                      <div className="mb-4 grid grid-cols-2 gap-3">
+                      <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <button
                           type="button"
                           onClick={() => {
                             const type = newProject.type === 'sitcom' ? 'film' : newProject.type;
-                            setNewProject({ ...newProject, format: 'movie', type, runtimeMinutes: defaultRuntimeMinutes(type, 'movie') });
+                            setNewProject({ ...newProject, format: 'movie', type, episodeFormat: 'standard', aspectRatio: '16:9', runtimeMinutes: defaultRuntimeMinutes(type, 'movie') });
                           }}
-                          className={`rounded-2xl border p-4 text-left ${newProject.format === 'movie' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
+                          className={`rounded-2xl border p-4 text-left ${newProject.episodeFormat !== 'micro-drama' && newProject.format === 'movie' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
                         >
                           <div className="text-sm font-semibold tracking-wider">MOVIE</div>
                           <div className="text-sm text-white/60">Single-feature, multi-scene production.</div>
                         </button>
                         <button
                           type="button"
-                          onClick={() => setNewProject({ ...newProject, format: 'show', type: 'sitcom', runtimeMinutes: defaultRuntimeMinutes('sitcom', 'show') })}
-                          className={`rounded-2xl border p-4 text-left ${newProject.format === 'show' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
+                          onClick={() => setNewProject({ ...newProject, format: 'show', type: 'sitcom', episodeFormat: 'standard', runtimeMinutes: defaultRuntimeMinutes('sitcom', 'show') })}
+                          className={`rounded-2xl border p-4 text-left ${newProject.episodeFormat !== 'micro-drama' && newProject.format === 'show' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
                         >
                           <div className="text-sm font-semibold tracking-wider">SHOW</div>
                           <div className="text-sm text-white/60">Multi-episode series with a living bible.</div>
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setNewProject({
+                            ...newProject,
+                            format: 'show',
+                            type: newProject.type === 'sitcom' ? 'film' : newProject.type,
+                            episodeFormat: 'micro-drama',
+                            aspectRatio: MICRO_DRAMA_ASPECT_RATIO,
+                            runtimeMinutes: MICRO_DRAMA_DEFAULT_RUNTIME,
+                          })}
+                          className={`rounded-2xl border p-4 text-left ${newProject.episodeFormat === 'micro-drama' ? 'border-[var(--gold)] bg-white/5' : 'border-white/10'}`}
+                        >
+                          <div className="text-sm font-semibold tracking-wider">{MICRO_DRAMA_LABEL.toUpperCase()}</div>
+                          <div className="text-sm text-white/60">Vertical 9:16 episodes, 1–2 minutes, hook first, cliffhanger last.</div>
+                        </button>
                       </div>
                       <div className="mb-5">
                         <AspectRatioPicker
-                          value={newProject.aspectRatio}
-                          onChange={(aspectRatio) => setNewProject({ ...newProject, aspectRatio })}
+                          value={newProject.episodeFormat === 'micro-drama' ? MICRO_DRAMA_ASPECT_RATIO : newProject.aspectRatio}
+                          onChange={(aspectRatio) => setNewProject({
+                            ...newProject,
+                            aspectRatio: newProject.episodeFormat === 'micro-drama' ? MICRO_DRAMA_ASPECT_RATIO : aspectRatio,
+                          })}
                         />
                       </div>
                       <div className="mb-3 text-xs tracking-widest text-white/50">FORMAT</div>
@@ -5982,7 +6122,7 @@ curl -X POST /api/generate/batch \\
                           <button
                             key={t.value}
                             type="button"
-                            onClick={() => setNewProject({ ...newProject, type: t.value, runtimeMinutes: defaultRuntimeMinutes(t.value, newProject.format) })}
+                            onClick={() => setNewProject({ ...newProject, type: t.value, runtimeMinutes: defaultRuntimeMinutes(t.value, newProject.format, newProject.episodeFormat) })}
                             className={`rounded-2xl border p-4 text-left transition-all sm:p-5 ${
                               newProject.type === t.value
                                 ? 'border-[var(--gold)] bg-white/5'
@@ -5992,7 +6132,7 @@ curl -X POST /api/generate/batch \\
                             <div className="mb-1 text-sm font-semibold tracking-wider">{t.label}</div>
                             <div className="text-sm text-white/60">
                               {t.value === newProject.type
-                                ? `${defaultRuntimeMinutes(t.value, newProject.format)}m default · ${t.desc}`
+                                ? `${defaultRuntimeMinutes(t.value, newProject.format, newProject.episodeFormat)}m default · ${t.desc}`
                                 : t.desc}
                             </div>
                           </button>
@@ -6001,7 +6141,7 @@ curl -X POST /api/generate/batch \\
                       <div className="mt-5">
                         <div className="mb-2 text-xs tracking-widest text-white/50">RUNTIME LENGTH</div>
                         <div className="flex flex-wrap gap-2">
-                          {([5, 7, 12, 18, 22] as RuntimeMinutes[]).map((minutes) => (
+                          {runtimeChoicesFor(newProject.episodeFormat).map((minutes) => (
                             <button
                               key={minutes}
                               type="button"

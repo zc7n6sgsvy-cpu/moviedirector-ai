@@ -195,8 +195,12 @@ export interface GenerationSettings {
   videoResolution?: '480p' | '720p' | '1080p';
   /** Prefer multi-ref character/set lock on video when no still */
   preferMultiRefVideo?: boolean;
-  /** Target assembled runtime in minutes: 5, 7, 12, 18, or 22 */
-  runtimeMinutes?: 5 | 7 | 12 | 18 | 22;
+  /** Target assembled runtime in minutes: 1, 2, 5, 7, 12, 18, or 22 */
+  runtimeMinutes?: 1 | 2 | 5 | 7 | 12 | 18 | 22;
+  /** Specialized episode build. micro-drama uses the existing cliffhanger preset. */
+  episodeFormat?: 'standard' | 'micro-drama';
+  /** Script preset wired to the selected episode format. */
+  scriptPresetId?: string;
   /** Director locked beats/shots before spending render budget */
   beatsLocked?: boolean;
 }
