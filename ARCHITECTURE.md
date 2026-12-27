@@ -27,7 +27,7 @@ This document exists so future you (or agents) can quickly internalize the entir
    - `cost.ts`
 
 4. **Data Layer** (Mongoose)
-   - User, Project, FeedItem, Channel, ChannelSubscription, Commercial
+   - User, Project, FeedItem, Channel, ChannelSubscription, Commercial, NewsletterSubscriber
    - CharacterBank, LocationBank, PropBank — account-level consistency memory, imported once from browser packs
    - Project.authorshipTrail — append-only production ledger with SHA-256 manifest fingerprint
    - GenerationJob, RenderJob (for async work)
@@ -55,6 +55,7 @@ This document exists so future you (or agents) can quickly internalize the entir
 - Feed supports comments, likes, ratings
 - Channels = serialized shows with (future) paid access
 - Social Studio helps turn one film into many platform drops
+- `/newsletter` is the first-party newsletter: `POST /api/newsletter/subscribe` stores emails in MongoDB (`newslettersubscribers`). Issues live in `lib/newsletter-issues.ts`. Unsubscribe by email or token. No public route lists subscriber emails. Collection and unique indexes are created on first subscribe; no separate migration script and no new env var.
 
 ## Important Design Decisions
 

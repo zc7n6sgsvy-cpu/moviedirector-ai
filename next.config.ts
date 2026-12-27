@@ -34,6 +34,11 @@ const nextConfig: NextConfig = {
         destination: '/?view=billing',
         permanent: false,
       },
+      {
+        source: '/subscribe',
+        destination: '/newsletter',
+        permanent: false,
+      },
     ];
   },
   async headers() {
