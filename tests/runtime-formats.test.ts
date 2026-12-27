@@ -66,6 +66,14 @@ describe('runtime formats, adaptive structure, and live range quotes', () => {
     assert.equal(defaultRuntimeMinutes('anime', 'movie'), 7);
     assert.equal(normalizeRuntimeMinutes(99, 12), 12);
     assert.equal(normalizeRuntimeMinutes(7, 12), 7);
+    assert.equal(normalizeRuntimeMinutes(2, 12), 2);
+    assert.equal(defaultRuntimeMinutes('film', 'show', 'micro-drama'), 2);
+
+    const micro = resolveRuntimeFormat(1, 'film', 'show', 'micro-drama');
+    assert.equal(micro.minutes, 1);
+    assert.equal(micro.formatName, 'Micro Drama');
+    assert.match(micro.structureLine, /0–5s Hook/);
+    assert.match(micro.structureLine, /Cliffhanger/);
 
     const sitcom = resolveRuntimeFormat(5, 'sitcom');
     const film = resolveRuntimeFormat(5, 'film');
@@ -168,7 +176,8 @@ it('suggestedEpisodeRuntimes returns 3 distinct valid time frames per format', (
     const mins = new Set(opts.map((o) => o.minutes));
     assert.equal(mins.size, 3);
     for (const o of opts) {
-      assert.ok(RUNTIME_MINUTES.includes(o.minutes));
+      assert.ok(isRuntimeMinutes(o.minutes));
+      assert.ok((RUNTIME_MINUTES as readonly number[]).includes(o.minutes));
       assert.ok(o.label.length > 0);
     }
   }

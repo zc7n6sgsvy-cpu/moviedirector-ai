@@ -44,9 +44,9 @@ export const FIRST_AD_KNOWLEDGE: FirstAdKnowledgeTopic[] = [
   {
     id: 'runtime',
     title: 'Runtime length, adaptive formats, and live quote',
-    keywords: ['runtime', '5m', '7m', '12m', '18m', '22m', 'budget', 'quote', 'token', '480p', '720p', '1080p', 'half-hour'],
+    keywords: ['runtime', '5m', '7m', '12m', '18m', '22m', '1m', '2m', 'micro drama', 'budget', 'quote', 'token', '480p', '720p', '1080p', 'half-hour'],
     answer:
-      'Runtime pills are 5m, 7m, 12m, 18m, and 22m. Sitcom defaults to 12m. Structures adapt: 5m Mini-Episode Short, 7m Web Episode, 12m Half-Block Episode, 18m Streaming Half-Hour, 22m Full Broadcast Half-Hour. The live Estimated Budget Range shows First AD text cost, target shot count, and 480p Draft vs 720p/1080p Hero ranges. Quotes are estimates so you can size runtime before generating.',
+      'Runtime pills are 5m, 7m, 12m, 18m, and 22m. Sitcom defaults to 12m. Structures adapt: 5m Mini-Episode Short, 7m Web Episode, 12m Half-Block Episode, 18m Streaming Half-Hour, 22m Full Broadcast Half-Hour. Micro drama is a selectable episode format: vertical 9:16, 1m or 2m runtime, hook in the first seconds, and a cliffhanger that carries locked cast and voice into the next episode. The live Estimated Budget Range shows First AD text cost, target shot count, and 480p Draft vs 720p/1080p Hero ranges. Quotes are estimates so you can size runtime before generating.',
   },
   {
     id: 'script-presets',

@@ -24,11 +24,18 @@ import {
 } from '@/lib/script-draft';
 import { fireTrainingFeedback } from '@/lib/training-feedback';
 import {
-  RUNTIME_MINUTES,
   defaultRuntimeMinutes,
   resolveRuntimeFormat,
+  runtimeChoicesFor,
   type RuntimeMinutes,
 } from '@/lib/runtime-formats';
+import {
+  MICRO_DRAMA_ASPECT_RATIO,
+  MICRO_DRAMA_DEFAULT_RUNTIME,
+  MICRO_DRAMA_EPISODE_FORMAT,
+  MICRO_DRAMA_PRESET_ID,
+  isMicroDramaProject,
+} from '@/lib/micro-drama';
 
 type CreatedProject = Record<string, unknown>;
 
@@ -85,9 +92,12 @@ export default function ScriptBuilderPanel({
   onLockStatus,
 }: Props) {
   const attached = Boolean(project?.id);
+  const microDrama = isMicroDramaProject(project);
   const [sentence, setSentence] = useState(project?.logline || '');
   const [scope, setScope] = useState<ScriptScope>(project?.format === 'show' ? 'season' : 'episode');
-  const [presetChoice, setPresetChoice] = useState<ScriptPresetId | 'auto'>('auto');
+  const [presetChoice, setPresetChoice] = useState<ScriptPresetId | 'auto'>(
+    microDrama ? MICRO_DRAMA_PRESET_ID : 'auto'
+  );
   const [customNote, setCustomNote] = useState('');
   const [draft, setDraft] = useState<ScriptDraft | null>(null);
   const [baseline, setBaseline] = useState<ScriptDraft | null>(null);
@@ -99,18 +109,20 @@ export default function ScriptBuilderPanel({
   const [beatsOpen, setBeatsOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'boxes' | 'pro'>('boxes');
   const [chainOpen, setChainOpen] = useState(true);
+  const episodeFormat = project?.generationSettings?.episodeFormat;
+  const runtimeChoices = runtimeChoicesFor(episodeFormat);
   const [runtimeMinutes, setRuntimeMinutes] = useState<RuntimeMinutes>(
     (project?.generationSettings?.runtimeMinutes as RuntimeMinutes | undefined) ||
-      defaultRuntimeMinutes(project?.type, project?.format)
+      defaultRuntimeMinutes(project?.type, project?.format, episodeFormat)
   );
-  const runtimeSpec = resolveRuntimeFormat(runtimeMinutes, project?.type, project?.format);
+  const runtimeSpec = resolveRuntimeFormat(runtimeMinutes, project?.type, project?.format, episodeFormat);
 
   useEffect(() => {
     const next =
       (project?.generationSettings?.runtimeMinutes as RuntimeMinutes | undefined) ||
-      defaultRuntimeMinutes(project?.type, project?.format);
+      defaultRuntimeMinutes(project?.type, project?.format, episodeFormat);
     setRuntimeMinutes(next);
-  }, [project?.generationSettings?.runtimeMinutes, project?.type, project?.format]);
+  }, [project?.generationSettings?.runtimeMinutes, project?.type, project?.format, episodeFormat]);
 
   useEffect(() => {
     if (!onLockStatus) return;
@@ -128,8 +140,9 @@ export default function ScriptBuilderPanel({
     () => matchPreset(sentence, scope, project?.type),
     [sentence, scope, project?.type]
   );
+  const selectedPreset: ScriptPresetId | 'auto' = microDrama ? MICRO_DRAMA_PRESET_ID : presetChoice;
   const activePresetId: ScriptPresetId =
-    presetChoice === 'auto' ? presetMatched || autoId : presetChoice;
+    selectedPreset === 'auto' ? presetMatched || autoId : selectedPreset;
   const activePreset = getScriptPreset(activePresetId);
   const visibleHooks = draft
     ? BOX_KEYS.flatMap((key) => draft.boxes[key].hookPoints)
@@ -168,7 +181,7 @@ export default function ScriptBuilderPanel({
           action,
           sentence: trimmed,
           scope,
-          presetId: presetChoice,
+          presetId: selectedPreset,
           customNote,
           instruction: action === 'refine' ? refineText : undefined,
           refineMode: action === 'refine' ? refineMode : undefined,
@@ -439,7 +452,17 @@ export default function ScriptBuilderPanel({
           concept: sentence.trim(),
           synopsis,
           script: teleplay,
-          format: scope === 'season' ? 'show' : 'movie',
+          format: scope === 'season' || activePresetId === MICRO_DRAMA_PRESET_ID ? 'show' : 'movie',
+          generationSettings:
+            activePresetId === MICRO_DRAMA_PRESET_ID
+              ? {
+                  episodeFormat: MICRO_DRAMA_EPISODE_FORMAT,
+                  scriptPresetId: MICRO_DRAMA_PRESET_ID,
+                  aspectRatio: MICRO_DRAMA_ASPECT_RATIO,
+                  runtimeMinutes: MICRO_DRAMA_DEFAULT_RUNTIME,
+                  spendMode: 'reserve',
+                }
+              : undefined,
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -475,7 +498,7 @@ export default function ScriptBuilderPanel({
       <div className="mt-4">
         <div className="mb-1.5 text-[11px] uppercase tracking-wide text-white/45">Runtime length</div>
         <div className="flex flex-wrap gap-2">
-          {RUNTIME_MINUTES.map((minutes) => (
+          {runtimeChoices.map((minutes) => (
             <button
               key={minutes}
               type="button"
@@ -511,11 +534,11 @@ export default function ScriptBuilderPanel({
       <div className="mt-4 grid gap-3 md:grid-cols-[minmax(0,1fr)_auto] md:items-end">
         <label>
           <div className="mb-1.5 text-[11px] uppercase tracking-wide text-white/45">
-            Preset {presetChoice === 'auto' ? '· auto-matched' : '· override'}
+            Preset {selectedPreset === 'auto' ? '· auto-matched' : '· override'}
           </div>
           <select
             className="w-full rounded-2xl border border-white/10 bg-black px-4 py-3 text-sm text-white outline-none focus:border-[var(--gold)]/50"
-            value={presetChoice}
+            value={selectedPreset}
             onChange={(e) => setPresetChoice(e.target.value as ScriptPresetId | 'auto')}
           >
             <option value="auto">
@@ -541,7 +564,7 @@ export default function ScriptBuilderPanel({
 
       <p className="mt-2 text-xs text-white/45">{activePreset.blurb}</p>
 
-      {(presetChoice === 'custom' || activePresetId === 'custom') && (
+      {(selectedPreset === 'custom' || activePresetId === 'custom') && (
         <label className="mt-3 block">
           <div className="mb-1.5 text-[11px] uppercase tracking-wide text-white/45">Custom note</div>
           <input

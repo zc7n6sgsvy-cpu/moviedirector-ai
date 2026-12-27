@@ -24,6 +24,7 @@ import { injectConsistencyIntoPrompt } from '@/lib/consistency-packs';
 import { isTransitionShot, buildBridgePrompt } from '@/lib/transitions';
 import { appendBrandFusionDirective } from '@/lib/brand-fusion';
 import { appendDirectorDirective } from '@/lib/director-controls';
+import { isMicroDramaProject, microDramaContinuityDirective } from '@/lib/micro-drama';
 
 export const DEFAULT_TREATMENTS: Record<
   ProjectType,
@@ -179,6 +180,7 @@ export function generateFramePrompt(project: Project, shot: Shot): string {
   body = injectConsistencyIntoPrompt(project, shot, body);
   if (!shot.rawPrompt) body = appendBrandFusionDirective(body, project.brandFusion);
   body = appendDirectorDirective(body, shot.directorControls, 'frame');
+  if (isMicroDramaProject(project)) body = `${body} ${microDramaContinuityDirective()}`;
   return applyMasterPromptWrap(body, project, shot.rawPrompt);
 }
 
@@ -280,6 +282,7 @@ export function generateVideoPrompt(project: Project, shot: Shot): string {
   body = injectConsistencyIntoPrompt(project, shot, body);
   if (!shot.rawPrompt) body = appendBrandFusionDirective(body, project.brandFusion);
   body = appendDirectorDirective(body, shot.directorControls, 'video');
+  if (isMicroDramaProject(project)) body = `${body} ${microDramaContinuityDirective()}`;
   return applyMasterPromptWrap(body, project, shot.rawPrompt);
 }
 
