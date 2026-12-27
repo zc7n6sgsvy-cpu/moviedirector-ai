@@ -345,6 +345,19 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </header>
       <div className="flex-1">{children}</div>
+      <footer className="border-t border-white/10">
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-5 text-xs text-white/45 sm:flex-row sm:items-center sm:justify-between sm:px-6">
+          <div>The Studio For Movie Directors</div>
+          <div className="flex flex-wrap items-center gap-4">
+            <Link href="/newsletter" className="hover:text-[var(--gold)]">
+              Newsletter
+            </Link>
+            <Link href="/newsletter/unsubscribe" className="hover:text-[var(--gold)]">
+              Unsubscribe
+            </Link>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

@@ -93,6 +93,7 @@ Differentiation:
 8. **Audience & Revenue**
    - Public profile /u/username.
    - Messages with fans/creators.
+   - First-party newsletter at `/newsletter`: email signup stored in MongoDB, issues readable on the site, unsubscribe without an email vendor.
    - **Platform revenue (primary MRR):** membership plans + usage credits.
    - Channels for creator-side recurring revenue (beta: free subscribe; Stripe Connect later).
 

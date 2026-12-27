@@ -5780,6 +5780,18 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                     <div>Launch readiness probe. Includes videoEngines booleans for each provider and the list of enabled engine ids.</div>
                   </div>
                   <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">GET /api/newsletter</div>
+                    <div>Public list of newsletter issues published on the site. Does not return subscriber emails.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/newsletter/subscribe</div>
+                    <div>Store a visitor email for the first-party newsletter. Body: email. Duplicate addresses return alreadySubscribed.</div>
+                  </div>
+                  <div>
+                    <div className="font-mono text-[var(--gold)] mb-1">POST /api/newsletter/unsubscribe</div>
+                    <div>Leave the newsletter with the same email or a private token. Body: email or token.</div>
+                  </div>
+                  <div>
                     <div className="font-mono text-[var(--gold)] mb-1">POST /api/publish</div>
                     <div>Publish finished project to the public feed.</div>
                   </div>
