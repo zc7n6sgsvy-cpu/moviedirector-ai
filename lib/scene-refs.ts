@@ -9,6 +9,10 @@ import { environmentRefUrls, resolveShotEnvironment } from '@/lib/continuity-ref
 import { isTransitionShot } from '@/lib/transitions';
 import { imageTagOffset } from '@/lib/video/xai-payload';
 import { planGrok15References } from '@/lib/reference-planner';
+import {
+  lockedCastSideDetailsRestatement,
+  withCharacterReferenceSheetRules,
+} from '@/lib/character-sheet-rules';
 
 const HTTPS = /^https?:\/\//i;
 
@@ -186,7 +190,7 @@ export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRef
       : undefined;
   const keyframes = (shot.keyframes?.length ? shot.keyframes : rig?.keyframes) || [];
 
-  const promptLockBlock = [
+  const promptLockBlockRaw = [
     imageLines.length ? 'VISUAL LOCKS:' : '',
     ...imageLines,
     lastFrameUrl ? 'LAST FRAME is pinned — land the clip on the provided end image.' : '',
@@ -196,6 +200,12 @@ export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRef
   ]
     .filter(Boolean)
     .join(' ');
+  const lockedCast = cast.filter((c) => c.consistencyLock?.locked);
+  const sideDetails = lockedCastSideDetailsRestatement(lockedCast);
+  const promptLockBlock =
+    imageLabels.some((lab) => lab.includes('LOCKED CHARACTER'))
+      ? [withCharacterReferenceSheetRules(promptLockBlockRaw), sideDetails].filter(Boolean).join(' ')
+      : promptLockBlockRaw;
 
   let modeHint: SceneRefBundle['modeHint'] = 'text-to-video';
   if (firstFrameUrl || imageUrls.length || voiceIds.length || lastFrameUrl || keyframes.length) {

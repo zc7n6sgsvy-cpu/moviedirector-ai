@@ -6,6 +6,8 @@
  * Voice Lab = alternate vocal textures (never celebrity/IP clones).
  */
 
+import { withLockedCharacterSideDetails } from '@/lib/character-sheet-rules';
+
 export type CharacterMedium =
   | 'live-action'
   | 'cartoon-2d'
@@ -149,18 +151,21 @@ export function buildCharacterRefPrompt(
   c: EnsembleCharacter
 ): string {
   const medium = CHARACTER_MEDIUMS.find((m) => m.id === c.medium);
-  return [
-    `Character model-sheet reference for "${c.name}" (${c.role}) in original series "${projectTitle}".`,
-    `NOT any existing copyrighted character — 100% original design.`,
-    medium?.promptHint || '',
-    c.description,
-    buildCharacterDescription(c),
-    'Neutral three-quarter portrait + clear silhouette, consistent for reuse across all shots.',
-    'Turnaround-friendly lighting, high detail on face and signature wardrobe.',
-    'Single consistent world design language.',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  return withLockedCharacterSideDetails(
+    [
+      `Character model-sheet reference for "${c.name}" (${c.role}) in original series "${projectTitle}".`,
+      `NOT any existing copyrighted character — 100% original design.`,
+      medium?.promptHint || '',
+      c.description,
+      buildCharacterDescription(c),
+      'Neutral three-quarter portrait + clear silhouette, consistent for reuse across all shots.',
+      'Turnaround-friendly lighting, high detail on face and signature wardrobe.',
+      'Single consistent world design language.',
+    ]
+      .filter(Boolean)
+      .join(' '),
+    c
+  );
 }
 
 /** Archetype seeds for sitcom / satire assembly (original IP). */

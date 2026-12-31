@@ -13,6 +13,7 @@
 import type { Character } from '@/lib/types';
 import { characterToPack, lockCharacter } from '@/lib/consistency-packs';
 import type { DiscoveredCharacter } from '@/lib/discover-from-frame';
+import { withLockedCharacterSideDetails } from '@/lib/character-sheet-rules';
 
 export const SOLO_PLATE_CREDITS_HINT = 2; // draft-class image edit
 
@@ -28,7 +29,7 @@ export function buildIdentityCard(c: {
   description?: string;
   personality?: string;
 }): string {
-  return [
+  const card = [
     `IDENTITY CARD: ${c.name}`,
     c.role && `Role: ${c.role}`,
     c.visibility && `Visibility at capture: ${c.visibility}`,
@@ -42,6 +43,7 @@ export function buildIdentityCard(c: {
   ]
     .filter(Boolean)
     .join('. ');
+  return withLockedCharacterSideDetails(card, c);
 }
 
 /**
@@ -63,21 +65,24 @@ export function buildSoloPlateExtractPrompt(c: {
       ? 'the figure matching the notes below (may be dimmer / further back)'
       : 'the person matching the notes below');
 
-  return [
-    'CHARACTER CAPTURE — extract a reusable solo model-sheet plate.',
-    'Image 1 is a production still that may contain multiple people.',
-    `EXTRACT ONLY: "${c.name}" (${c.role || 'character'}). Find them as: ${find}.`,
-    c.faceNotes ? `Face lock: ${c.faceNotes}.` : '',
-    c.wardrobe ? `Wardrobe lock: ${c.wardrobe}.` : '',
-    c.description ? `Full sheet: ${c.description.slice(0, 280)}.` : '',
-    'OUTPUT: single-subject three-quarter or full-body portrait of ONLY this person.',
-    'Neutral or soft studio/set backdrop is fine — MUST keep exact face, hair, body type, wardrobe.',
-    'DELETE every other person completely. No second figure, no crowd, no wrong-face swap.',
-    'This plate will be reused for series continuity — fidelity over creativity.',
-    'No text, logos, watermarks, or celebrity lookalikes.',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  return withLockedCharacterSideDetails(
+    [
+      'CHARACTER CAPTURE — extract a reusable solo model-sheet plate.',
+      'Image 1 is a production still that may contain multiple people.',
+      `EXTRACT ONLY: "${c.name}" (${c.role || 'character'}). Find them as: ${find}.`,
+      c.faceNotes ? `Face lock: ${c.faceNotes}.` : '',
+      c.wardrobe ? `Wardrobe lock: ${c.wardrobe}.` : '',
+      c.description ? `Full sheet: ${c.description.slice(0, 280)}.` : '',
+      'OUTPUT: single-subject three-quarter or full-body portrait of ONLY this person.',
+      'Neutral face, lips closed. Plain background. MUST keep exact face, hair, body type, wardrobe.',
+      'DELETE every other person completely. No second figure, no crowd, no wrong-face swap.',
+      'This plate will be reused for series continuity — fidelity over creativity.',
+      'No text, logos, watermarks, or celebrity lookalikes.',
+    ]
+      .filter(Boolean)
+      .join(' '),
+    c
+  );
 }
 
 /**
