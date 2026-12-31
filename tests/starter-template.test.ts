@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { buildStarterShowTemplate, starterTrialSeconds } from '../lib/starter-template';
 
 describe('starter show template', () => {
-  it('wires a 3-scene pilot for 15s of 1.5 Lite trial tokens', () => {
+  it('wires a 3-scene pilot with three 5-second draft shot prompts', () => {
     const draft = buildStarterShowTemplate({ commercialId: 'ad-harbor', baseUrl: '' });
     assert.equal(draft.format, 'show');
     assert.equal(draft.scenes.length, 3);

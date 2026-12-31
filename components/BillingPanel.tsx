@@ -409,11 +409,11 @@ export default function BillingPanel({
           </button>
         </div>
       )}
-      {account.funnel?.recommend === 'start_trial' && !account.trial?.active && (
+      {!account.trial?.active && !account.trial?.hasUsedTrial && (
         <div className="mb-6 p-5 rounded-3xl border border-[var(--gold)]/40 bg-[var(--gold)]/5 flex flex-wrap items-center justify-between gap-4">
           <div>
             <div className="text-xs tracking-widest text-[var(--gold)] mb-1">$9 MINI-TRIAL</div>
-            <div className="font-display text-2xl">$9 for 10 days · up to 90s video, 15 stills, 3K voice chars</div>
+            <div className="font-display text-2xl">$9 for 10 days · up to 90s video, 15 stills, and 3,000 voice characters</div>
             <p className="text-sm text-white/60 mt-1">
               Generate your own after the sample. Your selected plan starts on day 10 unless you cancel.
             </p>

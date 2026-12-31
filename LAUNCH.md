@@ -20,9 +20,9 @@ Included monthly credits on paid plans renew via `invoice.paid` webhook.
 2. Signup → First Cut walkthrough opens automatically
 3. Pick path: **Sitcom pilot · Short film · Commercial · Launch trailer**
 4. Answer 3–4 prompts → sample project auto-built
-5. Generate with **platform free allowance**: 3 frames + 2 video clips (not wallet credits)
+5. Preview the **$0 pre-rendered sample** (live free frames and clips are not granted)
 6. Publish sample to feed (optional social proof)
-7. **Start 7-day Creator free trial** (500 credits) — platform no-card *or* Stripe trial
+7. **Start the $9 / 10-day mini-trial**: up to 90s video, 15 stills, and 3,000 voice characters
 8. Full generation / batch / paid membership + credit packs after trial
 
 Target: **first real sample asset in under 15 minutes**, then trial conversion.

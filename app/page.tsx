@@ -15,6 +15,8 @@ import UserProfile from '@/components/UserProfile';
 import BillingPanel from '@/components/BillingPanel';
 import FirstCutWalkthrough from '@/components/FirstCutWalkthrough';
 import TrialOfferModal from '@/components/TrialOfferModal';
+import ZeroCreditGate from '@/components/ZeroCreditGate';
+import { isZeroCreditWall, zeroCreditOffer } from '@/lib/zero-credit-gate';
 import ProductTour from '@/components/ProductTour';
 import EnsembleStudio from '@/components/EnsembleStudio';
 import ConceptLaboratory from '@/components/ConceptLaboratory';
@@ -317,6 +319,11 @@ export default function MovieDirector() {
   const [firstCutStatus, setFirstCutStatus] = useState<string>('not_started');
   const [hasUsedTrial, setHasUsedTrial] = useState(false);
   const [trialActive, setTrialActive] = useState(false);
+  const [zeroCreditGate, setZeroCreditGate] = useState<{
+    kind: 'frame' | 'video' | 'speech' | 'render' | 'batch';
+    cost: number;
+  } | null>(null);
+  const [trialCheckoutBusy, setTrialCheckoutBusy] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
   const [tourStep, setTourStep] = useState(0);
   const [publicPlans, setPublicPlans] = useState<Array<{
@@ -536,6 +543,7 @@ export default function MovieDirector() {
       setShowAuthModal(true);
       return;
     }
+    setTrialCheckoutBusy(true);
     try {
       const res = await fetch('/api/billing/start-trial', {
         method: 'POST',
@@ -565,12 +573,37 @@ export default function MovieDirector() {
       setShowTrialOffer(false);
       setShowFirstCut(false);
       toast.success(data.message || '$9 mini-trial is active', {
-        description: 'Up to 90s video, 15 stills, 3K voice chars · 10 days',
+        description: 'Up to 90s video, 15 stills, and 3,000 voice characters · 10 days',
       });
       await refreshBilling(token);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Trial failed');
+    } finally {
+      setTrialCheckoutBusy(false);
     }
+  }
+
+  function fundingFor(cost: number, kind: 'frame' | 'video' | 'speech' | 'render' | 'batch') {
+    return {
+      creditBalance: creditBalance ?? (currentUser ? 0 : null),
+      cost,
+      trialActive,
+      trialTokensRemaining,
+      trialStillsRemaining,
+      firstCutFreeRemaining:
+        kind === 'video' ? firstCutFree?.videos ?? 0 : kind === 'frame' ? firstCutFree?.images ?? 0 : 0,
+    };
+  }
+
+  function openZeroCreditGate(kind: 'frame' | 'video' | 'speech' | 'render' | 'batch', cost: number) {
+    setZeroCreditGate({ kind, cost });
+    requestAnimationFrame(() => {
+      const anchor = document.getElementById('zero-credit-gate-anchor');
+      if (anchor) {
+        const top = anchor.getBoundingClientRect().top + window.scrollY - 160;
+        window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+      }
+    });
   }
 
   function handleGenPaywall(data: {
@@ -578,27 +611,10 @@ export default function MovieDirector() {
     code?: string;
     nextStep?: string;
   }) {
-    toast.error(data.error || 'Generation locked', {
-      description:
-        data.nextStep === 'first_cut'
-          ? 'Start your free First Cut walkthrough'
-          : data.nextStep === 'start_trial'
-            ? 'Start the $9 / 10-day mini-trial to keep creating'
-            : 'Open Billing to upgrade or buy credits',
-      action: {
-        label:
-          data.nextStep === 'first_cut'
-            ? 'First Cut'
-            : data.nextStep === 'start_trial'
-              ? '$9 mini-trial'
-              : 'Billing',
-        onClick: () => {
-          if (data.nextStep === 'first_cut') setShowFirstCut(true);
-          else if (data.nextStep === 'start_trial') setShowTrialOffer(true);
-          else setCurrentView('billing');
-        },
-      },
-    });
+    openZeroCreditGate('frame', 1);
+    if (data.nextStep === 'upgrade' || hasUsedTrial) {
+      setHasUsedTrial(true);
+    }
   }
 
   async function completeFirstCutIfReady() {
@@ -1569,6 +1585,10 @@ export default function MovieDirector() {
 
   function confirmSpend(kind: 'frame' | 'video' | 'speech', credits: number, detail: string): boolean {
     if (credits <= 0) return true;
+    if (isZeroCreditWall(fundingFor(credits, kind))) {
+      openZeroCreditGate(kind, credits);
+      return false;
+    }
     return confirm(
       `${kind === 'frame' ? 'Generate frame' : kind === 'video' ? 'Generate video' : 'Generate voice'}\n\n` +
         `Mode: ${genQuality.toUpperCase()}${kind !== 'speech' && credits < (kind === 'frame' ? 8 : 80) ? ' (cheaper / retake)' : ''}\n` +
@@ -2082,11 +2102,8 @@ export default function MovieDirector() {
       const data = await res.json();
       if (!res.ok) {
         if (data.code === 'INSUFFICIENT_CREDITS') {
-          toast.error(data.error || 'Not enough credits for batch', {
-            id: 'batch-gen',
-            description: `Need ${data.required} credits. Open Billing to top up.`,
-            action: { label: 'Billing', onClick: () => setCurrentView('billing') },
-          });
+          toast.dismiss('batch-gen');
+          openZeroCreditGate('batch', Number(data.required) || 1);
           return;
         }
         throw new Error(data.error || 'Batch queue failed');
@@ -2859,6 +2876,10 @@ export default function MovieDirector() {
     const stills = project.shots.filter((s) => s.imageUrl).length;
 
     if (clips.length < 1 && stills < 1) {
+      if (isZeroCreditWall(fundingFor(1, 'render'))) {
+        openZeroCreditGate('render', 1);
+        return;
+      }
       toast.error('Need at least one generated frame or clip to render a master episode.');
       return;
     }
@@ -2879,6 +2900,10 @@ export default function MovieDirector() {
     const stills = project.shots.filter((s) => s.imageUrl).length;
 
     if (clips.length < 1 && stills < 1) {
+      if (isZeroCreditWall(fundingFor(1, 'render'))) {
+        openZeroCreditGate('render', 1);
+        return;
+      }
       toast.error('Need at least one generated frame or clip to render a master episode.');
       return;
     }
@@ -3676,8 +3701,14 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                 {(firstCutStatus === 'not_started' || firstCutStatus === 'skipped') && (
                   <button onClick={() => setShowFirstCut(true)} className="btn-gold text-xs px-4 py-1.5 rounded-full text-black">Start First Cut</button>
                 )}
-                {firstCutStatus === 'completed' && !trialActive && !hasUsedTrial && (
-                  <button onClick={() => setShowTrialOffer(true)} className="btn-gold text-xs px-4 py-1.5 rounded-full text-black">Start $9 mini-trial</button>
+                {!trialActive && !hasUsedTrial && (
+                  <button
+                    onClick={() => startTrial('stripe', 'creator')}
+                    disabled={trialCheckoutBusy}
+                    className="btn-gold text-xs px-4 py-1.5 rounded-full text-black disabled:opacity-40"
+                  >
+                    {trialCheckoutBusy ? 'Redirecting…' : 'Start $9 mini-trial'}
+                  </button>
                 )}
                 <button onClick={() => setCurrentView('billing')} className="text-xs underline text-white/60">Billing & plans</button>
               </div>
@@ -4373,6 +4404,16 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
                   <div className="text-white/50 text-xs">BOARDED</div>
                   <div className="font-mono text-xl tabular-nums tracking-tighter">{completion}%</div>
                 </div>
+                {!trialActive && !hasUsedTrial && (creditBalance ?? 0) <= 0 && (
+                  <button
+                    type="button"
+                    onClick={() => startTrial('stripe', 'creator')}
+                    disabled={trialCheckoutBusy}
+                    className="btn-gold px-4 py-2 rounded-full text-sm text-black disabled:opacity-40"
+                  >
+                    {trialCheckoutBusy ? 'Redirecting…' : 'Start $9 mini-trial'}
+                  </button>
+                )}
                 <button
                   onClick={regenerateTreatment}
                   className="btn-outline px-6 py-2 rounded-full flex items-center gap-2 text-sm"
@@ -4415,6 +4456,21 @@ Master episode MP4 is the primary export. If this ZIP arrived, stitch locally wi
 
           {/* TAB CONTENT */}
           <div className="flex-1 max-w-7xl mx-auto px-4 py-9 w-full sm:px-8">
+            {zeroCreditGate && (
+              <div id="zero-credit-gate-anchor" className="scroll-mt-40">
+                <ZeroCreditGate
+                  open
+                  offer={zeroCreditOffer({ hasUsedTrial, trialActive })}
+                  kind={zeroCreditGate.kind}
+                  mode={genQuality}
+                  costCredits={zeroCreditGate.cost}
+                  busy={trialCheckoutBusy}
+                  onStartTrial={() => startTrial('stripe', 'creator')}
+                  onUpgrade={() => setCurrentView('billing')}
+                  onDismiss={() => setZeroCreditGate(null)}
+                />
+              </div>
+            )}
             {studioScope === 'full' && (
               <FullProjectView
                 project={selectedProject}

@@ -22,7 +22,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Master episode export starts with an opening sequence: title treatment, locked cast, and a composed instrumental theme.
 - Directors can describe and generate custom instrumental music for opening, closing, trailer, episode, ending, music video, and commercial cues, then export those packages.
 - Character voices stay locked on the project cast across episodes. Uploaded voice samples are craft notes, not cloned voices.
-- First-film trial includes a stills grant (`TRIAL_STILLS_GRANT`, default 6) plus 15s of 1.5 Lite, deducted atomically under the daily USD cap.
+- The paid first-film trial is the $9 / 10-day mini-trial: up to 90s video, 15 stills, and 3,000 voice characters. Free users get planning plus the $0 pre-rendered sample.
 - Every change must advance the coherent journey: Discover → Sign up → Create (strong defaults) → Direct (treatment/plan/refs) → Generate (Grok + consistency) → Assemble → Publish & Monetize (feed + channels).
 - Default treatments and prompts are sacred — they produce cinematic results.
 - Always prefer permanent asset URLs (Vercel Blob) over temporary xAI URLs.

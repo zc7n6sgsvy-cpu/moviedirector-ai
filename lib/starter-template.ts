@@ -233,7 +233,7 @@ export function buildStarterShowTemplate(opts?: {
     format: 'show',
     logline: 'A night detective finds a radio that broadcasts tomorrow — and a city that answers in windows.',
     concept:
-      'Three-scene sci-fi noir pilot. Continuity Lock slots are pre-wired for cast, wardrobe, sets, a detail sheet, and a hand-drawn blocking plate. Trial tokens cover three 5-second 1.5 Lite drafts.',
+      'Three-scene sci-fi noir pilot. Continuity Lock slots are pre-wired for cast, wardrobe, sets, a detail sheet, and a hand-drawn blocking plate. Plan the shots and preview the $0 pre-rendered sample, then start the $9 / 10-day mini-trial (up to 90s video, 15 stills, and 3,000 voice characters) to generate.',
     synopsis:
       'Mara Voss works the rain circuit after midnight. A brass radio on the alley bricks is still warm. In the municipal archive, Elias Quinn threads it into a reel deck and hears Mara’s voice from tomorrow. On the roof, the city blinks a frequency only she can read.',
     style: {

@@ -31,21 +31,20 @@ Differentiation:
 
 2b. **Guided starter on `/studio`**
    - Empty slate opens a cinema-studio starter flow, not a blank canvas.
-   - **1-Click Starter Show**: *The Last Frequency* — 3-scene sci-fi/noir pilot, Continuity Lock slots, 15s of 1.5 Lite prompts, mid-roll sponsor ready to preview or swap.
+   - **1-Click Starter Show**: *The Last Frequency* — 3-scene sci-fi/noir pilot, Continuity Lock slots, three 5-second draft shot prompts, mid-roll sponsor ready to preview or swap.
    - Workspace is a 5-step rail: Concept & Script → Cast, Sets & Props → Episode Shots → Sponsor Breaks → Render & Publish.
    - Sticky Scenes | Full Episode / Full Movie switcher, scene-jump pills, and Watch Videos (N) keep single-scene work and whole-cut playback one click apart.
-   - First-film trial bundles stills (`TRIAL_STILLS_GRANT`) with the 15s 1.5 Lite video grant so a new director can finish a first film.
+   - First-film trial is the $9 / 10-day mini-trial: up to 90s video, 15 stills, and 3,000 voice characters.
 
 3. **Free First Cut (genius sample)**
    - Choose path: Sitcom pilot · Short film · Commercial · Launch trailer.
    - Answer 3–4 high-signal prompts → auto treatment + short shot list.
-   - Platform-sponsored gens: **3 free frames + 2 free video clips**.
+   - Free users plan the sample and preview the **$0 pre-rendered sample**. Live free frames and clips are not granted.
    - User gets a real, shareable media sample and can publish to the feed.
    - Pre-production forever free (plan, cast, style, social copy).
 
 3b. **Free trial → paid**
-   - After First Cut: offer **7-day Creator trial** (500 credits).
-   - Platform trial (no card) and/or Stripe trial ($0 today, card on file).
+   - Offer the **$9 / 10-day mini-trial**: up to 90s video, 15 stills, and 3,000 voice characters. Checkout is available before First Cut is finished.
    - Then paid membership + usage credits (MRR engine).
 
 4. **Create Project (Pre-Production)**
@@ -117,7 +116,7 @@ Differentiation:
 - Real public API keys + docs.
 - End-to-end real-video stitch without external worker (zip export is live).
 - Runway and fal.ai adapters behind the existing provider layer.
-- Starter trial tokens grant new users lite 480p generations, with a daily spend guardrail.
+- The $9 / 10-day mini-trial grants up to 90s video, 15 stills, and 3,000 voice characters.
 - Authorship Trail certificates are live for studio export and public watch pages.
 - Directing-agent training events (First AD, Script Presets, Pro Beats, Narrative Engine) log to a portable JSONL unload path, with sanitization, opt-out, and admin export.
 - Brand Watermark upload and automatic full-episode overlay, with a per-render On/Off switch.
