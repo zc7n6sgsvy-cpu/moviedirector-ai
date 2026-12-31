@@ -195,7 +195,7 @@ export default function IdeaLabShowcase({
         <div className="text-xs uppercase tracking-[3px] text-[var(--gold)]">$0 pre-rendered sample</div>
         <h2 className="mt-2 font-display text-4xl tracking-tight">Plan free. Preview the sample.</h2>
         <p className="mx-auto mt-3 max-w-xl text-sm text-white/60">
-          Plan the season for free and preview the $0 pre-rendered sample. Then start the $9 / 10-day mini-trial (up to 90s video, 15 stills, 3K voice chars) when you want to generate your own.
+          Plan the season for free and preview the $0 pre-rendered sample. Then start the $9 / 10-day mini-trial (up to 90s video, 15 stills, and 3,000 voice characters) when you want to generate your own.
         </p>
         <div className="mt-6 flex flex-wrap justify-center gap-3">
           <button type="button" className="btn-gold rounded-full px-7 py-3 text-sm text-black" onClick={onStartFree}>

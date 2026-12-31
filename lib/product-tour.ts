@@ -193,7 +193,7 @@ export const PRODUCT_TOUR_STEPS: TourStep[] = [
     id: 'close',
     chapter: 'Next steps',
     title: 'You have the full map',
-    body: 'Sign up, direct your free First Cut, generate the sample, publish to the feed, then start the $9 / 10-day mini-trial for full episodes. Take the tour anytime from the header.',
+    body: 'Sign up, plan your free First Cut, preview the $0 pre-rendered sample, then start the $9 / 10-day mini-trial (up to 90s video, 15 stills, and 3,000 voice characters) when you want to generate. Take the tour anytime from the header.',
     view: 'landing',
     navHint: 'Done',
   },

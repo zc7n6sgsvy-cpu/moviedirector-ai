@@ -56,6 +56,13 @@ export const FIRST_AD_KNOWLEDGE: FirstAdKnowledgeTopic[] = [
       'Idea Lab and Script Control can write from one sentence into Scene, Episode, or Season. Presets: Micro-drama cliffhanger, In-media-res thriller, Prestige pilot arc, Sitcom comedy engine, Short-form story, Brand commercial, Launch trailer, Emotional drama, plus Custom. Toggle 3-Box (Beginning / Middle / End) or Pro Beats. Pin Lock on a box or beat to keep it. Cliffhanger Chain plants Seed, then Misread, then Snap. Refine with Match my edits or Custom rewrite.',
   },
   {
+    id: 'trial-allowance',
+    title: 'Credits, First Cut, and the $9 mini-trial',
+    keywords: ['credits', '0 credits', 'mini-trial', 'trial', 'first cut', 'billing', 'upgrade', 'generate frame'],
+    answer:
+      'Free directors plan for free and preview the $0 pre-rendered sample. Live GENERATE FRAME, ANIMATE TO VIDEO, and master render need credits or the $9 / 10-day mini-trial: up to 90s video, 15 stills, and 3,000 voice characters. At 0 credits, a persistent prompt offers that checkout before First Cut is finished. Directors who already used the mini-trial open Billing to upgrade or buy credits.',
+  },
+  {
     id: 'storyboard-clips',
     title: 'Storyboard and Clips buttons',
     keywords: ['generate frame', 'retake frame', '4-shot', 'coverage', 'animate', 'continuity bridge', 'watch', 'download', 'copy video prompt', 're-breakdown', 'play sequence', 'clips', 'director controls', 'camera motion', 'lens', 'emotion', 'look', 'dolly', 'anamorphic', 'watch videos', 'watch now'],

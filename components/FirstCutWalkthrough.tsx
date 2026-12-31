@@ -105,8 +105,8 @@ export default function FirstCutWalkthrough({
       );
 
       onProjectReady(data.project, {
-        freeImagesRemaining: data.freeImagesRemaining ?? 3,
-        freeVideosRemaining: data.freeVideosRemaining ?? 2,
+        freeImagesRemaining: data.freeImagesRemaining ?? 0,
+        freeVideosRemaining: data.freeVideosRemaining ?? 0,
         sampleOutcome: data.guide?.sampleOutcome || selected.sampleOutcome,
       });
       onClose();

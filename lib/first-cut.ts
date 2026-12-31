@@ -58,7 +58,7 @@ export const FIRST_CUT_PATHS: FirstCutPath[] = [
     eyebrow: 'SERIES',
     promise: 'Build the cold open + title sting of your pilot episode.',
     projectType: 'sitcom',
-    sampleOutcome: '3-shot pilot sample: cold open, title card, A-plot launch (2 free video clips).',
+    sampleOutcome: '3-shot pilot sample: cold open, title card, A-plot launch. Preview the $0 pre-rendered sample.',
     prompts: [
       { key: 'showTitle', label: 'Show title', placeholder: 'e.g. Night Shift at the Museum', required: true },
       { key: 'lead', label: 'Lead character', placeholder: 'Who is the show about?', required: true },
@@ -72,7 +72,7 @@ export const FIRST_CUT_PATHS: FirstCutPath[] = [
     eyebrow: 'FILM',
     promise: 'Direct a self-contained emotional short — opening, turn, final image.',
     projectType: 'film',
-    sampleOutcome: '3-shot short: opening image, irreversible choice, final frame (2 free video clips).',
+    sampleOutcome: '3-shot short: opening image, irreversible choice, final frame. Preview the $0 pre-rendered sample.',
     prompts: [
       { key: 'title', label: 'Film title', placeholder: 'e.g. Last Light on 7th', required: true },
       { key: 'protagonist', label: 'Protagonist', placeholder: 'Who changes by the end?', required: true },
@@ -86,7 +86,7 @@ export const FIRST_CUT_PATHS: FirstCutPath[] = [
     eyebrow: 'BRAND',
     promise: 'A scroll-stopping 30s brand film: hook → tension → product truth → sting.',
     projectType: 'commercial',
-    sampleOutcome: '4-shot commercial sample with 2 free motion clips + hero frames.',
+    sampleOutcome: '4-shot commercial sample. Preview the $0 pre-rendered sample.',
     prompts: [
       { key: 'brand', label: 'Brand / product', placeholder: 'What are we selling the feeling of?', required: true },
       { key: 'audience', label: 'Who is this for?', placeholder: 'Ideal customer in plain words', required: true },
@@ -100,7 +100,7 @@ export const FIRST_CUT_PATHS: FirstCutPath[] = [
     eyebrow: 'TRAILER',
     promise: 'Trailer energy for a movie, product, brand, or anything you are launching.',
     projectType: 'film',
-    sampleOutcome: '4-beat trailer: hook, world, stakes, title card — 2 free video clips.',
+    sampleOutcome: '4-beat trailer: hook, world, stakes, title card. Preview the $0 pre-rendered sample.',
     prompts: [
       { key: 'launch', label: 'What are you launching?', placeholder: 'Film, app, brand, fundraise, event…', required: true },
       { key: 'title', label: 'Title / name', placeholder: 'On-screen name', required: true },
