@@ -7,6 +7,7 @@
  */
 
 import type { Character, Project, Shot } from '@/lib/types';
+import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
 
 export type PackKind = 'character' | 'environment';
 
@@ -273,10 +274,10 @@ export function createEnvironmentPack(input: {
 export function characterConsistencyBlock(c: Character): string {
   const lock = c.consistencyLock;
   if (lock?.locked && lock.modelSheet) {
-    return (
+    return withCharacterReferenceSheetRules(
       `LOCKED CHARACTER "${c.name}" (do not redesign): ${lock.modelSheet}. ` +
-      `${lock.doNotChange} ` +
-      `Maintain exact likeness from reference. Same face, hair, body, wardrobe.`
+        `${lock.doNotChange} ` +
+        `Maintain exact likeness from reference. Same face, hair, body, wardrobe.`
     );
   }
   return `${c.name} (${c.role}): ${c.description}`;
@@ -350,7 +351,9 @@ export function injectConsistencyIntoPrompt(project: Project, shot: Shot, base: 
   const chars = (project.characters || []).filter((c) => shot.characterIds?.includes(c.id));
   if (chars.length) {
     parts.push(
-      `CAST CONSISTENCY: ${chars.map(characterConsistencyBlock).join(' | ')}`
+      withCharacterReferenceSheetRules(
+        `CAST CONSISTENCY: ${chars.map(characterConsistencyBlock).join(' | ')}`
+      )
     );
     const withRefs = chars.filter((c) => c.referenceImageUrl || c.consistencyLock?.referenceUrls?.length);
     if (withRefs.length) {

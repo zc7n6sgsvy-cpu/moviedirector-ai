@@ -17,6 +17,7 @@ import mongoose, { Schema, type Document, type Model } from 'mongoose';
 import { randomUUID } from 'node:crypto';
 import { parseScript, producePackage, type ProducePackageResult } from '@/lib/script-intake';
 import { characterMemoryBlock } from '@/lib/character-memory';
+import { CHARACTER_REFERENCE_SHEET_RULES } from '@/lib/character-sheet-rules';
 import { MAX_CONTINUITY_REFS } from '@/lib/continuity-refs';
 import { scanBridgePair } from '@/lib/bridge-scanner';
 import { sanitizeHttpsUrl } from '@/lib/safe-url';
@@ -829,7 +830,10 @@ export function resolveUniverseReferences(
   }
 
   const lines: string[] = ['UNIVERSE LOCK — "' + universe.title + '" (canonical references; maintain exact continuity):'];
-  if (lockedCharacters.length) lines.push('LOCKED CAST: ' + lockedCharacters.map((c) => c.name + ' (v' + c.canonicalVersion + '): ' + c.memoryBlock).join(' | '));
+  if (lockedCharacters.length) {
+    lines.push('LOCKED CAST: ' + lockedCharacters.map((c) => c.name + ' (v' + c.canonicalVersion + '): ' + c.memoryBlock).join(' | '));
+    lines.push(CHARACTER_REFERENCE_SHEET_RULES);
+  }
   if (lockedLocations.length) lines.push('LOCKED LOCATIONS: ' + lockedLocations.map((l) => l.name + ' (v' + l.canonicalVersion + '): ' + l.memoryBlock).join(' | '));
   if (lockedProps.length) lines.push('LOCKED PROPS: ' + lockedProps.map((p) => p.name + ' (v' + p.canonicalVersion + '): ' + p.memoryBlock).join(' | '));
   if (activeRules.length) lines.push('WORLD RULES: ' + activeRules.map((r) => r.name + ': ' + r.summary).join(' | '));

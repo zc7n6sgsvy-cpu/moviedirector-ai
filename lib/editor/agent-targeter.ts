@@ -1,5 +1,6 @@
 import { completeText } from '@/lib/xai';
 import { resolveExecution } from '@/lib/editor/v2v-adapters';
+import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
 import {
   defaultTargetScope,
   isGenerativeOperation,
@@ -103,7 +104,9 @@ export function characterLockSummary(locks: EditorCharacterLock[]): string {
     const wardrobe = lock.wardrobe ? ` [wardrobe: ${lock.wardrobe}]` : '';
     return `${lock.name}${wardrobe}${constraints}`;
   });
-  return `Character Lock (preserve exact identity): ${parts.join('; ')}.`;
+  return withCharacterReferenceSheetRules(
+    `Character Lock (preserve exact identity): ${parts.join('; ')}.`
+  );
 }
 
 function lockAppliesToOperation(plan: AgentEditPlan): boolean {

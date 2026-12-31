@@ -4,6 +4,7 @@
  */
 
 import type { Character, Project, Shot } from '@/lib/types';
+import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
 
 /** Facts that should always reappear in generation prompts. */
 export function characterMemoryBlock(c: Character): string {
@@ -32,7 +33,9 @@ export function injectCastMemoryIntoPrompt(project: Project, shot: Shot, base: s
   const cast = (project.characters || []).filter((c) => shot.characterIds?.includes(c.id));
   if (!cast.length) return base;
   const block = cast.map(characterMemoryBlock).join(' | ');
-  return `${base} CHARACTER MEMORY (maintain exact continuity): ${block}. Same faces, wardrobe rules, props, and personality as prior shots.`;
+  return withCharacterReferenceSheetRules(
+    `${base} CHARACTER MEMORY (maintain exact continuity): ${block}. Same faces, wardrobe rules, props, and personality as prior shots.`
+  );
 }
 
 /** Add a durable memory fact to a character (episode bible). */

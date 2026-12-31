@@ -3,6 +3,7 @@ import { MAX_VIDEO_REFERENCE_IMAGES_15 } from '@/lib/video/types';
 import { isHttpsUrl } from '@/lib/safe-url';
 import { sanitizeFileId, type CharacterBankRecord, type LocationBankRecord, type PropBankRecord } from '@/lib/identity-banks';
 import { imageTagOffset } from '@/lib/video/xai-payload';
+import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
 
 export type PlannedRef = {
   role: string;
@@ -253,7 +254,9 @@ export function planGrok15References(opts: {
     lines.unshift('<IMAGE_0> is the pinned first frame. Begin the clip on this exact image.');
   }
 
-  const lockBlock = lines.length ? `VISUAL LOCKS: ${lines.join(' ')}` : '';
+  const lockBlock = lines.length
+    ? withCharacterReferenceSheetRules(`VISUAL LOCKS: ${lines.join(' ')}`)
+    : '';
   return {
     refs,
     firstFrameUrl,

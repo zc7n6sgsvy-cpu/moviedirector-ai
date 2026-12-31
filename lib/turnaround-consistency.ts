@@ -5,6 +5,8 @@
  * Pure deterministic helpers — never modify billing, plans, or Stripe math.
  */
 
+import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
+
 export type TurnaroundPanel = {
   number: 1 | 2 | 3 | 4 | 5 | 6;
   key: 'front_neutral' | 'side_profile' | 'back_view' | 'face_closeup' | 'outfit_callout' | 'hero_prop';
@@ -13,10 +15,10 @@ export type TurnaroundPanel = {
 };
 
 export const TURNAROUND_PANELS: readonly TurnaroundPanel[] = [
-  { number: 1, key: 'front_neutral', label: 'Front Neutral', directive: 'Full-body front view in neutral stance, eyes open, full proportions and silhouette clearly visible' },
+  { number: 1, key: 'front_neutral', label: 'Front Neutral', directive: 'Full-body front view in neutral stance, neutral face, lips closed, eyes open, full proportions and silhouette clearly visible' },
   { number: 2, key: 'side_profile', label: 'Side Profile', directive: 'Full-body 90-degree side profile showing nose bridge, jawline, hair volume, posture, and coat/armor depth' },
   { number: 3, key: 'back_view', label: 'Back View', directive: 'Full-body rear view showing back of hair, collar, cape/jacket seams, and belt/holster placement' },
-  { number: 4, key: 'face_closeup', label: 'Face Close-Up', directive: 'Tight head-and-shoulders close-up locking exact eye shape, iris color, brows, scars/marks, and hair part' },
+  { number: 4, key: 'face_closeup', label: 'Face Close-Up', directive: 'One large close-up of the face locking exact eye shape, iris color, brows, scars/marks, and hair part; neutral face, lips closed' },
   { number: 5, key: 'outfit_callout', label: 'Outfit & Material', directive: 'Medium torso callout showing fabric weave, trim, fasteners, color palette swatches, and insignia' },
   { number: 6, key: 'hero_prop', label: 'Hero Prop / Detail', directive: 'Isolated detail of signature prop, accessory, or weapon at accurate scale and material finish' },
 ] as const;
@@ -50,6 +52,7 @@ export function buildSealedInvarianceBlock(input: TurnaroundSheetInput): string 
     `CHARACTER LOCK [${input.name.trim()}]`,
     alwaysParts.length ? `ALWAYS: ${alwaysParts.join('; ')}` : `ALWAYS: Match locked reference sheet for ${input.name.trim()} verbatim.`,
     `NEVER: ${neverRule}`,
+    withCharacterReferenceSheetRules('').trim(),
   ].join('\n');
 }
 
@@ -61,13 +64,15 @@ export function buildTurnaroundSheetPrompt(input: TurnaroundSheetInput): string 
   ).join(' ' );
   const invariance = buildSealedInvarianceBlock(input);
 
-  return [
-    `Clean 6-panel numbered character turnaround reference sheet (3x2 grid, flat neutral studio background, even soft lighting, zero background clutter) for "${name}"${input.role ? ` (${input.role})` : ''} in ${medium} style.`,
-    `Every panel must depict the EXACT SAME person with 100% identical face geometry, age, proportions, hair, and costume.`,
-    panelLines,
-    invariance,
-    'No text watermarks, no extra people, no dramatic shadows obscuring facial features.',
-  ].join('\n');
+  return withCharacterReferenceSheetRules(
+    [
+      `Clean 6-panel numbered character turnaround reference sheet (3x2 grid, plain background, even soft lighting, zero background clutter) for "${name}"${input.role ? ` (${input.role})` : ''} in ${medium} style. One sheet per look (outfit, age, or style variant).`,
+      `Every panel must depict the EXACT SAME person with 100% identical face geometry, age, proportions, hair, and costume. Neutral face, lips closed. Include one large close-up of the face.`,
+      panelLines,
+      invariance,
+      'No text watermarks, no extra people, no dramatic shadows obscuring facial features. No emotion sheet.',
+    ].join('\n')
+  );
 }
 
 export type SealedShotPromptInput = {
@@ -108,7 +113,7 @@ export function compileSealedShotPrompt(input: SealedShotPromptInput): {
               : '';
         return `${buildSealedInvarianceBlock(c)}${refTag}`;
       }).join('\n')
-    : '[CHARACTER LOCK] Preserve locked scene cast verbatim.';
+    : withCharacterReferenceSheetRules('[CHARACTER LOCK] Preserve locked scene cast verbatim.');
 
   const left = (input.screenLeft || []).filter(Boolean);
   const right = (input.screenRight || []).filter(Boolean);

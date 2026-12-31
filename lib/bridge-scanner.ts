@@ -15,6 +15,7 @@
 
 import type { Character, EnvironmentLocation, Project, Shot } from '@/lib/types';
 import { characterMemoryBlock } from '@/lib/character-memory';
+import { CHARACTER_REFERENCE_SHEET_RULES } from '@/lib/character-sheet-rules';
 import {
   preferredBridgeCharacterIds,
   preferredBridgeEnvironmentId,
@@ -189,7 +190,7 @@ export function scanBridgePair(project: Project, from: Shot, to: Shot): BridgeSc
     `FROM shot ${from.number} [${fromS.media}]: ${fromS.description.slice(0, 220)}`,
     `TO shot ${to.number} [${toS.media}]: ${toS.description.slice(0, 220)}`,
     cast.length
-      ? `CAST LOCK (ONLY these faces — exact likeness from refs + frames): ${cast.map((c) => c.name).join(', ')}. ${cast.map(modelSheet).join(' | ')}`
+      ? `CAST LOCK (ONLY these faces — exact likeness from refs + frames): ${cast.map((c) => c.name).join(', ')}. ${cast.map(modelSheet).join(' | ')} ${CHARACTER_REFERENCE_SHEET_RULES}`
       : 'CAST: none — do not invent people.',
     env
       ? `SET LOCK (SAME place): ${env.name} (${env.placeType}). ${envSheet(env)}. ${env.consistencyLock?.doNotChange || 'Do not redesign architecture or furniture.'}`

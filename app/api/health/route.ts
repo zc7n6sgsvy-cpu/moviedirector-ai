@@ -67,7 +67,7 @@ export async function GET() {
         ? 'Stripe membership + credit packs ready to collect revenue.'
         : 'Set STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, and STRIPE_PRICE_* env vars to unlock checkout.',
       massOnboarding: coreReady
-        ? 'Users can sign up, create projects, generate (with free credits), publish to feed.'
+        ? 'Users can sign up, create projects, preview the $0 pre-rendered sample (free signups receive 0 credits), publish to feed.'
         : 'Complete core env vars before inviting users.',
     },
     timestamp: new Date().toISOString(),
