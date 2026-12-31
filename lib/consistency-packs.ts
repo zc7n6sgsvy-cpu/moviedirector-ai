@@ -7,7 +7,11 @@
  */
 
 import type { Character, Project, Shot } from '@/lib/types';
-import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
+import {
+  lockedCastSideDetailsRestatement,
+  withCharacterReferenceSheetRules,
+  withLockedCharacterSideDetails,
+} from '@/lib/character-sheet-rules';
 
 export type PackKind = 'character' | 'environment';
 
@@ -274,10 +278,11 @@ export function createEnvironmentPack(input: {
 export function characterConsistencyBlock(c: Character): string {
   const lock = c.consistencyLock;
   if (lock?.locked && lock.modelSheet) {
-    return withCharacterReferenceSheetRules(
+    return withLockedCharacterSideDetails(
       `LOCKED CHARACTER "${c.name}" (do not redesign): ${lock.modelSheet}. ` +
         `${lock.doNotChange} ` +
-        `Maintain exact likeness from reference. Same face, hair, body, wardrobe.`
+        `Maintain exact likeness from reference. Same face, hair, body, wardrobe.`,
+      c
     );
   }
   return `${c.name} (${c.role}): ${c.description}`;
@@ -361,6 +366,9 @@ export function injectConsistencyIntoPrompt(project: Project, shot: Shot, base: 
         `Character reference plates provided for: ${withRefs.map((c) => c.name).join(', ')}. Match faces and wardrobe exactly.`
       );
     }
+    const lockedCast = chars.filter((c) => c.consistencyLock?.locked);
+    const sideDetails = lockedCastSideDetailsRestatement(lockedCast);
+    if (sideDetails) parts.push(sideDetails);
   }
 
   const multi = multiCharacterInteractionBlock(project, shot);

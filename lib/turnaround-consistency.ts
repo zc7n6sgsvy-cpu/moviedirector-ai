@@ -5,7 +5,11 @@
  * Pure deterministic helpers — never modify billing, plans, or Stripe math.
  */
 
-import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
+import {
+  lockedCharacterSideDetailsRestatement,
+  withCharacterReferenceSheetRules,
+  withLockedCharacterSideDetails,
+} from '@/lib/character-sheet-rules';
 
 export type TurnaroundPanel = {
   number: 1 | 2 | 3 | 4 | 5 | 6;
@@ -53,7 +57,10 @@ export function buildSealedInvarianceBlock(input: TurnaroundSheetInput): string 
     alwaysParts.length ? `ALWAYS: ${alwaysParts.join('; ')}` : `ALWAYS: Match locked reference sheet for ${input.name.trim()} verbatim.`,
     `NEVER: ${neverRule}`,
     withCharacterReferenceSheetRules('').trim(),
-  ].join('\n');
+    lockedCharacterSideDetailsRestatement(input),
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function buildTurnaroundSheetPrompt(input: TurnaroundSheetInput): string {
@@ -64,14 +71,15 @@ export function buildTurnaroundSheetPrompt(input: TurnaroundSheetInput): string 
   ).join(' ' );
   const invariance = buildSealedInvarianceBlock(input);
 
-  return withCharacterReferenceSheetRules(
+  return withLockedCharacterSideDetails(
     [
       `Clean 6-panel numbered character turnaround reference sheet (3x2 grid, plain background, even soft lighting, zero background clutter) for "${name}"${input.role ? ` (${input.role})` : ''} in ${medium} style. One sheet per look (outfit, age, or style variant).`,
       `Every panel must depict the EXACT SAME person with 100% identical face geometry, age, proportions, hair, and costume. Neutral face, lips closed. Include one large close-up of the face.`,
       panelLines,
       invariance,
       'No text watermarks, no extra people, no dramatic shadows obscuring facial features. No emotion sheet.',
-    ].join('\n')
+    ].join('\n'),
+    input
   );
 }
 

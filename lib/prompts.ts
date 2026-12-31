@@ -21,7 +21,7 @@ import {
 } from '@/lib/concept-lab';
 import { injectCastMemoryIntoPrompt } from '@/lib/character-memory';
 import { injectConsistencyIntoPrompt } from '@/lib/consistency-packs';
-import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
+import { withLockedCharacterSideDetails } from '@/lib/character-sheet-rules';
 import { isTransitionShot, buildBridgePrompt } from '@/lib/transitions';
 import { appendBrandFusionDirective } from '@/lib/brand-fusion';
 import { appendDirectorDirective } from '@/lib/director-controls';
@@ -318,7 +318,7 @@ export function generateCharacterRefPrompt(
       : 'Model-sheet quality three-quarter portrait, repeatable across all shots. Not any existing copyrighted character.',
   ];
 
-  return withCharacterReferenceSheetRules(parts.filter(Boolean).join(' '));
+  return withLockedCharacterSideDetails(parts.filter(Boolean).join(' '), character);
 }
 
 /** Voiceover / VO line prompt flavor */

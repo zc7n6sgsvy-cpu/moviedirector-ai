@@ -7,7 +7,10 @@
 
 import type { Project, Shot, EnvironmentLocation, Character } from '@/lib/types';
 import { isTransitionShot } from '@/lib/transitions';
-import { CHARACTER_REFERENCE_SHEET_RULES } from '@/lib/character-sheet-rules';
+import {
+  CHARACTER_REFERENCE_SHEET_RULES,
+  lockedCastSideDetailsRestatement,
+} from '@/lib/character-sheet-rules';
 
 const HTTPS = /^https?:\/\//i;
 /** xAI multi-image edit supports up to 3 refs — we often use 1 for tighter lock */
@@ -392,7 +395,14 @@ export function buildStrictContinuityEditPrompt(
     banList,
     castBlock,
     setBlock,
-    likeness ? `CALLED CAST LIKENESS (must match): ${likeness}. ${CHARACTER_REFERENCE_SHEET_RULES}` : '',
+    likeness
+      ? [
+          `CALLED CAST LIKENESS (must match): ${likeness}. ${CHARACTER_REFERENCE_SHEET_RULES}`,
+          lockedCastSideDetailsRestatement(cast.filter((c) => c.consistencyLock?.locked)),
+        ]
+          .filter(Boolean)
+          .join(' ')
+      : '',
     bundle.sharedPlateRisk
       ? 'NOTE: Cast may share one multi-person discover still. Use name + face/wardrobe/subject hint to pick the CORRECT person; never default to the most prominent face if they are not the called cast.'
       : '',

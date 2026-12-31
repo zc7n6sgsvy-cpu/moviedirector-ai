@@ -12,7 +12,10 @@ import {
   type EditorCharacterLock,
   type ExecutionMode,
 } from '@/lib/editor/types';
-import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
+import {
+  lockedCastSideDetailsRestatement,
+  withCharacterReferenceSheetRules,
+} from '@/lib/character-sheet-rules';
 
 /** Compact Character Lock entry embedded in vendor payloads. */
 export type VendorCharacterLock = {
@@ -43,8 +46,11 @@ export function characterLockPromptBlock(locks: EditorCharacterLock[]): string {
     if (lock.referenceImageUrl) bits.push('use the reference image');
     return bits.length ? `${lock.name} (${bits.join('; ')})` : lock.name;
   });
+  const sideDetails = lockedCastSideDetailsRestatement(locks);
   return withCharacterReferenceSheetRules(
-    `CHARACTER LOCK (preserve exact identity): ${parts.join('; ')}. Keep each locked character's face, hair, and wardrobe identical to the source unless the edit explicitly targets them.`
+    `CHARACTER LOCK (preserve exact identity): ${parts.join('; ')}. Keep each locked character's face, hair, and wardrobe identical to the source unless the edit explicitly targets them.${
+      sideDetails ? ` ${sideDetails}` : ''
+    }`
   );
 }
 

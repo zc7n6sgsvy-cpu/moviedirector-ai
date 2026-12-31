@@ -9,7 +9,10 @@ import { environmentRefUrls, resolveShotEnvironment } from '@/lib/continuity-ref
 import { isTransitionShot } from '@/lib/transitions';
 import { imageTagOffset } from '@/lib/video/xai-payload';
 import { planGrok15References } from '@/lib/reference-planner';
-import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
+import {
+  lockedCastSideDetailsRestatement,
+  withCharacterReferenceSheetRules,
+} from '@/lib/character-sheet-rules';
 
 const HTTPS = /^https?:\/\//i;
 
@@ -197,9 +200,11 @@ export function collectSceneRefsForVideo(project: Project, shot: Shot): SceneRef
   ]
     .filter(Boolean)
     .join(' ');
+  const lockedCast = cast.filter((c) => c.consistencyLock?.locked);
+  const sideDetails = lockedCastSideDetailsRestatement(lockedCast);
   const promptLockBlock =
     imageLabels.some((lab) => lab.includes('LOCKED CHARACTER'))
-      ? withCharacterReferenceSheetRules(promptLockBlockRaw)
+      ? [withCharacterReferenceSheetRules(promptLockBlockRaw), sideDetails].filter(Boolean).join(' ')
       : promptLockBlockRaw;
 
   let modeHint: SceneRefBundle['modeHint'] = 'text-to-video';

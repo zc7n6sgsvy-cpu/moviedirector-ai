@@ -1,6 +1,9 @@
 import { completeText } from '@/lib/xai';
 import { resolveExecution } from '@/lib/editor/v2v-adapters';
-import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
+import {
+  lockedCastSideDetailsRestatement,
+  withCharacterReferenceSheetRules,
+} from '@/lib/character-sheet-rules';
 import {
   defaultTargetScope,
   isGenerativeOperation,
@@ -104,8 +107,9 @@ export function characterLockSummary(locks: EditorCharacterLock[]): string {
     const wardrobe = lock.wardrobe ? ` [wardrobe: ${lock.wardrobe}]` : '';
     return `${lock.name}${wardrobe}${constraints}`;
   });
+  const sideDetails = lockedCastSideDetailsRestatement(locks);
   return withCharacterReferenceSheetRules(
-    `Character Lock (preserve exact identity): ${parts.join('; ')}.`
+    `Character Lock (preserve exact identity): ${parts.join('; ')}.${sideDetails ? ` ${sideDetails}` : ''}`
   );
 }
 

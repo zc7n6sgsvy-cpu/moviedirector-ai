@@ -13,7 +13,7 @@
 import type { Character } from '@/lib/types';
 import { characterToPack, lockCharacter } from '@/lib/consistency-packs';
 import type { DiscoveredCharacter } from '@/lib/discover-from-frame';
-import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
+import { withLockedCharacterSideDetails } from '@/lib/character-sheet-rules';
 
 export const SOLO_PLATE_CREDITS_HINT = 2; // draft-class image edit
 
@@ -43,7 +43,7 @@ export function buildIdentityCard(c: {
   ]
     .filter(Boolean)
     .join('. ');
-  return withCharacterReferenceSheetRules(card);
+  return withLockedCharacterSideDetails(card, c);
 }
 
 /**
@@ -65,7 +65,7 @@ export function buildSoloPlateExtractPrompt(c: {
       ? 'the figure matching the notes below (may be dimmer / further back)'
       : 'the person matching the notes below');
 
-  return withCharacterReferenceSheetRules(
+  return withLockedCharacterSideDetails(
     [
       'CHARACTER CAPTURE — extract a reusable solo model-sheet plate.',
       'Image 1 is a production still that may contain multiple people.',
@@ -80,7 +80,8 @@ export function buildSoloPlateExtractPrompt(c: {
       'No text, logos, watermarks, or celebrity lookalikes.',
     ]
       .filter(Boolean)
-      .join(' ')
+      .join(' '),
+    c
   );
 }
 

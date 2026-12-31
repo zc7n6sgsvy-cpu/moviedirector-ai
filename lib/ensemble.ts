@@ -6,7 +6,7 @@
  * Voice Lab = alternate vocal textures (never celebrity/IP clones).
  */
 
-import { withCharacterReferenceSheetRules } from '@/lib/character-sheet-rules';
+import { withLockedCharacterSideDetails } from '@/lib/character-sheet-rules';
 
 export type CharacterMedium =
   | 'live-action'
@@ -151,7 +151,7 @@ export function buildCharacterRefPrompt(
   c: EnsembleCharacter
 ): string {
   const medium = CHARACTER_MEDIUMS.find((m) => m.id === c.medium);
-  return withCharacterReferenceSheetRules(
+  return withLockedCharacterSideDetails(
     [
       `Character model-sheet reference for "${c.name}" (${c.role}) in original series "${projectTitle}".`,
       `NOT any existing copyrighted character — 100% original design.`,
@@ -163,7 +163,8 @@ export function buildCharacterRefPrompt(
       'Single consistent world design language.',
     ]
       .filter(Boolean)
-      .join(' ')
+      .join(' '),
+    c
   );
 }
 

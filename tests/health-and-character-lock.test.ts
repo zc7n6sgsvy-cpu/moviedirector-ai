@@ -2,7 +2,10 @@ import { afterEach, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { GET as healthGet } from '../app/api/health/route';
 import { PLANS } from '../lib/plans';
-import { CHARACTER_REFERENCE_SHEET_RULES } from '../lib/character-sheet-rules';
+import {
+  CHARACTER_REFERENCE_SHEET_RULES,
+  extractSideSpecificDetails,
+} from '../lib/character-sheet-rules';
 import { characterConsistencyBlock, lockCharacter } from '../lib/consistency-packs';
 import { generateFramePrompt, generateVideoPrompt, generateCharacterRefPrompt } from '../lib/prompts';
 import { injectCastMemoryIntoPrompt } from '../lib/character-memory';
@@ -37,7 +40,24 @@ function assertSheetRules(text: string, label: string) {
   assert.match(text, /emotion goes in the shot text prompt instead/, `${label} missing emotion-in-shot-prompt rule`);
   assert.match(text, /Locked leads framed at medium shot or closer/, `${label} missing locked-lead framing`);
   assert.match(text, /Sheet quality and face size in frame matter more than the reference method/, `${label} missing 168-render finding`);
+  assert.match(
+    text,
+    /Specify every asymmetric prop, accessory, and detail with its side/,
+    `${label} missing side-specific detail rule`
+  );
+  assert.match(text, /earring on left ear/, `${label} missing earring-side example`);
+  assert.match(text, /eye patch on right eye/, `${label} missing eye-patch-side example`);
+  assert.match(text, /scar on left cheek/, `${label} missing scar-side example`);
+  assert.match(text, /Most drift happens in details the sheet did not cover/, `${label} missing uncovered-detail drift finding`);
   assert.equal(text.includes(CHARACTER_REFERENCE_SHEET_RULES), true, `${label} missing canonical rules block`);
+}
+
+function assertSideDetails(text: string, label: string) {
+  assert.match(text, /LOCKED SIDE DETAILS for "Mara Voss"/, `${label} missing side-detail restatement`);
+  assert.match(text, /earring on left ear/, `${label} missing earring on left ear`);
+  assert.match(text, /eye patch on right eye/, `${label} missing eye patch on right eye`);
+  assert.match(text, /scar on left cheek/, `${label} missing scar on left cheek`);
+  assert.match(text, /Restate these details and sides in this shot/, `${label} missing shot restatement instruction`);
 }
 
 const LOCKED_LEAD: Character = lockCharacter({
@@ -47,6 +67,17 @@ const LOCKED_LEAD: Character = lockCharacter({
   description: 'Rain-black hair, cream coat',
   faceNotes: 'Sharp jaw, rain-black hair',
   wardrobe: 'Cream coat',
+  referenceImageUrl: 'https://cdn.moviedirector.ai/mara.jpg',
+});
+
+const LOCKED_LEAD_WITH_SIDES: Character = lockCharacter({
+  id: 'c-mara',
+  name: 'Mara Voss',
+  role: 'Lead',
+  description: 'Rain-black hair, cream coat, scar on left cheek',
+  faceNotes: 'Sharp jaw, rain-black hair, scar on left cheek, earring on left ear',
+  wardrobe: 'Cream coat',
+  signatureProp: 'eye patch on right eye',
   referenceImageUrl: 'https://cdn.moviedirector.ai/mara.jpg',
 });
 
@@ -178,5 +209,82 @@ describe('character-reference sheet rules reach lock and sheet prompts', () => {
       prompt: 'Mara waits under the station clock',
     });
     assertSheetRules(plan.lockBlock, 'planGrok15References lockBlock');
+  });
+});
+
+describe('locked character side-specific details reach each shot prompt', () => {
+  it('extracts side-specific details from locked character fields', () => {
+    assert.deepEqual(extractSideSpecificDetails(LOCKED_LEAD_WITH_SIDES).sort(), [
+      'earring on left ear',
+      'eye patch on right eye',
+      'scar on left cheek',
+    ]);
+    const block = characterConsistencyBlock(LOCKED_LEAD_WITH_SIDES);
+    assertSheetRules(block, 'characterConsistencyBlock with sides');
+    assertSideDetails(block, 'characterConsistencyBlock with sides');
+  });
+
+  it('restates side-specific details on every locked-character shot prompt', () => {
+    const shots: Shot[] = [
+      {
+        id: 's1',
+        number: 1,
+        description: 'Mara waits under the station clock',
+        camera: 'Medium close-up',
+        duration: 6,
+        characterIds: ['c-mara'],
+        emotion: 'guarded hope',
+      },
+      {
+        id: 's2',
+        number: 2,
+        description: 'Mara turns toward the arriving train',
+        camera: 'Medium shot',
+        duration: 5,
+        characterIds: ['c-mara'],
+        emotion: 'alert',
+      },
+    ];
+    const project = {
+      id: 'p1',
+      title: 'Night Platform',
+      type: 'film',
+      logline: 'A lead waits.',
+      berserker: false,
+      characters: [LOCKED_LEAD_WITH_SIDES],
+      shots,
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    } as Project;
+
+    for (const shot of shots) {
+      const frame = generateFramePrompt(project, shot);
+      const video = generateVideoPrompt(project, shot);
+      assertSheetRules(frame, `generateFramePrompt shot ${shot.number}`);
+      assertSheetRules(video, `generateVideoPrompt shot ${shot.number}`);
+      assertSideDetails(frame, `generateFramePrompt shot ${shot.number}`);
+      assertSideDetails(video, `generateVideoPrompt shot ${shot.number}`);
+    }
+  });
+
+  it('does not invent side details for a locked character whose sheet never named a side', () => {
+    const shot: Shot = {
+      id: 's1',
+      number: 1,
+      description: 'Mara waits',
+      camera: 'Medium shot',
+      duration: 5,
+      characterIds: ['c-mara'],
+    };
+    const project = {
+      id: 'p1',
+      title: 'Night Platform',
+      type: 'film',
+      logline: 'A lead waits.',
+      characters: [LOCKED_LEAD],
+      shots: [shot],
+    } as Project;
+    const frame = generateFramePrompt(project, shot);
+    assert.equal(frame.includes('LOCKED SIDE DETAILS for "Mara Voss"'), false);
   });
 });
